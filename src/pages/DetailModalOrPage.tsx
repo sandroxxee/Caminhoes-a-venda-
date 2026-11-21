@@ -4,10 +4,12 @@ import { TruckCard } from '../components/TruckCard';
 import { OptimizedImage } from '../components/OptimizedImage';
 import { 
   MapPin, Calendar, Gauge, ShieldCheck, Star, Heart, MessageSquare, Phone, 
-  Share2, ArrowLeft, Eye, CheckCircle2, ChevronRight, User, Shield, Info, ExternalLink, FileText, FileCheck2 
+  Share2, ArrowLeft, Eye, CheckCircle2, ChevronRight, User, Shield, Info, ExternalLink, FileText, FileCheck2, FileSignature 
 } from 'lucide-react';
 import { generateTruckListingPdf } from '../utils/pdfDocuments';
 import { SalesReceiptModal } from '../components/SalesReceiptModal';
+import { SalesContractModal } from '../components/SalesContractModal';
+import { SmartShareModal } from '../components/SmartShareModal';
 
 const brlFormatter = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
 
@@ -20,6 +22,8 @@ export const DetailPage: React.FC<{ truckId: string }> = ({ truckId }) => {
   const [contactMessage, setContactMessage] = useState('');
   const [showContactModal, setShowContactModal] = useState(false);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
+  const [showContractModal, setShowContractModal] = useState(false);
+  const [showShareModal, setShowShareModal] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   useEffect(() => {
@@ -52,16 +56,7 @@ export const DetailPage: React.FC<{ truckId: string }> = ({ truckId }) => {
   )}`;
 
   const handleShare = () => {
-    if (navigator.share) {
-      navigator.share({
-        title: truck.titulo,
-        text: `Confira este anúncio no Caminhões à Venda: ${truck.titulo} por ${formatPrice(truck.preco)}`,
-        url: window.location.href,
-      }).catch(() => {});
-    } else {
-      navigator.clipboard.writeText(window.location.href);
-      showToast('Link copiado para a área de transferência!', 'success');
-    }
+    setShowShareModal(true);
   };
 
   const handleSendProposal = (e: React.FormEvent) => {
@@ -118,6 +113,15 @@ export const DetailPage: React.FC<{ truckId: string }> = ({ truckId }) => {
           >
             <FileCheck2 className="w-4 h-4" />
             <span>Recibo de Compra e Venda</span>
+          </button>
+          <button
+            type="button"
+            data-testid="open-sales-contract-btn"
+            onClick={() => setShowContractModal(true)}
+            className="btn-modern-cta p-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl shadow-xs flex items-center gap-1.5 text-xs font-extrabold cursor-pointer whitespace-nowrap"
+          >
+            <FileSignature className="w-4 h-4" />
+            <span>Contrato de Compra e Venda</span>
           </button>
           <button
             type="button"
@@ -308,6 +312,25 @@ export const DetailPage: React.FC<{ truckId: string }> = ({ truckId }) => {
                 <FileCheck2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                 <span>Gerar Recibo de Compra e Venda (PDF)</span>
               </button>
+
+              <button
+                type="button"
+                onClick={() => setShowContractModal(true)}
+                className="w-full bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/35 text-amber-800 dark:text-amber-300 py-3 px-4 rounded-2xl text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer transition"
+              >
+                <FileSignature className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                <span>Gerar Contrato de Compra e Venda (PDF)</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="open-smart-share-sidebar-btn"
+                onClick={() => setShowShareModal(true)}
+                className="w-full bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/35 text-sky-700 dark:text-sky-300 py-3 px-4 rounded-2xl text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer transition"
+              >
+                <Share2 className="w-4 h-4 text-[#38bdf8]" />
+                <span>Kit Redes Sociais (Foto + Legenda IA)</span>
+              </button>
             </div>
 
             <div className="bg-slate-50 dark:bg-slate-900/60 p-4 rounded-2xl border border-slate-100 dark:border-slate-800 space-y-2 text-xs text-slate-500">
@@ -401,6 +424,41 @@ export const DetailPage: React.FC<{ truckId: string }> = ({ truckId }) => {
             showToast(`Recibo de Compra e Venda (${filename}) baixado em PDF!`, 'success')
           }
           onError={(msg) => showToast(msg, 'error')}
+        />
+      )}
+
+      {/* Formal Heavy-Vehicle Sales Contract PDF Generator Modal */}
+      {showContractModal && (
+        <SalesContractModal
+          truck={truck}
+          siteSettings={siteSettings}
+          onClose={() => setShowContractModal(false)}
+          onSavedLocally={(contract) =>
+            showToast(`Contrato ${contract.numeroContrato} salvo localmente no navegador!`, 'success')
+          }
+          onSuccess={(filename) =>
+            showToast(`Contrato de Compra e Venda (${filename}) salvo e baixado em PDF!`, 'success')
+          }
+          onError={(msg) => showToast(msg, 'error')}
+        />
+      )}
+      {/* Smart Social Share Studio Modal (Facebook, Instagram, WhatsApp + Visual Card + AI) */}
+      {showShareModal && (
+        <SmartShareModal
+          truck={truck}
+          siteSettings={siteSettings}
+          initialPhotoUrl={images[selectedImgIndex]?.image_url}
+          onClose={() => setShowShareModal(false)}
+          onNotify={(msg, type = 'info') => showToast(msg, type)}
+          onOpenVideoStudio={(photoUrl) => {
+            try {
+              sessionStorage.setItem('cv_video_studio_photo', photoUrl);
+            } catch {
+              // Ignore storage quota errors
+            }
+            setShowShareModal(false);
+            navigate('/animar-video');
+          }}
         />
       )}
     </div>

@@ -36,6 +36,12 @@ import type {
 } from '../utils/videoAccountPool';
 import { compressImageFileToDataUrl } from '../utils/memoryOptimization';
 import {
+  FacebookVideoExportPanel,
+  FacebookExportResult,
+} from '../components/FacebookVideoExportPanel';
+import { PromoKitPanel } from '../components/PromoKitPanel';
+import type { FacebookExportFormat } from '../utils/facebookVideoExport';
+import {
   Upload,
   Film,
   Download,
@@ -70,15 +76,16 @@ interface GeneratedClip {
   videoUrl: string;
   mimeType: string;
   extension: 'mp4' | 'webm';
-  aspectRatio: VideoAspectRatio;
+  aspectRatio: VideoAspectRatio | FacebookExportFormat;
   resolutionLabel: string;
-  duration: VideoDuration;
+  duration: string;
   prompt: string;
   sourcePreview: string;
   createdAt: string;
   engine: VideoEngineMode;
   accountLabel?: string;
   attemptsCount?: number;
+  customFilename?: string;
 }
 
 interface CatalogQuickSample {
@@ -204,6 +211,8 @@ export const VideoStudioPage: React.FC = () => {
   const [lastFailoverTrail, setLastFailoverTrail] = useState<FailoverAttemptRecord[]>([]);
   const [activeClip, setActiveClip] = useState<GeneratedClip | null>(null);
   const [clipsHistory, setClipsHistory] = useState<GeneratedClip[]>([]);
+  const [lastFacebookExport, setLastFacebookExport] = useState<FacebookExportResult | null>(null);
+  const [selectedListingUrl, setSelectedListingUrl] = useState<string>('');
 
   const previewAspectRatio: VideoAspectRatio = formatMode === '9:16' ? '9:16' : '16:9';
   const currentDims = getCanvasDimensions(previewAspectRatio, resolution);
@@ -248,6 +257,28 @@ export const VideoStudioPage: React.FC = () => {
       }
     } catch {
       // Ignore storage access restrictions
+    }
+  }, []);
+
+  // Optional preset query params when opened from Admin Technical Video Guide
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const aspectParam = params.get('aspect');
+      const resParam = params.get('res');
+      const durParam = params.get('dur');
+
+      if (aspectParam === '16:9' || aspectParam === '9:16') {
+        setFormatMode(aspectParam);
+      }
+      if (resParam === '720p' || resParam === '1080p' || resParam === '1440p') {
+        setResolution(resParam);
+      }
+      if (durParam === '5s' || durParam === '8s') {
+        setDuration(durParam);
+      }
+    } catch {
+      // Ignore malformed query string
     }
   }, []);
 
@@ -385,6 +416,11 @@ export const VideoStudioPage: React.FC = () => {
       badge: sample.badge,
       whatsapp: formatBrWhatsappDisplay(sample.whatsapp),
     }));
+    if (!sample.id.startsWith('sample-')) {
+      setSelectedListingUrl(`${window.location.origin}/caminhoes/${sample.id}`);
+    } else {
+      setSelectedListingUrl(window.location.origin);
+    }
 
     showToast(`"${sample.label}" carregado no estúdio.`, 'info');
   };
@@ -594,6 +630,37 @@ export const VideoStudioPage: React.FC = () => {
     await runLocalGeneration(targetRatios, finalPrompt);
   };
 
+  const handleFacebookExportSuccess = useCallback(
+    (result: FacebookExportResult) => {
+      setLastFacebookExport(result);
+      const fbClip: GeneratedClip = {
+        id: `fb-clip-${Date.now()}`,
+        videoUrl: result.videoUrl,
+        mimeType: 'video/mp4',
+        extension: 'mp4',
+        aspectRatio: result.format,
+        resolutionLabel: result.dims,
+        duration: result.durationSec > 0 ? `${result.durationSec}s` : duration,
+        prompt: result.title,
+        sourcePreview: photoDataUrl || activeClip?.sourcePreview || FALLBACK_CATALOG_SAMPLES[0].url,
+        createdAt: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+        engine: 'local',
+        accountLabel: `Facebook ${result.format} · ${(result.bitrateKbps / 1000).toFixed(1)} Mbps · ${result.fps} fps CFR · ${result.brand}`,
+        customFilename: result.filename,
+      };
+      setClipsHistory((prev) => [fbClip, ...prev].slice(0, 8));
+    },
+    [activeClip?.sourcePreview, duration, photoDataUrl]
+  );
+
+  const facebookDefaultComment = [
+    overlay.priceText.trim(),
+    overlay.subtitle.trim(),
+    overlay.whatsapp.trim() ? `WhatsApp ${formatBrWhatsappDisplay(overlay.whatsapp)}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
   const hasCoolingAccounts = (pool?.accounts || []).some((a) => a.status !== 'disponivel');
 
   return (
@@ -601,13 +668,22 @@ export const VideoStudioPage: React.FC = () => {
       {/* Sleek Flat Studio Toolbar Header (No bloated rounded hero banner) */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-4 border-b border-blue-500/20">
         <div className="space-y-1">
-          <button
-            type="button"
-            onClick={() => navigate('/')}
-            className="btn-modern-link text-xs font-bold text-[#38bdf8] hover:text-white gap-1 cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" /> Voltar ao Portal
-          </button>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="btn-modern-link text-xs font-bold text-[#38bdf8] hover:text-white gap-1 cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> Voltar ao Portal
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/admin/guia-video')}
+              className="text-xs font-bold text-slate-300 hover:text-white underline decoration-slate-500/70 underline-offset-4 cursor-pointer transition-colors"
+            >
+              Guia Técnico MP4 (Facebook / Redes)
+            </button>
+          </div>
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
               Estúdio de Vídeo
@@ -1441,12 +1517,24 @@ export const VideoStudioPage: React.FC = () => {
             ) : activeClip ? (
               <div
                 className={`w-full flex flex-col items-center space-y-3.5 ${
-                  activeClip.aspectRatio === '9:16' ? 'max-w-[300px]' : 'max-w-full'
+                  activeClip.aspectRatio === '9:16'
+                    ? 'max-w-[300px]'
+                    : activeClip.aspectRatio === '4:5'
+                      ? 'max-w-[340px]'
+                      : activeClip.aspectRatio === '1:1'
+                        ? 'max-w-[380px]'
+                        : 'max-w-full'
                 }`}
               >
                 <div
                   className={`w-full rounded-md overflow-hidden bg-black border border-white/15 shadow-2xl ${
-                    activeClip.aspectRatio === '9:16' ? 'aspect-[9/16]' : 'aspect-video'
+                    activeClip.aspectRatio === '9:16'
+                      ? 'aspect-[9/16]'
+                      : activeClip.aspectRatio === '4:5'
+                        ? 'aspect-[4/5]'
+                        : activeClip.aspectRatio === '1:1'
+                          ? 'aspect-square'
+                          : 'aspect-video'
                   }`}
                 >
                   <video
@@ -1474,7 +1562,10 @@ export const VideoStudioPage: React.FC = () => {
                   </div>
                   <a
                     href={activeClip.videoUrl}
-                    download={`caminhao-${activeClip.resolutionLabel.replace('×', 'x')}-${activeClip.aspectRatio.replace(':', 'x')}.${activeClip.extension}`}
+                    download={
+                      activeClip.customFilename ||
+                      `caminhao-${activeClip.resolutionLabel.replace('×', 'x')}-${activeClip.aspectRatio.replace(':', 'x')}.${activeClip.extension}`
+                    }
                     className="bg-[#1d4ed8] hover:bg-[#2563eb] text-white px-4 py-2 rounded-lg font-extrabold inline-flex items-center gap-1.5 transition-colors"
                   >
                     <Download className="w-4 h-4" /> Baixar Vídeo (.{activeClip.extension})
@@ -1517,6 +1608,31 @@ export const VideoStudioPage: React.FC = () => {
               </div>
             )}
           </div>
+
+          {/* Dedicated Facebook Export Module (4:5 & 1:1 + Ideal Bitrate + Essential MP4 Metadata) */}
+          <FacebookVideoExportPanel
+            activeClip={activeClip}
+            defaultTitle={overlay.title || photoLabel || 'Anúncio Caminhões à Venda'}
+            defaultComment={facebookDefaultComment}
+            onExportSuccess={handleFacebookExportSuccess}
+            onNotify={showToast}
+          />
+
+          {/* Pacote de Divulgação: Optimized Video + AI Captions formatted for Facebook, Instagram & WhatsApp */}
+          <PromoKitPanel
+            activeClip={activeClip}
+            facebookExport={lastFacebookExport}
+            photoDataUrl={photoDataUrl}
+            vehicleInfo={{
+              title: overlay.title || photoLabel || 'Anúncio Caminhões à Venda',
+              priceText: overlay.priceText,
+              subtitle: overlay.subtitle,
+              badge: overlay.badge,
+              whatsapp: formatBrWhatsappDisplay(overlay.whatsapp),
+              listingUrl: selectedListingUrl || window.location.origin,
+            }}
+            onNotify={showToast}
+          />
 
           {/* Session History */}
           <div className="space-y-2.5 pt-3 border-t border-blue-500/20">

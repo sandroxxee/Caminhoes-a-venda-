@@ -198,6 +198,7 @@ export type RouteChunkKey =
   | 'admin-desenvolvedor'
   | 'admin-divulgacao'
   | 'admin-carta-avaliacao'
+  | 'admin-guia-video'
   | 'admin-tools'
   | 'institutional';
 
@@ -235,6 +236,7 @@ export function resolveRoutePrefetchKey(route: string): RouteChunkKey | null {
   if (cleanPath === '/admin/desenvolvedor') return 'admin-desenvolvedor';
   if (cleanPath === '/admin/divulgacao') return 'admin-divulgacao';
   if (cleanPath === '/admin/carta-avaliacao') return 'admin-carta-avaliacao';
+  if (cleanPath === '/admin/guia-video') return 'admin-guia-video';
   if (
     cleanPath === '/admin/anuncios' ||
     cleanPath === '/admin/usuarios' ||

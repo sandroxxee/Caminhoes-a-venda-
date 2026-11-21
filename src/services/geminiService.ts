@@ -171,3 +171,116 @@ export async function generateVehicleImage(options: GenerateImageOptions): Promi
     };
   }
 }
+
+export interface SocialCopyAiResult {
+  hook?: string;
+  photoQuickCaption?: string;
+  caption?: string;
+  hashtags?: string[];
+  model?: string;
+  usedPhotoVision?: boolean;
+  error?: string;
+}
+
+export async function generateSmartSocialCopyWithAi(payload: {
+  channel: 'whatsapp' | 'facebook' | 'instagram';
+  tone: 'direto' | 'oferta' | 'curto-foto' | 'premium';
+  titulo: string;
+  marca?: string;
+  modelo?: string;
+  ano?: string;
+  preco?: string;
+  quilometragem?: string;
+  cidadeEstado?: string;
+  specs?: string;
+  customHighlight?: string;
+  listingUrl?: string;
+  contactPhone?: string;
+  imageDataUrl?: string;
+}): Promise<SocialCopyAiResult> {
+  try {
+    const response = await fetch('/api/gemini/social-copy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      return {
+        error: data.error || 'Não foi possível gerar a legenda inteligente com a IA.',
+      };
+    }
+    return {
+      hook: data.hook,
+      photoQuickCaption: data.photoQuickCaption,
+      caption: data.caption,
+      hashtags: data.hashtags,
+      model: data.model,
+      usedPhotoVision: data.usedPhotoVision,
+    };
+  } catch (error: any) {
+    console.error('Erro ao gerar legenda social com IA:', error);
+    return {
+      error: error?.message || 'Erro de conexão com o servidor de IA.',
+    };
+  }
+}
+
+export interface PromoKitAiChannelOutput {
+  channel: 'facebook' | 'instagram' | 'whatsapp';
+  headline: string;
+  body: string;
+  hashtags: string[];
+  readyToPaste: string;
+}
+
+export interface PromoKitAiResult {
+  facebook?: PromoKitAiChannelOutput;
+  instagram?: PromoKitAiChannelOutput;
+  whatsapp?: PromoKitAiChannelOutput;
+  source?: 'ia';
+  model?: string;
+  usedPhotoVision?: boolean;
+  error?: string;
+}
+
+export async function generatePromoKitCaptionsWithAi(payload: {
+  tone: 'direto' | 'oferta' | 'premium';
+  title: string;
+  priceText?: string;
+  subtitle?: string;
+  badge?: string;
+  whatsapp?: string;
+  highlight?: string;
+  listingUrl?: string;
+  videoFormatLabel?: string;
+  imageDataUrl?: string;
+}): Promise<PromoKitAiResult> {
+  try {
+    const response = await fetch('/api/gemini/promo-kit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      return {
+        error: data.error || 'Não foi possível gerar as legendas do pacote com IA.',
+      };
+    }
+    return {
+      facebook: data.facebook,
+      instagram: data.instagram,
+      whatsapp: data.whatsapp,
+      source: 'ia',
+      model: data.model,
+      usedPhotoVision: data.usedPhotoVision,
+    };
+  } catch (error: any) {
+    console.error('Erro ao gerar Pacote de Divulgação com IA:', error);
+    return {
+      error: error?.message || 'Erro de conexão ao consultar a IA para o Pacote de Divulgação.',
+    };
+  }
+}
+

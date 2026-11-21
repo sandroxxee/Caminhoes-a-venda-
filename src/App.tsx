@@ -43,6 +43,9 @@ const AdminDivulgacao = lazy(() => routeLoaders['admin-divulgacao']().then((m) =
 const AdminCartaAvaliacao = lazy(() =>
   routeLoaders['admin-carta-avaliacao']().then((m) => ({ default: m.AdminCartaAvaliacao }))
 );
+const AdminVideoGuide = lazy(() =>
+  routeLoaders['admin-guia-video']().then((m) => ({ default: m.AdminVideoGuide }))
+);
 const AdminAnunciosPage = lazy(() =>
   routeLoaders['admin-tools']().then((m) => ({ default: m.AdminAnunciosPage }))
 );
@@ -142,6 +145,7 @@ const RouterContent: React.FC = () => {
     if (currentPath === '/admin/desenvolvedor') return <AdminDesenvolvedor />;
     if (currentPath === '/admin/divulgacao') return <AdminDivulgacao />;
     if (currentPath === '/admin/carta-avaliacao') return <AdminCartaAvaliacao />;
+    if (currentPath === '/admin/guia-video') return <AdminVideoGuide />;
     if (currentPath.startsWith('/institucional/')) {
       const sub = currentPath.split('/')[2];
       return <InstitutionalPage subpage={sub} />;

@@ -66,6 +66,25 @@ export const AdminDesenvolvedor: React.FC = () => {
               <CheckCircle2 className="w-3.5 h-3.5" /> Configurado
             </span>
           </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-[#071024] rounded-2xl border border-blue-500/20">
+            <div className="flex items-center gap-3">
+              <Server className="w-5 h-5 text-[#38bdf8] shrink-0" />
+              <div>
+                <p className="font-bold text-white">Pipeline Local MP4 Social (/api/video/finalize-mp4)</p>
+                <p className="text-slate-200">
+                  FFmpeg H.264 High · yuv420p · BT.709 · 30 fps CFR · Closed GOP 2s · AAC 128k · +faststart
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/admin/guia-video')}
+              className="px-3.5 py-2 rounded-xl bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Abrir Guia Técnico de Vídeo
+            </button>
+          </div>
         </div>
       </div>
     </div>

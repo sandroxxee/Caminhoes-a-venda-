@@ -24,6 +24,7 @@ export const routeLoaders = {
   'admin-desenvolvedor': () => import('../pages/AdminDesenvolvedor'),
   'admin-divulgacao': () => import('../pages/AdminDivulgacao'),
   'admin-carta-avaliacao': () => import('../pages/AdminCartaAvaliacao'),
+  'admin-guia-video': () => import('../pages/AdminVideoGuide'),
   'admin-tools': () => import('../pages/AdminToolsPages'),
   institutional: () => import('../pages/InstitutionalPage'),
 } as const;

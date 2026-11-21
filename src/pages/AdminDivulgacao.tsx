@@ -40,6 +40,7 @@ import {
 } from '../utils/massBroadcast';
 import { askGeminiAssistant } from '../services/geminiService';
 import { Icon3DMegaphone } from '../components/Icons3D';
+import { SmartShareModal } from '../components/SmartShareModal';
 
 function triggerDownload(content: string, filename: string, mimeType: string) {
   const blob = new Blob([content], { type: mimeType });
@@ -137,6 +138,7 @@ export const AdminDivulgacao: React.FC = () => {
   const [sentRecipientIds, setSentRecipientIds] = useState<string[]>([]);
   const [aiLoading, setAiLoading] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [shareModalTruckId, setShareModalTruckId] = useState<string | null>(null);
 
   const generatedWaText = useMemo(
     () => buildWhatsAppBroadcastText(selectedTrucks, waHeader, waFooter, siteSettings.phone),
@@ -392,6 +394,42 @@ export const AdminDivulgacao: React.FC = () => {
           <div>
             <div className="text-[11px] font-semibold text-slate-300 whitespace-nowrap">Selecionados</div>
             <div className="text-xl font-black text-[#facc15] tabular-nums">{selectedTrucks.length}</div>
+          </div>
+          <div className="col-span-3 pt-2 border-t border-blue-500/20 flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              data-testid="admin-open-smart-share-btn"
+              onClick={() => {
+                const target = selectedTrucks[0] || filteredTrucks[0] || trucks[0];
+                if (!target) {
+                  showToast('Nenhum anúncio disponível para gerar arte social.', 'warning');
+                  return;
+                }
+                setShareModalTruckId(target.id);
+              }}
+              className="px-3.5 py-2 rounded-xl bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              <Share2 className="w-3.5 h-3.5 shrink-0" />
+              Kit Foto + Legenda (FB · IG · WA)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const target = selectedTrucks[0] || filteredTrucks[0] || trucks[0];
+                if (target?.imagens?.[0]?.image_url) {
+                  try {
+                    sessionStorage.setItem('cv_video_studio_photo', target.imagens[0].image_url);
+                  } catch {
+                    // ignore storage quota errors
+                  }
+                }
+                navigate('/animar-video');
+              }}
+              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              Pacote Vídeo + Legenda IA
+            </button>
           </div>
         </div>
       </div>
@@ -1242,6 +1280,28 @@ export const AdminDivulgacao: React.FC = () => {
           </div>
         )}
       </section>
+
+      {shareModalTruckId && (() => {
+        const modalTruck = trucks.find((t) => t.id === shareModalTruckId);
+        if (!modalTruck) return null;
+        return (
+          <SmartShareModal
+            truck={modalTruck}
+            siteSettings={siteSettings}
+            onClose={() => setShareModalTruckId(null)}
+            onNotify={(msg, type = 'info') => showToast(msg, type)}
+            onOpenVideoStudio={(photoUrl) => {
+              try {
+                sessionStorage.setItem('cv_video_studio_photo', photoUrl);
+              } catch {
+                // Ignore storage restrictions
+              }
+              setShareModalTruckId(null);
+              navigate('/animar-video');
+            }}
+          />
+        );
+      })()}
     </div>
   );
 };

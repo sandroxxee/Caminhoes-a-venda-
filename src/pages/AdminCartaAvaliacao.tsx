@@ -12,11 +12,13 @@ import {
   CheckSquare,
   Square,
   FileCheck2,
+  FileSignature,
   BookOpen,
   RotateCcw,
 } from 'lucide-react';
 import { BankValuationLetter, TruckItem } from '../types';
 import { SalesReceiptModal } from '../components/SalesReceiptModal';
+import { SalesContractModal } from '../components/SalesContractModal';
 import {
   BANK_PRESETS,
   PURPOSE_PRESETS,
@@ -76,6 +78,7 @@ export const AdminCartaAvaliacao: React.FC = () => {
   const [catalogTitle, setCatalogTitle] = useState('Catálogo Comercial de Veículos Pesados — Estoque Atualizado');
   const [pdfBusyId, setPdfBusyId] = useState<string | null>(null);
   const [receiptTruck, setReceiptTruck] = useState<TruckItem | null>(null);
+  const [contractTruck, setContractTruck] = useState<TruckItem | null>(null);
 
   const metrics = useMemo(
     () => computeValuationMetrics(form.valorMercado, form.valorFipe, form.percentualLiquidacao),
@@ -1138,6 +1141,14 @@ export const AdminCartaAvaliacao: React.FC = () => {
                     </button>
                     <button
                       type="button"
+                      onClick={() => setContractTruck(truck)}
+                      className="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                    >
+                      <FileSignature className="w-3.5 h-3.5" />
+                      <span>Contrato PDF</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => {
                         handleLoadFromTruck(truck.id);
                         setActiveTab('carta');
@@ -1162,6 +1173,21 @@ export const AdminCartaAvaliacao: React.FC = () => {
           onClose={() => setReceiptTruck(null)}
           onSuccess={(filename) =>
             showToast(`Recibo de Compra e Venda (${filename}) baixado em PDF!`, 'success')
+          }
+          onError={(msg) => showToast(msg, 'error')}
+        />
+      )}
+
+      {contractTruck && (
+        <SalesContractModal
+          truck={contractTruck}
+          siteSettings={siteSettings}
+          onClose={() => setContractTruck(null)}
+          onSavedLocally={(contract) =>
+            showToast(`Contrato ${contract.numeroContrato} salvo localmente no navegador!`, 'success')
+          }
+          onSuccess={(filename) =>
+            showToast(`Contrato de Compra e Venda (${filename}) salvo e baixado em PDF!`, 'success')
           }
           onError={(msg) => showToast(msg, 'error')}
         />

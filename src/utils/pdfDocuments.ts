@@ -14,6 +14,12 @@ import {
   buildSalesReceiptFilename,
   formatBrazilianDocument,
 } from './salesReceipt';
+import {
+  SalesContractData,
+  buildFormalContractClauses,
+  buildSalesContractFilename,
+  computeContractPaymentBreakdown,
+} from './salesContract';
 
 async function createA4Pdf(): Promise<JsPDFType> {
   const { jsPDF } = await import('jspdf');
@@ -1048,4 +1054,373 @@ export async function generateSalesReceiptPdf(
   doc.save(filename);
   return filename;
 }
+
+/**
+ * Generates a formal multi-page A4 Brazilian "Contrato Particular de Compra e Venda de Veículo Pesado"
+ * with qualification of parties, technical vehicle identification, financial breakdown,
+ * 7 formal legal clauses (Código Civil, CTB ATPV-e, ANTT/RNTRC, liens, warranty, penalties, forum),
+ * and signature blocks for Seller, Buyer, and 2 Witnesses.
+ */
+export async function generateSalesContractPdf(
+  contract: SalesContractData,
+  siteSettings?: { phone: string; email: string }
+): Promise<string> {
+  const doc = await createA4Pdf();
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const margin = 14;
+  const contentW = pageW - margin * 2;
+  const breakdown = computeContractPaymentBreakdown(
+    contract.valorTotal,
+    contract.valorEntrada,
+    contract.numeroParcelas
+  );
+
+  const ensureSpace = (currentY: number, needed: number): number => {
+    if (currentY + needed > pageH - 18) {
+      doc.addPage();
+      return 16;
+    }
+    return currentY;
+  };
+
+  const blankOr = (value: string, fallback = '__________________________________') =>
+    value && value.trim() ? value.trim() : fallback;
+
+  // 1. Executive Institutional Letterhead
+  doc.setFillColor(...NAVY);
+  doc.rect(0, 0, pageW, 31, 'F');
+  doc.setFillColor(...GOLD);
+  doc.rect(0, 31, pageW, 1.5, 'F');
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12.2);
+  doc.text('CONTRATO PARTICULAR DE COMPRA E VENDA', margin, 11.5);
+  doc.setFontSize(10.5);
+  doc.setTextColor(250, 204, 21);
+  doc.text('VEÍCULO PESADO / TRANSPORTE RODOVIÁRIO DE CARGAS', margin, 17.2);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.8);
+  doc.setTextColor(203, 213, 225);
+  doc.text(
+    `Instrumento Particular regido pelos arts. 481 a 502 do Código Civil e CTB  •  Anúncio ID: ${contract.truckId}`,
+    margin,
+    24.5
+  );
+
+  // Contract number badge on right
+  doc.setFillColor(18, 38, 82);
+  doc.roundedRect(pageW - margin - 52, 5.5, 52, 20, 2, 2, 'F');
+  doc.setDrawColor(...GOLD);
+  doc.setLineWidth(0.35);
+  doc.roundedRect(pageW - margin - 52, 5.5, 52, 20, 2, 2, 'S');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7);
+  doc.setTextColor(250, 204, 21);
+  doc.text('CONTRATO Nº', pageW - margin - 26, 10.5, { align: 'center' });
+  doc.setFontSize(9.2);
+  doc.setTextColor(255, 255, 255);
+  doc.text(contract.numeroContrato, pageW - margin - 26, 16, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.2);
+  doc.setTextColor(226, 232, 240);
+  doc.text(`Emissão: ${formatDateBR(contract.dataContrato)}`, pageW - margin - 26, 21.5, {
+    align: 'center',
+  });
+
+  let y = 38;
+
+  // 2. Qualificação das Partes
+  y = drawSectionHeader(doc, 'QUALIFICAÇÃO DAS PARTES CONTRATANTES', y, margin, contentW);
+
+  const colGap = 4;
+  const colW = (contentW - colGap) / 2;
+  const partyBoxH = 38;
+
+  const drawPartyBox = (
+    x: number,
+    heading: string,
+    nome: string,
+    docId: string,
+    rgIe: string,
+    tel: string,
+    end: string
+  ) => {
+    doc.setFillColor(...SURFACE_LIGHT);
+    doc.setDrawColor(...BORDER_GRAY);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(x, y, colW, partyBoxH, 2, 2, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(...NAVY);
+    doc.text(heading, x + 3.5, y + 5.2);
+    doc.setDrawColor(...BORDER_GRAY);
+    doc.line(x + 3.5, y + 6.8, x + colW - 3.5, y + 6.8);
+
+    const fields: [string, string][] = [
+      ['Nome / Razão:', blankOr(nome, '_____________________________')],
+      ['CPF / CNPJ:', blankOr(formatBrazilianDocument(docId), '_____________________________')],
+      ['RG / Insc. Est.:', blankOr(rgIe, '_____________________________')],
+      ['Telefone:', blankOr(tel, '_____________________________')],
+      ['Endereço:', blankOr(end, '_____________________________')],
+    ];
+
+    let fy = y + 11.4;
+    for (const [lbl, val] of fields) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.2);
+      doc.setTextColor(...SLATE_600);
+      doc.text(lbl, x + 3.5, fy);
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(...SLATE_900);
+      doc.text(doc.splitTextToSize(val, colW - 27)[0] || val, x + 24.5, fy);
+      fy += 5.4;
+    }
+  };
+
+  drawPartyBox(
+    margin,
+    'VENDEDOR (OUTORGANTE)',
+    contract.vendedorNome,
+    contract.vendedorDocumento,
+    contract.vendedorRgIe,
+    contract.vendedorTelefone,
+    contract.vendedorEndereco
+  );
+  drawPartyBox(
+    margin + colW + colGap,
+    'COMPRADOR (OUTORGADO)',
+    contract.compradorNome,
+    contract.compradorDocumento,
+    contract.compradorRgIe,
+    contract.compradorTelefone,
+    contract.compradorEndereco
+  );
+
+  y += partyBoxH + 5.5;
+
+  // 3. Quadro Resumo Técnico do Veículo Pesado
+  y = drawSectionHeader(doc, 'QUADRO TÉCNICO DO VEÍCULO PESADO OBJETO DO CONTRATO', y, margin, contentW);
+
+  const specRows: [string, string, string, string][] = [
+    [
+      'Marca / Modelo:',
+      `${contract.marca} ${contract.modelo}`.trim() || contract.tituloAnuncio,
+      'Ano Fab. / Mod.:',
+      `${contract.anoFabricacao}/${contract.anoModelo}`,
+    ],
+    [
+      'Placa:',
+      blankOr(contract.placa.toUpperCase(), '________________'),
+      'RENAVAM:',
+      blankOr(contract.renavam, '______________________'),
+    ],
+    [
+      'Chassi:',
+      blankOr(contract.chassi.toUpperCase(), '______________________'),
+      'Quilometragem:',
+      contract.quilometragem > 0
+        ? `${contract.quilometragem.toLocaleString('pt-BR')} km`
+        : 'Zero km / Novo',
+    ],
+    [
+      'Carroceria / Tipo:',
+      contract.carroceria || 'Não informada',
+      'Tração / Câmbio:',
+      `${contract.tracao || 'N/I'} • ${contract.cambio || 'N/I'}`,
+    ],
+    [
+      'Motor / Potência:',
+      blankOr(contract.motorPotencia, 'Conforme especificação de fábrica'),
+      'Cor / Combust.:',
+      `${contract.cor || 'N/I'} • ${contract.combustivel || 'Diesel'}`,
+    ],
+  ];
+
+  const rH = 6.4;
+  const specTableH = specRows.length * rH;
+  doc.setDrawColor(...BORDER_GRAY);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(margin, y, contentW, specTableH, 1.5, 1.5, 'S');
+
+  for (let i = 0; i < specRows.length; i++) {
+    const [k1, v1, k2, v2] = specRows[i];
+    const ry = y + i * rH;
+    if (i % 2 === 0) {
+      doc.setFillColor(...SURFACE_LIGHT);
+      doc.rect(margin + 0.2, ry + 0.2, contentW - 0.4, rH - 0.2, 'F');
+    }
+    if (i > 0) {
+      doc.setDrawColor(...BORDER_GRAY);
+      doc.line(margin, ry, margin + contentW, ry);
+    }
+    const midX = margin + contentW / 2;
+    doc.setDrawColor(...BORDER_GRAY);
+    doc.line(midX, ry, midX, ry + rH);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.4);
+    doc.setTextColor(...SLATE_600);
+    doc.text(k1, margin + 2.6, ry + 4.3);
+    doc.text(k2, midX + 2.6, ry + 4.3);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(...SLATE_900);
+    doc.text(doc.splitTextToSize(v1, contentW / 2 - 33)[0] || v1, margin + 29, ry + 4.3);
+    doc.text(doc.splitTextToSize(v2, contentW / 2 - 33)[0] || v2, midX + 29, ry + 4.3);
+  }
+
+  y += specTableH + 5;
+
+  // 4. Quadro Resumo Financeiro
+  doc.setFillColor(240, 253, 244);
+  doc.setDrawColor(134, 239, 172);
+  doc.setLineWidth(0.35);
+  doc.roundedRect(margin, y, contentW, 18.5, 2, 2, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.4);
+  doc.setTextColor(...GREEN_DARK);
+  doc.text('VALOR TOTAL DO CONTRATO', margin + 3.5, y + 5.2);
+
+  doc.setFontSize(12.5);
+  doc.setTextColor(20, 83, 45);
+  doc.text(formatCurrencyBRL(breakdown.valorTotal), margin + 3.5, y + 11.8);
+
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(7.4);
+  doc.setTextColor(...SLATE_600);
+  const extLine = doc.splitTextToSize(`(${breakdown.valorTotalExtenso})`, contentW - 86)[0] || '';
+  doc.text(extLine, margin + 3.5, y + 16.2);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.4);
+  doc.setTextColor(...SLATE_600);
+  doc.text(contract.modalidadePagamento.toUpperCase(), margin + contentW - 3.5, y + 5.5, {
+    align: 'right',
+  });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(...NAVY);
+  const condLine =
+    breakdown.saldoRestante > 0
+      ? `Entrada: ${formatCurrencyBRL(breakdown.valorEntrada)}  |  ${breakdown.numeroParcelas}x ${formatCurrencyBRL(breakdown.valorParcela)}`
+      : `Pagamento Integral (${formatCurrencyBRL(breakdown.valorTotal)})`;
+  doc.text(condLine, margin + contentW - 3.5, y + 12, { align: 'right' });
+
+  y += 23.5;
+
+  // 5. Formal Clauses (Cláusula 1ª a Cláusula 7ª) with smooth pagination
+  const clauses = buildFormalContractClauses(contract);
+
+  for (const clause of clauses) {
+    const firstParaLines = doc.splitTextToSize(clause.paragraphs[0] || '', contentW - 4);
+    const minBlockNeeded = 10 + Math.min(firstParaLines.length, 4) * 4.1;
+    y = ensureSpace(y, minBlockNeeded);
+
+    // Clause Header Bar
+    doc.setFillColor(241, 245, 249);
+    doc.setDrawColor(...BORDER_GRAY);
+    doc.setLineWidth(0.25);
+    doc.rect(margin, y, contentW, 6.4, 'FD');
+    doc.setFillColor(...NAVY);
+    doc.rect(margin, y, 2, 6.4, 'F');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.setTextColor(...NAVY);
+    doc.text(`${clause.number} — ${clause.title}`, margin + 4.2, y + 4.4);
+    y += 9.2;
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.3);
+    doc.setTextColor(...SLATE_900);
+
+    for (const para of clause.paragraphs) {
+      const lines = doc.splitTextToSize(para, contentW - 2);
+      const paraH = lines.length * 4.15;
+      y = ensureSpace(y, paraH + 2.5);
+      doc.text(lines, margin + 1, y);
+      y += paraH + 2.4;
+    }
+
+    y += 1.8;
+  }
+
+  // 6. Fechamento, Local, Data e Assinaturas
+  y = ensureSpace(y, 68);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.3);
+  doc.setTextColor(...SLATE_900);
+  const closingLines = doc.splitTextToSize(
+    'E, por estarem assim justas e contratadas, as partes assinam o presente Contrato Particular de Compra e Venda de Veículo Pesado em 2 (duas) vias de igual teor e forma, na presença das 2 (duas) testemunhas abaixo identificadas.',
+    contentW
+  );
+  doc.text(closingLines, margin, y);
+  y += closingLines.length * 4.2 + 5;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.8);
+  doc.text(
+    `${blankOr(contract.localContrato, '______________________')}, ${formatDateBR(contract.dataContrato)}.`,
+    pageW / 2,
+    y,
+    { align: 'center' }
+  );
+
+  y += 16;
+
+  const sigW = (contentW - 14) / 2;
+  const drawContractSig = (x: number, topY: number, role: string, name: string, docId: string) => {
+    doc.setDrawColor(...SLATE_900);
+    doc.setLineWidth(0.35);
+    doc.line(x, topY, x + sigW, topY);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.8);
+    doc.setTextColor(...NAVY);
+    doc.text(role, x + sigW / 2, topY + 4.3, { align: 'center' });
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.4);
+    doc.setTextColor(...SLATE_600);
+    const displayName = name.trim() || 'Nome legível / Representante Legal';
+    const displayDoc = formatBrazilianDocument(docId)
+      ? `CPF/CNPJ: ${formatBrazilianDocument(docId)}`
+      : 'CPF/CNPJ: ________________________';
+    doc.text(doc.splitTextToSize(displayName, sigW)[0] || displayName, x + sigW / 2, topY + 8.3, {
+      align: 'center',
+    });
+    doc.text(displayDoc, x + sigW / 2, topY + 12, { align: 'center' });
+  };
+
+  drawContractSig(margin, y, 'VENDEDOR (OUTORGANTE)', contract.vendedorNome, contract.vendedorDocumento);
+  drawContractSig(
+    margin + sigW + 14,
+    y,
+    'COMPRADOR (OUTORGADO)',
+    contract.compradorNome,
+    contract.compradorDocumento
+  );
+
+  y += 25;
+  y = ensureSpace(y, 18);
+
+  drawContractSig(margin, y, 'TESTEMUNHA 1', '', '');
+  drawContractSig(margin + sigW + 14, y, 'TESTEMUNHA 2', '', '');
+
+  addPageFooters(
+    doc,
+    `Contrato ${contract.numeroContrato}  •  Veículo Pesado  •  Caminhões à Venda${siteSettings?.phone ? `  •  ${siteSettings.phone}` : ''}`
+  );
+
+  const filename = buildSalesContractFilename(contract);
+  doc.save(filename);
+  return filename;
+}
+
 

@@ -79,9 +79,15 @@ export const AdminDashboard: React.FC = () => {
     },
     {
       title: 'Estúdio Vídeo IA (16:9 / 9:16)',
-      desc: 'Animar fotos de veículos em vídeo com gemini-omni-1.2-flash',
+      desc: '4 motores locais sem API (MP4 H.264) + integração Gemini opcional',
       icon: Icon3DVideoStudio,
       path: '/animar-video',
+    },
+    {
+      title: 'Guia Técnico de Vídeo Social',
+      desc: 'FPS constante, MP4 H.264, duração, zona segura e validador para Facebook e WhatsApp',
+      icon: Icon3DTerminal,
+      path: '/admin/guia-video',
     },
     {
       title: 'Editor de Aparência',

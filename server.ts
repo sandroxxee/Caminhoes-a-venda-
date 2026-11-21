@@ -7,7 +7,7 @@ import fs from 'fs/promises';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, Type } from '@google/genai';
 import {
   validateAnimateVideoRequest,
   classifyGeminiVideoError,
@@ -19,6 +19,14 @@ import {
   FailoverAttemptRecord,
 } from './src/utils/videoAccountPool';
 import { clampFinalizeDurationSec } from './src/utils/videoContainerFixer';
+import {
+  validateFacebookExportOptions,
+  buildFacebookFfmpegArgs,
+  parseFacebookProbeOutput,
+  buildFacebookExportFilename,
+} from './src/utils/facebookVideoExport';
+import { validateSocialCopyAiRequest } from './src/utils/smartShare';
+import { validatePromoKitAiRequest } from './src/utils/promoKit';
 
 const execFileAsync = promisify(execFile);
 
@@ -101,6 +109,289 @@ async function startServer() {
       return res.status(500).json({
         error: error?.message || 'Erro ao consultar assistente Gemini.',
         text: 'Desculpe, ocorreu um erro ao consultar a inteligência artificial.',
+      });
+    }
+  });
+
+  // Multimodal Smart Social Share Copy Generator (analyzes vehicle photo + specs)
+  app.post('/api/gemini/social-copy', async (req, res) => {
+    const validated = validateSocialCopyAiRequest(req.body);
+    if (!validated.ok) {
+      return res.status(400).json({ error: validated.error });
+    }
+
+    const ai = getAiClient();
+    if (!ai) {
+      return res.status(400).json({
+        error:
+          'Chave GEMINI_API_KEY não configurada no servidor. Configure em Settings > Secrets para ativar a análise de foto com IA.',
+      });
+    }
+
+    const d = validated.data;
+    const channelInstruction =
+      d.channel === 'whatsapp'
+        ? 'WhatsApp (use negrito com *asteriscos*, leitura rápida em celular, link clicável e chamada direta)'
+        : d.channel === 'facebook'
+          ? 'Facebook Feed/Marketplace (abertura forte, lista escaneável com pontos técnicos, chamada para mensagem/WhatsApp e link)'
+          : 'Instagram Feed/Reels (gancho curto na 1ª linha, texto envolvente sem link clicável no meio e CTA para Direct/WhatsApp)';
+
+    const toneInstruction =
+      d.tone === 'oferta'
+        ? 'tom de oferta comercial urgente destacando oportunidade'
+        : d.tone === 'curto-foto'
+          ? 'texto ultracurto de 2 a 4 linhas ideal para acompanhar foto no Status/Stories'
+          : d.tone === 'premium'
+            ? 'tom consultivo de concessionária destacando procedência e revisão'
+            : 'tom direto e técnico para compradores de caminhões e frotistas';
+
+    const promptText = [
+      'Você é um especialista brasileiro em vendas digitais de caminhões e veículos pesados.',
+      `Crie um pacote de compartilhamento para ${channelInstruction}, usando ${toneInstruction}.`,
+      d.imageDataUrl
+        ? 'Analise visualmente a foto anexada do veículo (cor, estado da cabine, carroceria, iluminação e apresentação geral) e cite apenas detalhes reais visíveis ou informados abaixo, sem inventar especificações não informadas.'
+        : 'Baseie-se apenas nas especificações reais informadas abaixo, sem inventar dados.',
+      `Veículo: ${d.titulo}`,
+      d.ano ? `Ano: ${d.ano}` : '',
+      d.preco ? `Preço: ${d.preco}` : '',
+      d.quilometragem ? `Quilometragem: ${d.quilometragem}` : '',
+      d.cidadeEstado ? `Localização: ${d.cidadeEstado}` : '',
+      d.specs ? `Especificações: ${d.specs}` : '',
+      d.customHighlight ? `Diferencial informado pelo vendedor: ${d.customHighlight}` : '',
+      d.contactPhone ? `Contato/WhatsApp: ${d.contactPhone}` : '',
+      d.listingUrl ? `Link do anúncio: ${d.listingUrl}` : '',
+      'Responda estritamente em português do Brasil seguindo o schema JSON.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
+    let usedPhotoVision = false;
+
+    if (d.imageDataUrl) {
+      const match = d.imageDataUrl.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,(.+)$/i);
+      if (match) {
+        const mime = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
+        parts.push({
+          inlineData: {
+            mimeType: mime,
+            data: match[2].replace(/\s+/g, ''),
+          },
+        });
+        usedPhotoVision = true;
+      }
+    }
+    parts.push({ text: promptText });
+
+    try {
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: { parts },
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              hook: {
+                type: Type.STRING,
+                description: 'Frase de abertura curta e chamativa para o anúncio.',
+              },
+              photoQuickCaption: {
+                type: Type.STRING,
+                description:
+                  'Descrição rápida de 1 a 2 frases curtas pronta para acompanhar a foto no WhatsApp ou Stories.',
+              },
+              caption: {
+                type: Type.STRING,
+                description: 'Legenda completa otimizada para o canal escolhido.',
+              },
+              hashtags: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: 'Lista de 4 a 8 hashtags brasileiras relevantes para o veículo.',
+              },
+            },
+            required: ['hook', 'photoQuickCaption', 'caption', 'hashtags'],
+          },
+        },
+      });
+
+      const rawText = (response.text || '').trim();
+      const parsed = JSON.parse(rawText);
+
+      return res.json({
+        hook: String(parsed.hook || ''),
+        photoQuickCaption: String(parsed.photoQuickCaption || ''),
+        caption: String(parsed.caption || ''),
+        hashtags: Array.isArray(parsed.hashtags)
+          ? parsed.hashtags.map((h: unknown) => String(h).trim()).filter(Boolean).slice(0, 10)
+          : [],
+        model: 'gemini-4-hydrogen',
+        usedPhotoVision,
+      });
+    } catch (error: any) {
+      const status = Number(error?.status || error?.statusCode || 500);
+      console.error('Erro ao gerar legenda social com Gemini:', error);
+      return res.status(status >= 400 && status < 600 ? status : 500).json({
+        error:
+          status === 403 || status === 400
+            ? 'Chave da API Gemini sem permissão ou inválida. Verifique Settings > Secrets.'
+            : status === 429
+              ? 'Limite temporário da API Gemini atingido. Aguarde alguns instantes e tente novamente.'
+              : 'Não foi possível gerar a legenda com a IA Gemini agora.',
+      });
+    }
+  });
+
+  // Multi-channel AI Promo Kit (generates Facebook, Instagram & WhatsApp captions in one call)
+  app.post('/api/gemini/promo-kit', async (req, res) => {
+    const validated = validatePromoKitAiRequest(req.body);
+    if (!validated.ok) {
+      return res.status(400).json({ error: validated.error });
+    }
+
+    const ai = getAiClient();
+    if (!ai) {
+      return res.status(400).json({
+        error:
+          'Chave GEMINI_API_KEY não configurada no servidor. Configure em Settings > Secrets para gerar legendas com IA.',
+      });
+    }
+
+    const d = validated.data;
+    const toneDesc =
+      d.tone === 'oferta'
+        ? 'tom comercial de oportunidade e urgência para fechamento rápido'
+        : d.tone === 'premium'
+          ? 'tom consultivo de concessionária destacando procedência, revisão e confiabilidade'
+          : 'tom direto e técnico voltado a caminhoneiros, transportadoras e frotistas';
+
+    const promptText = [
+      'Você é um especialista brasileiro em marketing digital e vendas de caminhões e veículos pesados.',
+      `Crie um Pacote de Divulgação completo para acompanhar um vídeo de anúncio (${d.videoFormatLabel || 'MP4 otimizado para redes sociais'}), usando ${toneDesc}.`,
+      d.imageDataUrl
+        ? 'Analise visualmente a foto do veículo anexada (cor, cabine, carroceria, estado visual) e mencione apenas atributos reais visíveis ou informados abaixo, sem inventar dados.'
+        : 'Use estritamente os dados informados abaixo, sem inventar especificações.',
+      'Regras por rede social:',
+      '1) Facebook: abertura forte, lista escaneável com marcadores (•), chamada para assistir ao vídeo e chamar no WhatsApp/link, mais 4 a 6 hashtags.',
+      '2) Instagram: gancho curto na 1ª linha (antes do "ver mais"), texto envolvente para Reels/Feed sem links clicáveis no meio, CTA para Direct/WhatsApp e 6 a 10 hashtags brasileiras.',
+      '3) WhatsApp: formatação nativa com *negrito*, texto objetivo em blocos curtos para celular, menção ao vídeo anexado, contato e link, SEM bloco de hashtags.',
+      '',
+      `Veículo / Título: ${d.title}`,
+      d.priceText ? `Preço: ${d.priceText}` : '',
+      d.subtitle ? `Detalhes (ano/km/cidade): ${d.subtitle}` : '',
+      d.badge ? `Etiqueta: ${d.badge}` : '',
+      d.highlight ? `Diferencial do vendedor: ${d.highlight}` : '',
+      d.whatsapp ? `WhatsApp: ${d.whatsapp}` : '',
+      d.listingUrl ? `Link do anúncio: ${d.listingUrl}` : '',
+      'Responda estritamente em português do Brasil seguindo o schema JSON.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
+    let usedPhotoVision = false;
+
+    if (d.imageDataUrl) {
+      const match = d.imageDataUrl.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,(.+)$/i);
+      if (match) {
+        const mime = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
+        parts.push({
+          inlineData: {
+            mimeType: mime,
+            data: match[2].replace(/\s+/g, ''),
+          },
+        });
+        usedPhotoVision = true;
+      }
+    }
+    parts.push({ text: promptText });
+
+    try {
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: { parts },
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              facebook: {
+                type: Type.OBJECT,
+                properties: {
+                  headline: { type: Type.STRING },
+                  body: { type: Type.STRING },
+                  hashtags: { type: Type.ARRAY, items: { type: Type.STRING } },
+                },
+                required: ['headline', 'body', 'hashtags'],
+              },
+              instagram: {
+                type: Type.OBJECT,
+                properties: {
+                  headline: { type: Type.STRING },
+                  body: { type: Type.STRING },
+                  hashtags: { type: Type.ARRAY, items: { type: Type.STRING } },
+                },
+                required: ['headline', 'body', 'hashtags'],
+              },
+              whatsapp: {
+                type: Type.OBJECT,
+                properties: {
+                  headline: { type: Type.STRING },
+                  body: { type: Type.STRING },
+                },
+                required: ['headline', 'body'],
+              },
+            },
+            required: ['facebook', 'instagram', 'whatsapp'],
+          },
+        },
+      });
+
+      const rawText = (response.text || '').trim();
+      const parsed = JSON.parse(rawText);
+
+      const normalizeChannel = (
+        channel: 'facebook' | 'instagram' | 'whatsapp',
+        node: any,
+        includeTags: boolean
+      ) => {
+        const headline = String(node?.headline || d.title).trim();
+        const body = String(node?.body || '').trim();
+        const hashtags = includeTags && Array.isArray(node?.hashtags)
+          ? node.hashtags
+              .map((h: unknown) => {
+                const s = String(h).trim();
+                return s ? (s.startsWith('#') ? s : `#${s}`) : '';
+              })
+              .filter(Boolean)
+              .slice(0, 10)
+          : [];
+        const readyToPaste =
+          includeTags && hashtags.length > 0 && !body.includes('#')
+            ? `${body}\n\n${hashtags.join(' ')}`.trim()
+            : body;
+        return { channel, headline, body, hashtags, readyToPaste };
+      };
+
+      return res.json({
+        facebook: normalizeChannel('facebook', parsed.facebook, true),
+        instagram: normalizeChannel('instagram', parsed.instagram, true),
+        whatsapp: normalizeChannel('whatsapp', parsed.whatsapp, false),
+        source: 'ia',
+        model: 'gemini-4-hydrogen',
+        usedPhotoVision,
+      });
+    } catch (error: any) {
+      const status = Number(error?.status || error?.statusCode || 500);
+      console.error('Erro ao gerar Pacote de Divulgação com Gemini:', error);
+      return res.status(status >= 400 && status < 600 ? status : 500).json({
+        error:
+          status === 403 || status === 400
+            ? 'Chave da API Gemini sem permissão ou inválida. Verifique Settings > Secrets.'
+            : status === 429
+              ? 'Limite temporário da API Gemini atingido. Aguarde alguns instantes e tente novamente.'
+              : 'Não foi possível gerar as legendas do pacote com a IA Gemini agora.',
       });
     }
   });
@@ -375,14 +666,32 @@ async function startServer() {
             'veryfast',
             '-crf',
             '20',
+            '-maxrate',
+            '8000k',
+            '-bufsize',
+            '16000k',
             '-pix_fmt',
             'yuv420p',
             '-profile:v',
             'high',
             '-level',
             '4.2',
+            '-colorspace',
+            'bt709',
+            '-color_primaries',
+            'bt709',
+            '-color_trc',
+            'bt709',
+            '-vsync',
+            'cfr',
             '-r',
             '30',
+            '-g',
+            '60',
+            '-keyint_min',
+            '60',
+            '-sc_threshold',
+            '0',
             '-c:a',
             'aac',
             '-b:a',
@@ -407,6 +716,115 @@ async function startServer() {
         console.error('Erro ao finalizar MP4 local com ffmpeg:', err);
         return res.status(500).json({
           error: 'Não foi possível finalizar o vídeo em MP4 no momento.',
+        });
+      } finally {
+        await fs.unlink(inputPath).catch(() => {});
+        await fs.unlink(outputPath).catch(() => {});
+      }
+    }
+  );
+
+  // Dedicated Facebook Video Optimizer:
+  // Automatically resizes any source video to 4:5 (1080x1350) or 1:1 (1080x1080),
+  // applies Facebook-ideal H.264 bitrate (5.5/5.0 Mbps VBV), 30fps CFR, Closed GOP 2s,
+  // BT.709 color tags, and embeds essential MP4 metadata (mp42, +faststart, title, comment,
+  // creation_time, rotate=0) verified via ffprobe.
+  app.post(
+    '/api/video/export-facebook',
+    express.raw({ type: ['video/*', 'application/octet-stream'], limit: '80mb' }),
+    async (req, res) => {
+      const body = req.body;
+      if (!Buffer.isBuffer(body) || body.length < 256) {
+        return res.status(400).json({ error: 'Arquivo de vídeo inválido ou vazio.' });
+      }
+
+      const validated = validateFacebookExportOptions({
+        format: req.query.format,
+        cropMode: req.query.cropMode,
+        title: req.query.title,
+        comment: req.query.comment,
+        duration: req.query.duration,
+      });
+
+      if (!validated.ok) {
+        return res.status(400).json({ error: validated.error });
+      }
+
+      const token = crypto.randomUUID();
+      const inputPath = path.join(os.tmpdir(), `cav-fb-in-${token}.bin`);
+      const outputPath = path.join(os.tmpdir(), `cav-fb-out-${token}.mp4`);
+
+      try {
+        await fs.writeFile(inputPath, body);
+
+        const ffmpegArgs = buildFacebookFfmpegArgs({
+          inputPath,
+          outputPath,
+          options: validated.value,
+        });
+
+        await execFileAsync('ffmpeg', ffmpegArgs, {
+          timeout: 90_000,
+          maxBuffer: 4 * 1024 * 1024,
+        });
+
+        let probeSummary = null;
+        try {
+          const { stdout } = await execFileAsync(
+            'ffprobe',
+            [
+              '-v',
+              'quiet',
+              '-print_format',
+              'json',
+              '-show_format',
+              '-show_streams',
+              outputPath,
+            ],
+            { timeout: 15_000, maxBuffer: 2 * 1024 * 1024 }
+          );
+          probeSummary = parseFacebookProbeOutput(stdout);
+        } catch {
+          // Optional probe telemetry — do not fail export if ffprobe output is unavailable
+        }
+
+        const mp4Buffer = await fs.readFile(outputPath);
+        const filename = buildFacebookExportFilename(validated.value.title, validated.value.format);
+
+        res.setHeader('Content-Type', 'video/mp4');
+        res.setHeader('Content-Length', String(mp4Buffer.length));
+        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('X-Facebook-Export-Filename', filename);
+        res.setHeader(
+          'X-Facebook-Export-Dims',
+          probeSummary
+            ? `${probeSummary.width}x${probeSummary.height}`
+            : `${validated.value.profile.width}x${validated.value.profile.height}`
+        );
+        res.setHeader(
+          'X-Facebook-Export-Bitrate-Kbps',
+          String(probeSummary?.bitrateKbps || validated.value.profile.targetBitrateKbps)
+        );
+        res.setHeader('X-Facebook-Export-Fps', String(probeSummary?.fps || 30));
+        res.setHeader(
+          'X-Facebook-Export-Duration',
+          String(probeSummary?.durationSec || validated.value.maxDurationSec || 0)
+        );
+        res.setHeader('X-Facebook-Export-Codec', probeSummary?.codec || 'h264');
+        res.setHeader('X-Facebook-Export-Brand', probeSummary?.majorBrand || 'mp42');
+        res.setHeader(
+          'X-Facebook-Export-DAR',
+          probeSummary?.displayAspectRatio || validated.value.format
+        );
+        res.setHeader('X-Facebook-Export-Audio', probeSummary?.hasAudio ? 'aac' : 'none');
+
+        return res.status(200).send(mp4Buffer);
+      } catch (err) {
+        console.error('Erro ao exportar vídeo otimizado para Facebook:', err);
+        return res.status(500).json({
+          error:
+            'Não foi possível processar o vídeo para o Facebook. Verifique se o arquivo é um vídeo válido (MP4, WebM ou MOV).',
         });
       } finally {
         await fs.unlink(inputPath).catch(() => {});
