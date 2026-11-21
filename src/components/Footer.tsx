@@ -1,0 +1,144 @@
+import React, { memo } from 'react';
+import { useNavigateActions } from '../context/AppContext';
+import { BrandTruckGraphic } from './Header';
+import { Instagram, Facebook, MessageCircle, Youtube, Music2 } from 'lucide-react';
+
+interface FooterProps {
+  cookiesAccepted?: boolean;
+  onAcceptCookies?: () => void;
+}
+
+export const Footer: React.FC<FooterProps> = memo(({ cookiesAccepted, onAcceptCookies }) => {
+  const { navigate, prefetch } = useNavigateActions();
+
+  return (
+    <footer className="cv-auto bg-[#030713] text-slate-300 border-t border-blue-500/30 pt-9 pb-6">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-8 pb-8 border-b border-blue-900/50 lg:divide-x lg:divide-blue-500/20">
+          {/* Brand Column */}
+          <div className="lg:col-span-4 flex items-center gap-3 pr-4">
+            <BrandTruckGraphic className="w-20 h-15 shrink-0" />
+            <div>
+              <div className="font-display italic font-black tracking-tight leading-[0.94] text-xl sm:text-2xl text-white text-crisp">
+                CAMINHÕES
+              </div>
+              <div className="font-display italic font-black tracking-tight leading-[0.94] text-xl sm:text-2xl text-[#38bdf8] text-crisp">
+                À VENDA
+              </div>
+              <div className="text-xs text-slate-100 font-semibold mt-1">
+                Marketplace Nº1 de Veículos Pesados do Brasil
+              </div>
+            </div>
+          </div>
+
+          {/* Navegação */}
+          <div className="lg:col-span-2 lg:pl-6 space-y-2">
+            <h3 className="text-sm font-extrabold text-white tracking-wide">Navegação</h3>
+            <ul className="space-y-1.5 text-[13px] text-slate-100 font-semibold">
+              <li><button type="button" onClick={() => navigate('/')} className="btn-modern-link hover:text-[#fde047] cursor-pointer">Início</button></li>
+              <li><button type="button" onPointerEnter={() => prefetch('/anunciar')} onClick={() => navigate('/anunciar')} className="btn-modern-link hover:text-[#fde047] cursor-pointer">Anunciar</button></li>
+              <li><button type="button" onPointerEnter={() => prefetch('/animar-video')} onClick={() => navigate('/animar-video')} className="btn-modern-link hover:text-[#fde047] cursor-pointer">Animar Vídeo</button></li>
+              <li><button type="button" onPointerEnter={() => prefetch('/painel/favoritos')} onClick={() => navigate('/painel/favoritos')} className="btn-modern-link hover:text-[#fde047] cursor-pointer">Favoritos</button></li>
+              <li><button type="button" onPointerEnter={() => prefetch('/login')} onClick={() => navigate('/login')} className="btn-modern-link hover:text-[#fde047] cursor-pointer">Entrar</button></li>
+            </ul>
+          </div>
+
+          {/* Categorias */}
+          <div className="lg:col-span-2 lg:pl-6 space-y-2">
+            <h3 className="text-sm font-extrabold text-white tracking-wide">Categorias</h3>
+            <ul className="space-y-1.5 text-[13px] text-slate-100 font-semibold">
+              <li><button type="button" onPointerEnter={() => prefetch('/caminhoes')} onClick={() => navigate('/caminhoes?categoria=caminhoes')} className="btn-modern-link hover:text-[#fde047] cursor-pointer">Caminhões</button></li>
+              <li><button type="button" onPointerEnter={() => prefetch('/caminhoes')} onClick={() => navigate('/caminhoes?categoria=implementos')} className="btn-modern-link hover:text-[#fde047] cursor-pointer">Implementos</button></li>
+              <li><button type="button" onPointerEnter={() => prefetch('/caminhoes')} onClick={() => navigate('/caminhoes?categoria=pecas')} className="btn-modern-link hover:text-[#fde047] cursor-pointer">Peças</button></li>
+              <li><button type="button" onPointerEnter={() => prefetch('/parcerias/revendas')} onClick={() => navigate('/parcerias/revendas')} className="btn-modern-link hover:text-[#fde047] cursor-pointer">Serviços</button></li>
+            </ul>
+          </div>
+
+          {/* Institucional */}
+          <div className="lg:col-span-2 lg:pl-6 space-y-2">
+            <h3 className="text-sm font-extrabold text-white tracking-wide">Institucional</h3>
+            <ul className="space-y-1.5 text-[13px] text-slate-100 font-semibold">
+              <li><button type="button" onPointerEnter={() => prefetch('/institucional/sobre')} onClick={() => navigate('/institucional/sobre')} className="btn-modern-link hover:text-[#fde047] cursor-pointer">Sobre Nós</button></li>
+              <li><button type="button" onPointerEnter={() => prefetch('/institucional/termos')} onClick={() => navigate('/institucional/termos')} className="btn-modern-link hover:text-[#fde047] cursor-pointer">Termos de Uso</button></li>
+              <li><button type="button" onPointerEnter={() => prefetch('/institucional/privacidade')} onClick={() => navigate('/institucional/privacidade')} className="btn-modern-link hover:text-[#fde047] cursor-pointer">Política de Privacidade</button></li>
+              <li><button type="button" onPointerEnter={() => prefetch('/institucional/contato')} onClick={() => navigate('/institucional/contato')} className="btn-modern-link hover:text-[#fde047] cursor-pointer">Fale Conosco</button></li>
+            </ul>
+          </div>
+
+          {/* Siga-nos nas Redes */}
+          <div className="lg:col-span-2 lg:pl-6 space-y-3">
+            <h3 className="text-sm font-extrabold text-white tracking-wide">Siga-nos nas Redes</h3>
+            <div className="flex items-center gap-2">
+              <a
+                href="#instagram"
+                aria-label="Instagram"
+                className="btn-modern-icon w-8 h-8 rounded-full bg-gradient-to-tr from-amber-500 via-pink-500 to-purple-600 text-white flex items-center justify-center shadow"
+              >
+                <Instagram className="w-4 h-4" />
+              </a>
+              <a
+                href="#facebook"
+                aria-label="Facebook"
+                className="btn-modern-icon w-8 h-8 rounded-full bg-[#1877f2] text-white flex items-center justify-center shadow"
+              >
+                <Facebook className="w-4 h-4 fill-white" />
+              </a>
+              <a
+                href="#whatsapp"
+                aria-label="WhatsApp"
+                className="btn-modern-icon w-8 h-8 rounded-full bg-[#25d366] text-white flex items-center justify-center shadow"
+              >
+                <MessageCircle className="w-4 h-4 fill-white" />
+              </a>
+              <a
+                href="#youtube"
+                aria-label="YouTube"
+                className="btn-modern-icon w-8 h-8 rounded-full bg-[#ef4444] text-white flex items-center justify-center shadow"
+              >
+                <Youtube className="w-4 h-4" />
+              </a>
+              <a
+                href="#tiktok"
+                aria-label="TikTok"
+                className="btn-modern-icon w-8 h-8 rounded-full bg-slate-900 border border-slate-700 text-white flex items-center justify-center shadow"
+              >
+                <Music2 className="w-4 h-4" />
+              </a>
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom Bar: Copyright on Left + Cookie Notice & Entendi Button on Right (matching Reference) */}
+        <div className="pt-4 flex flex-col md:flex-row justify-between items-center gap-4 text-xs text-slate-300">
+          <div className="flex items-center gap-4">
+            <p>© 2026 Caminhões à Venda. Todos os direitos reservados.</p>
+          </div>
+
+          {!cookiesAccepted && (
+            <div className="flex items-center gap-3 bg-[#060f24] border border-blue-500/30 rounded-full px-4 py-1.5 shadow-inner">
+              <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <circle cx="12" cy="12" r="10" fill="#D97706" />
+                <circle cx="8.5" cy="9.5" r="1.3" fill="#451A03" />
+                <circle cx="14.5" cy="8.5" r="1.1" fill="#451A03" />
+                <circle cx="10" cy="14.5" r="1.4" fill="#451A03" />
+                <circle cx="15" cy="14" r="1.2" fill="#451A03" />
+              </svg>
+              <span className="text-xs text-slate-200 font-medium">
+                Utilizamos cookies para melhorar sua experiência.
+              </span>
+              <button
+                type="button"
+                onClick={onAcceptCookies}
+                className="btn-modern-cta btn-modern-cta-blue bg-gradient-to-b from-[#2563eb] to-[#1d4ed8] hover:from-[#3b82f6] hover:to-[#2563eb] text-white px-4 py-1 rounded-lg text-xs font-bold shadow cursor-pointer"
+              >
+                Entendi
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </footer>
+  );
+});
+
+Footer.displayName = 'Footer';

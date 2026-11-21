@@ -1,0 +1,6 @@
+{
+  "name": "Caminhões à Venda",
+  "description": "Plataforma profissional brasileira de veículos pesados, caminhões, carretas, implementos, máquinas e peças.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

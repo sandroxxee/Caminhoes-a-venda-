@@ -1,0 +1,67 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  DEFAULT_TRUCK_FALLBACK_IMAGE,
+  hasLocalWebpCounterpart,
+  normalizeSizesAttr,
+  resolveImageSources,
+} from './imageOptimization';
+
+test('hasLocalWebpCounterpart identifies local raster vehicle assets only', () => {
+  assert.equal(hasLocalWebpCounterpart('/src/assets/images/truck_actros_white_1794670547112.jpg'), true);
+  assert.equal(hasLocalWebpCounterpart('/assets/images/truck.png'), true);
+  assert.equal(hasLocalWebpCounterpart('/src/assets/images/truck.webp'), false);
+  assert.equal(hasLocalWebpCounterpart('data:image/jpeg;base64,abc123'), false);
+  assert.equal(hasLocalWebpCounterpart('blob:http://localhost:3000/123'), false);
+  assert.equal(hasLocalWebpCounterpart('https://cdn.example.com/photo.jpg'), false);
+  assert.equal(hasLocalWebpCounterpart(''), false);
+});
+
+test('resolveImageSources builds responsive WebP srcSet for cards and hero', () => {
+  const card = resolveImageSources('/src/assets/images/truck_scania_blue_1794670549072.jpg', {
+    variant: 'card',
+  });
+  assert.equal(card.canUseWebpSource, true);
+  assert.equal(card.webpSrc, '/src/assets/images/truck_scania_blue_1794670549072.webp');
+  assert.equal(
+    card.webpSrcSet,
+    '/src/assets/images/truck_scania_blue_1794670549072-480w.webp 480w, /src/assets/images/truck_scania_blue_1794670549072.webp 960w'
+  );
+  assert.equal(card.fallbackSrc, '/src/assets/images/truck_scania_blue_1794670549072.jpg');
+
+  const hero = resolveImageSources('/src/assets/images/hero_actros_highway_1794670548233.jpg', {
+    variant: 'hero',
+  });
+  assert.equal(hero.canUseWebpSource, true);
+  assert.equal(
+    hero.webpSrcSet,
+    '/src/assets/images/hero_actros_highway_1794670548233-480w.webp 768w, /src/assets/images/hero_actros_highway_1794670548233.webp 1280w'
+  );
+  assert.equal(hero.sizes, '100vw');
+});
+
+test('resolveImageSources uses 480w WebP thumbnail for thumb variant', () => {
+  const thumb = resolveImageSources('/src/assets/images/truck_ford_cargo_white_1794670549348.jpg', {
+    variant: 'thumb',
+  });
+  assert.equal(thumb.canUseWebpSource, true);
+  assert.equal(thumb.webpSrc, '/src/assets/images/truck_ford_cargo_white_1794670549348-480w.webp');
+  assert.equal(thumb.webpSrcSet, '/src/assets/images/truck_ford_cargo_white_1794670549348-480w.webp 480w');
+});
+
+test('resolveImageSources falls back safely for data URLs and empty src', () => {
+  const dataImg = resolveImageSources('data:image/jpeg;base64,/9j/4AAQSkZJRg==');
+  assert.equal(dataImg.canUseWebpSource, false);
+  assert.equal(dataImg.webpSrc, null);
+  assert.equal(dataImg.fallbackSrc, 'data:image/jpeg;base64,/9j/4AAQSkZJRg==');
+
+  const emptyImg = resolveImageSources('');
+  assert.equal(emptyImg.canUseWebpSource, true);
+  assert.equal(emptyImg.fallbackSrc, DEFAULT_TRUCK_FALLBACK_IMAGE);
+});
+
+test('normalizeSizesAttr respects custom sizes or defaults by variant', () => {
+  assert.equal(normalizeSizesAttr('50vw', 'card'), '50vw');
+  assert.match(normalizeSizesAttr(undefined, 'thumb'), /128px/);
+  assert.equal(normalizeSizesAttr(undefined, 'hero'), '100vw');
+});

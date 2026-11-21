@@ -1,0 +1,410 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Outfit', system-ui, sans-serif;
+    --font-body: 'Plus Jakarta Sans', system-ui, sans-serif;
+  }
+
+  body {
+    background-color: #030816;
+    color: #ffffff;
+    font-family: var(--font-body);
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeSpeed;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+}
+
+.text-crisp {
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85), 0 0 10px rgba(3, 8, 22, 0.45);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.horizon-glow {
+  background: linear-gradient(90deg, transparent 0%, #1d4ed8 25%, #38bdf8 50%, #1d4ed8 75%, transparent 100%);
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.55);
+}
+
+.banner-slant {
+  clip-path: polygon(12% 0%, 100% 0%, 100% 100%, 0% 100%);
+}
+
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 380px;
+}
+
+.card-perf {
+  contain: layout style paint;
+}
+
+/* ============================================================================
+   MODERN GPU-COMPOSITED BUTTON HOVER EFFECTS (Zero-Lag, 60fps)
+   ============================================================================ */
+
+/* Global keyboard focus & tactile feedback */
+button:not(:disabled),
+a[role="button"] {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:not(:disabled):focus-visible {
+  outline: 2px solid rgba(56, 189, 248, 0.85);
+  outline-offset: 2px;
+}
+
+/* 1. Primary CTA with diagonal metallic light sheen & springy lift */
+.btn-modern-cta {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 220ms ease,
+              filter 180ms ease;
+}
+
+.btn-modern-cta::after {
+  content: "";
+  position: absolute;
+  top: -15%;
+  left: -75%;
+  width: 55%;
+  height: 130%;
+  background: linear-gradient(
+    110deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.08) 35%,
+    rgba(255, 255, 255, 0.42) 50%,
+    rgba(255, 255, 255, 0.08) 65%,
+    transparent 100%
+  );
+  transform: translateX(0) skewX(-22deg);
+  pointer-events: none;
+  opacity: 0;
+  transition: transform 560ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+}
+
+.btn-modern-cta:hover:not(:disabled) {
+  transform: translateY(-2px) scale(1.015);
+  filter: brightness(1.06);
+}
+
+.btn-modern-cta:hover:not(:disabled)::after {
+  opacity: 1;
+  transform: translateX(340%) skewX(-22deg);
+}
+
+.btn-modern-cta:active:not(:disabled) {
+  transform: translateY(0) scale(0.97);
+}
+
+.btn-modern-cta-green:hover:not(:disabled) {
+  box-shadow: 0 10px 28px rgba(34, 197, 94, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.btn-modern-cta-blue:hover:not(:disabled) {
+  box-shadow: 0 10px 28px rgba(56, 189, 248, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+/* 2. Header Navigation tile with glass lift & center-expanding glowing bar */
+.btn-modern-nav {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid transparent;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+              background-color 180ms ease,
+              border-color 180ms ease,
+              box-shadow 220ms ease,
+              color 180ms ease;
+}
+
+.btn-modern-nav::after {
+  content: "";
+  position: absolute;
+  left: 16%;
+  right: 16%;
+  bottom: 3px;
+  height: 2.5px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, transparent, #38bdf8, #93c5fd, #38bdf8, transparent);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.85);
+  transform: scaleX(0);
+  transform-origin: center;
+  opacity: 0;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+  pointer-events: none;
+}
+
+.btn-modern-nav:hover {
+  transform: translateY(-2px);
+  border-color: rgba(56, 189, 248, 0.4);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.55), 0 0 16px rgba(56, 189, 248, 0.22);
+}
+
+.btn-modern-nav:hover::after {
+  transform: scaleX(1);
+  opacity: 1;
+}
+
+.btn-modern-nav:active {
+  transform: translateY(0) scale(0.96);
+}
+
+.btn-modern-nav-gold::after {
+  background: linear-gradient(90deg, transparent, #facc15, #fef08a, #facc15, transparent);
+  box-shadow: 0 0 10px rgba(250, 204, 21, 0.85);
+}
+
+.btn-modern-nav-gold:hover {
+  border-color: rgba(250, 204, 21, 0.48);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.55), 0 0 16px rgba(250, 204, 21, 0.24);
+}
+
+/* 3. Category 3D tile with radial spotlight glow & bottom laser underline */
+.btn-modern-cat {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid transparent;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+              background-color 180ms ease,
+              border-color 200ms ease,
+              box-shadow 220ms ease;
+}
+
+.btn-modern-cat::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 35%, rgba(56, 189, 248, 0.22) 0%, rgba(29, 78, 216, 0.08) 45%, transparent 72%);
+  opacity: 0;
+  transition: opacity 220ms ease;
+  pointer-events: none;
+}
+
+.btn-modern-cat::after {
+  content: "";
+  position: absolute;
+  left: 20%;
+  right: 20%;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, transparent, #38bdf8, #fde047, #38bdf8, transparent);
+  transform: scaleX(0);
+  transform-origin: center;
+  opacity: 0;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+  pointer-events: none;
+}
+
+.btn-modern-cat:hover {
+  transform: translateY(-3px);
+  background-color: rgba(14, 32, 74, 0.65);
+  border-color: rgba(56, 189, 248, 0.42);
+  box-shadow: 0 10px 24px rgba(2, 6, 23, 0.6), 0 0 18px rgba(56, 189, 248, 0.2);
+}
+
+.btn-modern-cat:hover::before,
+.btn-modern-cat:hover::after {
+  opacity: 1;
+}
+
+.btn-modern-cat:hover::after {
+  transform: scaleX(1);
+}
+
+.btn-modern-cat:active {
+  transform: translateY(-1px) scale(0.96);
+}
+
+/* 4. Secondary pill / outline action button with edge glow & sheen */
+.btn-modern-pill {
+  position: relative;
+  overflow: hidden;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+              background-color 180ms ease,
+              border-color 180ms ease,
+              color 180ms ease,
+              box-shadow 200ms ease;
+}
+
+.btn-modern-pill::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -80%;
+  width: 50%;
+  height: 100%;
+  background: linear-gradient(105deg, transparent 0%, rgba(56, 189, 248, 0.24) 50%, transparent 100%);
+  transform: skewX(-20deg);
+  pointer-events: none;
+  opacity: 0;
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
+}
+
+.btn-modern-pill:hover:not(:disabled) {
+  transform: translateY(-1.5px);
+  border-color: rgba(56, 189, 248, 0.75);
+  box-shadow: 0 6px 20px rgba(37, 99, 235, 0.35), 0 0 12px rgba(56, 189, 248, 0.25);
+}
+
+.btn-modern-pill:hover:not(:disabled)::after {
+  opacity: 1;
+  transform: translateX(380%) skewX(-20deg);
+}
+
+.btn-modern-pill:active:not(:disabled) {
+  transform: translateY(0) scale(0.97);
+}
+
+/* 5. Circular / compact icon button with elastic spring pop */
+.btn-modern-icon {
+  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+              background-color 180ms ease,
+              border-color 180ms ease,
+              box-shadow 200ms ease;
+}
+
+.btn-modern-icon:hover {
+  transform: scale(1.13) translateY(-1px);
+  box-shadow: 0 6px 16px rgba(56, 189, 248, 0.38);
+}
+
+.btn-modern-icon:active {
+  transform: scale(0.92);
+}
+
+/* 6. Footer & text navigation links with animated underline & gentle glide */
+.btn-modern-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), color 160ms ease;
+}
+
+.btn-modern-link::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 1.5px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #38bdf8, #fde047);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.btn-modern-link:hover {
+  transform: translateX(4px);
+}
+
+.btn-modern-link:hover::after {
+  transform: scaleX(1);
+}
+
+/* 7. Studio-lit 3D icon optical clarity & luminous icon pedestal */
+.icon-3d-img {
+  filter: contrast(1.07) saturate(1.14) drop-shadow(0 5px 8px rgba(2, 6, 23, 0.72));
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), filter 220ms ease;
+}
+
+.group:hover .icon-3d-img {
+  filter: contrast(1.1) saturate(1.22) drop-shadow(0 8px 14px rgba(56, 189, 248, 0.42));
+}
+
+.icon-3d-stage {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 1rem;
+  background: radial-gradient(circle at 50% 30%, rgba(56, 189, 248, 0.16), rgba(15, 23, 42, 0.55) 75%);
+  border: 1px solid rgba(96, 165, 250, 0.2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 6px 14px rgba(2, 6, 23, 0.45);
+  transition: border-color 200ms ease, background-color 200ms ease, box-shadow 220ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.group:hover .icon-3d-stage {
+  border-color: rgba(56, 189, 248, 0.55);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 8px 20px rgba(37, 99, 235, 0.35);
+  transform: translateY(-2px);
+}
+
+.nav-glass-dock {
+  background: linear-gradient(180deg, rgba(10, 24, 56, 0.86) 0%, rgba(5, 13, 34, 0.92) 100%);
+  border: 1px solid rgba(96, 165, 250, 0.24);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 24px rgba(2, 6, 23, 0.45);
+}
+
+.cat-glass-tray {
+  background: linear-gradient(180deg, rgba(10, 23, 52, 0.88) 0%, rgba(5, 12, 30, 0.94) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 14px 32px rgba(2, 6, 23, 0.55);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-modern-cta,
+  .btn-modern-cta::after,
+  .btn-modern-nav,
+  .btn-modern-nav::after,
+  .btn-modern-cat,
+  .btn-modern-cat::before,
+  .btn-modern-cat::after,
+  .btn-modern-pill,
+  .btn-modern-pill::after,
+  .btn-modern-icon,
+  .btn-modern-link,
+  .btn-modern-link::after,
+  .icon-3d-img,
+  .icon-3d-stage {
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+@media (max-width: 1023px) {
+  .banner-slant {
+    clip-path: none;
+  }
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  header,
+  nav,
+  footer,
+  .no-print {
+    display: none !important;
+  }
+
+  .print-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+}
+

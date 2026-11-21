@@ -1,0 +1,1051 @@
+import type { jsPDF as JsPDFType } from 'jspdf';
+import { BankValuationLetter, TruckItem } from '../types';
+import {
+  addDaysIso,
+  computeValuationMetrics,
+  formatCurrencyBRL,
+  formatDateBR,
+  numeroParaExtensoBRL,
+} from './bankValuation';
+import { releaseCanvasMemory } from './memoryOptimization';
+import {
+  SalesReceiptData,
+  buildReceiptDeclarationParagraph,
+  buildSalesReceiptFilename,
+  formatBrazilianDocument,
+} from './salesReceipt';
+
+async function createA4Pdf(): Promise<JsPDFType> {
+  const { jsPDF } = await import('jspdf');
+  return new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+}
+
+const NAVY: [number, number, number] = [10, 22, 51];
+const BLUE: [number, number, number] = [24, 119, 242];
+const GOLD: [number, number, number] = [202, 138, 4];
+const SLATE_900: [number, number, number] = [15, 23, 42];
+const SLATE_600: [number, number, number] = [71, 85, 105];
+const BORDER_GRAY: [number, number, number] = [203, 213, 225];
+const SURFACE_LIGHT: [number, number, number] = [248, 250, 252];
+const GREEN_DARK: [number, number, number] = [21, 128, 61];
+
+async function loadImageAsJpegDataUrl(url?: string): Promise<string | null> {
+  if (!url) return null;
+  if (url.startsWith('data:image/jpeg') || url.startsWith('data:image/jpg')) {
+    return url;
+  }
+
+  return new Promise((resolve) => {
+    try {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        try {
+          const maxW = 1000;
+          const scale = Math.min(1, maxW / Math.max(1, img.naturalWidth));
+          const w = Math.max(1, Math.round(img.naturalWidth * scale));
+          const h = Math.max(1, Math.round(img.naturalHeight * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            releaseCanvasMemory(canvas);
+            resolve(null);
+            return;
+          }
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.84);
+          releaseCanvasMemory(canvas);
+          resolve(dataUrl);
+        } catch {
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = url;
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+function safeFileSlug(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .toLowerCase()
+    .slice(0, 50);
+}
+
+function drawSectionHeader(doc: JsPDFType, title: string, y: number, margin: number, contentW: number): number {
+  doc.setFillColor(...NAVY);
+  doc.rect(margin, y, contentW, 7.2, 'F');
+  doc.setFillColor(...GOLD);
+  doc.rect(margin, y, 2.2, 7.2, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(255, 255, 255);
+  doc.text(title, margin + 5, y + 4.9);
+  return y + 9.5;
+}
+
+function addPageFooters(doc: JsPDFType, footerLeft: string) {
+  const totalPages = doc.getNumberOfPages();
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const margin = 14;
+
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    doc.setDrawColor(...BORDER_GRAY);
+    doc.setLineWidth(0.3);
+    doc.line(margin, pageH - 12, pageW - margin, pageH - 12);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(...SLATE_600);
+    doc.text(footerLeft, margin, pageH - 7.5);
+    doc.text(`Página ${p} de ${totalPages}`, pageW - margin, pageH - 7.5, { align: 'right' });
+  }
+}
+
+/**
+ * Generates a formal A4 Bank Valuation Letter PDF accepted by Brazilian banks & consortiums.
+ */
+export async function generateBankValuationPdf(letter: BankValuationLetter): Promise<void> {
+  const doc = await createA4Pdf();
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const margin = 14;
+  const contentW = pageW - margin * 2;
+  const metrics = computeValuationMetrics(
+    letter.valorMercado,
+    letter.valorFipe,
+    letter.percentualLiquidacao
+  );
+  const validadeData = formatDateBR(addDaysIso(letter.dataEmissao, letter.validadeDias));
+
+  const ensureSpace = (currentY: number, needed: number): number => {
+    if (currentY + needed > pageH - 18) {
+      doc.addPage();
+      return 16;
+    }
+    return currentY;
+  };
+
+  // 1. Institutional Letterhead
+  doc.setFillColor(...NAVY);
+  doc.rect(0, 0, pageW, 34, 'F');
+  doc.setFillColor(...GOLD);
+  doc.rect(0, 34, pageW, 1.4, 'F');
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(13.5);
+  doc.text('CARTA DE AVALIAÇÃO VEICULAR', margin, 12.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.2);
+  doc.setTextColor(203, 213, 225);
+  doc.text(letter.avaliadoraNome, margin, 18.2);
+  doc.text(`CNPJ: ${letter.avaliadoraCnpj}  |  Tel: ${letter.avaliadoraTelefone}  |  ${letter.avaliadoraEmail}`, margin, 23);
+  const addrLines = doc.splitTextToSize(letter.avaliadoraEndereco, contentW - 56);
+  doc.text(addrLines[0] || '', margin, 27.8);
+
+  // Protocol Box on top-right
+  doc.setFillColor(18, 38, 82);
+  doc.roundedRect(pageW - margin - 52, 6, 52, 22, 2, 2, 'F');
+  doc.setDrawColor(...GOLD);
+  doc.setLineWidth(0.35);
+  doc.roundedRect(pageW - margin - 52, 6, 52, 22, 2, 2, 'S');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.2);
+  doc.setTextColor(250, 204, 21);
+  doc.text('PROTOCOLO / LAUDO Nº', pageW - margin - 26, 11.2, { align: 'center' });
+  doc.setFontSize(9.5);
+  doc.setTextColor(255, 255, 255);
+  doc.text(letter.protocolo, pageW - margin - 26, 16.5, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.2);
+  doc.setTextColor(226, 232, 240);
+  doc.text(`Emissão: ${formatDateBR(letter.dataEmissao)}`, pageW - margin - 26, 21.5, { align: 'center' });
+  doc.text(`Validade: até ${validadeData}`, pageW - margin - 26, 25.5, { align: 'center' });
+
+  let y = 41;
+
+  // 2. Bank & Proponent Addressing Block
+  doc.setFillColor(...SURFACE_LIGHT);
+  doc.setDrawColor(...BORDER_GRAY);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(margin, y, contentW, 25, 2, 2, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.setTextColor(...NAVY);
+  doc.text('DESTINATÁRIO (INSTITUIÇÃO FINANCEIRA):', margin + 3.5, y + 5.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(...SLATE_900);
+  doc.text(`${letter.bancoDestinatario}`, margin + 70, y + 5.5);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(...NAVY);
+  doc.text('A/C / SETOR:', margin + 3.5, y + 10.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(...SLATE_900);
+  doc.text(letter.agenciaGerente || 'Gerência de Crédito Veicular', margin + 27, y + 10.5);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(...NAVY);
+  doc.text('FINALIDADE:', margin + 3.5, y + 15.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(...SLATE_900);
+  doc.text(letter.finalidade, margin + 27, y + 15.5);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(...NAVY);
+  doc.text('PROPONENTE / PROPRIETÁRIO:', margin + 3.5, y + 21);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(...SLATE_900);
+  doc.text(
+    `${letter.proponenteNome}  •  CPF/CNPJ: ${letter.proponenteDocumento}  •  ${letter.proponenteCidadeUf}`,
+    margin + 54,
+    y + 21
+  );
+
+  y += 30;
+
+  // 3. Vehicle Identification Section
+  y = drawSectionHeader(doc, '1. IDENTIFICAÇÃO COMPLETA DO VEÍCULO AVALIADO', y, margin, contentW);
+
+  const photoDataUrl = letter.incluirFoto ? await loadImageAsJpegDataUrl(letter.fotoUrl) : null;
+  const specsWidth = photoDataUrl ? contentW - 58 : contentW;
+
+  const vehicleRows: [string, string, string, string][] = [
+    ['Marca / Modelo', `${letter.marca} ${letter.modelo}`, 'Ano Fab. / Mod.', `${letter.anoFabricacao} / ${letter.anoModelo}`],
+    ['Categoria', letter.categoria, 'Carroceria', letter.carroceria || 'N/I'],
+    ['Placa', letter.placa.toUpperCase() || 'N/I', 'RENAVAM', letter.renavam || 'N/I'],
+    ['Chassi (VIN)', letter.chassi.toUpperCase() || 'N/I', 'Cor', letter.cor || 'N/I'],
+    ['Combustível', letter.combustivel || 'Diesel', 'Quilometragem', `${letter.quilometragem.toLocaleString('pt-BR')} km`],
+    ['Tração', letter.tracao || 'N/I', 'Câmbio', letter.cambio || 'N/I'],
+  ];
+
+  const rowH = 6.6;
+  const halfW = specsWidth / 2;
+  const tableTopY = y;
+
+  vehicleRows.forEach(([k1, v1, k2, v2], i) => {
+    const ry = tableTopY + i * rowH;
+    if (i % 2 === 0) {
+      doc.setFillColor(...SURFACE_LIGHT);
+      doc.rect(margin, ry, specsWidth, rowH, 'F');
+    }
+    doc.setDrawColor(...BORDER_GRAY);
+    doc.setLineWidth(0.2);
+    doc.rect(margin, ry, halfW, rowH, 'S');
+    doc.rect(margin + halfW, ry, halfW, rowH, 'S');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.6);
+    doc.setTextColor(...SLATE_600);
+    doc.text(`${k1}:`, margin + 2, ry + 4.4);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(...SLATE_900);
+    doc.text(doc.splitTextToSize(v1, halfW - 26)[0] || '', margin + 24, ry + 4.4);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(...SLATE_600);
+    doc.text(`${k2}:`, margin + halfW + 2, ry + 4.4);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(...SLATE_900);
+    doc.text(doc.splitTextToSize(v2, halfW - 25)[0] || '', margin + halfW + 23, ry + 4.4);
+  });
+
+  if (photoDataUrl) {
+    const imgX = margin + specsWidth + 3;
+    const imgW = 55;
+    const imgH = vehicleRows.length * rowH;
+    doc.setDrawColor(...BORDER_GRAY);
+    doc.rect(imgX, tableTopY, imgW, imgH, 'S');
+    doc.addImage(photoDataUrl, 'JPEG', imgX + 0.8, tableTopY + 0.8, imgW - 1.6, imgH - 5.2);
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(6.8);
+    doc.setTextColor(...SLATE_600);
+    doc.text('Registro fotográfico do bem avaliado', imgX + imgW / 2, tableTopY + imgH - 1.4, {
+      align: 'center',
+    });
+  }
+
+  y = tableTopY + vehicleRows.length * rowH + 6;
+
+  // 4. Technical Inspection Checklist
+  y = ensureSpace(y, 52);
+  y = drawSectionHeader(doc, '2. VISTORIA TÉCNICA E ESTADO DE CONSERVAÇÃO', y, margin, contentW);
+
+  const inspectionItems: [string, string][] = [
+    ['Estado Geral de Conservação', letter.estadoGeral.toUpperCase()],
+    ['Conjunto Mecânico (Motor / Câmbio)', letter.motorCambio],
+    ['Cabine, Pintura e Tapeçaria', letter.cabinePintura],
+    ['Chassi, Longarinas e Estrutura', letter.chassiEstrutura],
+    ['Estado Médio dos Pneus', letter.pneusEstado],
+    ['Situação Documental (CRLV-e)', letter.documentacaoStatus],
+    ['Sinistros / Histórico de Leilão', letter.historicoSinistro],
+  ];
+
+  inspectionItems.forEach(([label, desc], i) => {
+    const wrapped = doc.splitTextToSize(desc || 'Regular', contentW - 58);
+    const h = Math.max(6.2, wrapped.length * 4 + 2.2);
+    y = ensureSpace(y, h);
+    if (i % 2 === 0) {
+      doc.setFillColor(...SURFACE_LIGHT);
+      doc.rect(margin, y, contentW, h, 'F');
+    }
+    doc.setDrawColor(...BORDER_GRAY);
+    doc.setLineWidth(0.2);
+    doc.rect(margin, y, contentW, h, 'S');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.8);
+    doc.setTextColor(...NAVY);
+    doc.text(label, margin + 2.5, y + 4.2);
+
+    doc.setFont(i === 0 ? 'bold' : 'normal');
+    doc.setTextColor(...SLATE_900);
+    doc.text(wrapped, margin + 56, y + 4.2);
+    y += h;
+  });
+
+  y += 6;
+
+  // 5. Economic Valuation Highlight Box (Bank Standard)
+  y = ensureSpace(y, 44);
+  y = drawSectionHeader(doc, '3. PARECER ECONÔMICO E VALOR DE AVALIAÇÃO', y, margin, contentW);
+
+  doc.setFillColor(240, 249, 255);
+  doc.setDrawColor(...BLUE);
+  doc.setLineWidth(0.45);
+  doc.roundedRect(margin, y, contentW, 29, 2, 2, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.setTextColor(...NAVY);
+  doc.text('VALOR DE MERCADO AVALIADO:', margin + 4, y + 6.5);
+
+  doc.setFontSize(14);
+  doc.setTextColor(...GREEN_DARK);
+  doc.text(formatCurrencyBRL(metrics.valorMercado), margin + 55, y + 7.2);
+
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(8.2);
+  doc.setTextColor(...SLATE_900);
+  const extensoLines = doc.splitTextToSize(`(${metrics.valorPorExtenso})`, contentW - 8);
+  doc.text(extensoLines, margin + 4, y + 12.8);
+
+  doc.setDrawColor(...BORDER_GRAY);
+  doc.setLineWidth(0.25);
+  doc.line(margin + 4, y + 17.8, margin + contentW - 4, y + 17.8);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.8);
+  doc.setTextColor(...SLATE_600);
+  doc.text(
+    `Ref. Tabela FIPE (${letter.codigoFipe || 'N/I'}): ${letter.valorFipe > 0 ? formatCurrencyBRL(letter.valorFipe) : 'Não informada'}  •  ${metrics.classificacaoFipe}`,
+    margin + 4,
+    y + 22.3
+  );
+  doc.text(
+    `Valor de Liquidação Forçada / Garantia (${letter.percentualLiquidacao}%): ${formatCurrencyBRL(metrics.valorLiquidacao)} (${metrics.valorLiquidacaoPorExtenso})`,
+    margin + 4,
+    y + 26.8
+  );
+
+  y += 34;
+
+  // 6. Formal Declaration & Technical Notes
+  y = ensureSpace(y, 52);
+  y = drawSectionHeader(doc, '4. DECLARAÇÃO TÉCNICA E ASSINATURAS', y, margin, contentW);
+
+  const declarationText =
+    `Declaramos, para os devidos fins de análise de crédito, financiamento bancário, contemplação de carta de crédito/consórcio ou constituição de garantia real junto à instituição destinatária, que o veículo acima identificado foi avaliado segundo critérios técnicos de mercado regional, tabela FIPE vigente e estado aparente de conservação. Esta avaliação reflete a realidade comercial na data de emissão e tem validade de ${letter.validadeDias} (${letter.validadeDias}) dias.` +
+    (letter.observacoesTecnicas.trim() ? ` Observações: ${letter.observacoesTecnicas.trim()}` : '');
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.2);
+  doc.setTextColor(...SLATE_900);
+  const declLines = doc.splitTextToSize(declarationText, contentW);
+  doc.text(declLines, margin, y + 2);
+  y += declLines.length * 4.1 + 7;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.4);
+  doc.text(`${letter.localEmissao}, ${formatDateBR(letter.dataEmissao)}.`, margin, y);
+  y += 14;
+
+  y = ensureSpace(y, 26);
+
+  // Dual Signature Lines
+  const sigW = (contentW - 14) / 2;
+  doc.setDrawColor(...SLATE_900);
+  doc.setLineWidth(0.35);
+  doc.line(margin, y, margin + sigW, y);
+  doc.line(margin + sigW + 14, y, margin + contentW, y);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.setTextColor(...NAVY);
+  doc.text(letter.responsavelNome, margin + sigW / 2, y + 4.5, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(...SLATE_600);
+  doc.text(letter.responsavelCargo, margin + sigW / 2, y + 8.5, { align: 'center' });
+  doc.text(`${letter.responsavelRegistro}  •  Carimbo CNPJ`, margin + sigW / 2, y + 12.2, { align: 'center' });
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.setTextColor(...NAVY);
+  doc.text(letter.proponenteNome, margin + sigW + 14 + sigW / 2, y + 4.5, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(...SLATE_600);
+  doc.text('Ciente — Proprietário / Proponente', margin + sigW + 14 + sigW / 2, y + 8.5, { align: 'center' });
+  doc.text(`CPF/CNPJ: ${letter.proponenteDocumento}`, margin + sigW + 14 + sigW / 2, y + 12.2, { align: 'center' });
+
+  addPageFooters(
+    doc,
+    `Documento emitido por ${letter.avaliadoraNome}  •  Protocolo ${letter.protocolo}  •  Válido até ${validadeData}`
+  );
+
+  doc.save(`carta-avaliacao-${safeFileSlug(letter.protocolo)}-${safeFileSlug(letter.marca + '-' + letter.modelo)}.pdf`);
+}
+
+/**
+ * Generates an official A4 commercial PDF datasheet for a single truck listing.
+ */
+export async function generateTruckListingPdf(
+  truck: TruckItem,
+  siteSettings: { phone: string; email: string }
+): Promise<void> {
+  const doc = await createA4Pdf();
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const margin = 14;
+  const contentW = pageW - margin * 2;
+
+  // Header Banner
+  doc.setFillColor(...NAVY);
+  doc.rect(0, 0, pageW, 28, 'F');
+  doc.setFillColor(...BLUE);
+  doc.rect(0, 28, pageW, 1.4, 'F');
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(14);
+  doc.text('CAMINHÕES À VENDA', margin, 12);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(203, 213, 225);
+  doc.text('FICHA COMERCIAL DO ANÚNCIO  •  PORTAL DE VEÍCULOS PESADOS', margin, 18.5);
+  doc.text(`Central: ${siteSettings.phone}  |  ${siteSettings.email}`, margin, 23.5);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(250, 204, 21);
+  doc.text(`ANÚNCIO #${truck.id.toUpperCase()}`, pageW - margin, 12, { align: 'right' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(226, 232, 240);
+  doc.text(`Emitido em ${formatDateBR(new Date().toISOString())}`, pageW - margin, 18, { align: 'right' });
+
+  let y = 35;
+
+  // Title & Price Bar
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16);
+  doc.setTextColor(...NAVY);
+  const titleLines = doc.splitTextToSize(truck.titulo, contentW - 55);
+  doc.text(titleLines, margin, y + 4);
+
+  // Price Box
+  doc.setFillColor(240, 253, 244);
+  doc.setDrawColor(...GREEN_DARK);
+  doc.setLineWidth(0.45);
+  doc.roundedRect(pageW - margin - 52, y - 2, 52, 18, 2, 2, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.2);
+  doc.setTextColor(...SLATE_600);
+  doc.text('VALOR DO ANÚNCIO', pageW - margin - 26, y + 3, { align: 'center' });
+  doc.setFontSize(12.5);
+  doc.setTextColor(...GREEN_DARK);
+  doc.text(formatCurrencyBRL(truck.preco), pageW - margin - 26, y + 10.2, { align: 'center' });
+  if (truck.preco_fipe && truck.preco_fipe > 0) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.8);
+    doc.setTextColor(...SLATE_600);
+    doc.text(`Ref. FIPE: ${formatCurrencyBRL(truck.preco_fipe)}`, pageW - margin - 26, y + 14.3, { align: 'center' });
+  }
+
+  const tags: string[] = [];
+  if (truck.verificado) tags.push('Anúncio Verificado');
+  if (truck.abaixo_fipe) tags.push('Abaixo da Tabela FIPE');
+  if (truck.destaque) tags.push('Destaque do Portal');
+  tags.push(`${truck.cidade}/${truck.estado}`);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.setTextColor(...BLUE);
+  doc.text(tags.join('  •  '), margin, y + titleLines.length * 6 + 4.5);
+
+  y += Math.max(22, titleLines.length * 6 + 10);
+
+  // Main Vehicle Photo
+  const heroPhoto = await loadImageAsJpegDataUrl(truck.imagens?.[0]?.image_url);
+  if (heroPhoto) {
+    const imgW = contentW;
+    const imgH = 88;
+    doc.setDrawColor(...BORDER_GRAY);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(margin, y, imgW, imgH, 2, 2, 'S');
+    doc.addImage(heroPhoto, 'JPEG', margin + 0.8, y + 0.8, imgW - 1.6, imgH - 1.6);
+    y += imgH + 7;
+  }
+
+  // Technical Specifications Grid
+  y = drawSectionHeader(doc, 'ESPECIFICAÇÕES TÉCNICAS', y, margin, contentW);
+
+  const specs: [string, string, string, string][] = [
+    ['Marca', truck.marca, 'Modelo', truck.modelo],
+    ['Ano Fab. / Mod.', `${truck.ano_fabricacao} / ${truck.ano_modelo}`, 'Quilometragem', truck.quilometragem > 0 ? `${truck.quilometragem.toLocaleString('pt-BR')} km` : 'Novo / Zero km'],
+    ['Categoria', truck.perfil.toUpperCase(), 'Carroceria', truck.carroceria || 'Não informada'],
+    ['Tração', truck.tracao || 'Não informada', 'Câmbio', truck.cambio || 'Não informado'],
+    ['Combustível', truck.combustivel || 'Diesel', 'Cor', truck.cor || 'Não informada'],
+    ['Localização', `${truck.cidade}/${truck.estado}`, 'WhatsApp Vendedor', truck.whatsapp || siteSettings.phone],
+  ];
+
+  const halfW = contentW / 2;
+  const rowH = 7.2;
+  specs.forEach(([k1, v1, k2, v2], i) => {
+    if (i % 2 === 0) {
+      doc.setFillColor(...SURFACE_LIGHT);
+      doc.rect(margin, y, contentW, rowH, 'F');
+    }
+    doc.setDrawColor(...BORDER_GRAY);
+    doc.setLineWidth(0.2);
+    doc.rect(margin, y, halfW, rowH, 'S');
+    doc.rect(margin + halfW, y, halfW, rowH, 'S');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(...SLATE_600);
+    doc.text(`${k1}:`, margin + 2.5, y + 4.8);
+    doc.setTextColor(...SLATE_900);
+    doc.text(v1, margin + 30, y + 4.8);
+
+    doc.setTextColor(...SLATE_600);
+    doc.text(`${k2}:`, margin + halfW + 2.5, y + 4.8);
+    doc.setTextColor(...SLATE_900);
+    doc.text(v2, margin + halfW + 33, y + 4.8);
+    y += rowH;
+  });
+
+  y += 7;
+
+  // Seller Description
+  if (y + 35 > pageH - 18) {
+    doc.addPage();
+    y = 16;
+  }
+  y = drawSectionHeader(doc, 'DESCRIÇÃO COMERCIAL DO ANÚNCIO', y, margin, contentW);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.setTextColor(...SLATE_900);
+  const descLines = doc.splitTextToSize(truck.descricao || 'Veículo revisado e disponível para vistoria.', contentW);
+  doc.text(descLines, margin, y + 3);
+  y += descLines.length * 4.6 + 8;
+
+  // Direct Contact Callout
+  if (y + 22 > pageH - 18) {
+    doc.addPage();
+    y = 16;
+  }
+  doc.setFillColor(...SURFACE_LIGHT);
+  doc.setDrawColor(...BLUE);
+  doc.setLineWidth(0.35);
+  doc.roundedRect(margin, y, contentW, 18, 2, 2, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(...NAVY);
+  doc.text('INTERESSADO NESTE VEÍCULO? NEGOCIE DIRETAMENTE:', margin + 4, y + 6.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(...SLATE_900);
+  doc.text(
+    `WhatsApp: ${truck.whatsapp || siteSettings.phone}   •   Link do anúncio: https://caminhoesavenda.com/caminhoes/${truck.id}`,
+    margin + 4,
+    y + 12.8
+  );
+
+  addPageFooters(
+    doc,
+    `Caminhões à Venda  •  ${truck.titulo}  •  Valores sujeitos à disponibilidade em estoque`
+  );
+
+  doc.save(`anuncio-${safeFileSlug(truck.titulo)}-${truck.id}.pdf`);
+}
+
+/**
+ * Generates a multi-vehicle A4 PDF Catalog for bulk sharing with buyers, dealerships, or banks.
+ */
+export async function generateCatalogListingsPdf(
+  trucks: TruckItem[],
+  siteSettings: { phone: string; email: string },
+  catalogTitle = 'Catálogo Atualizado de Estoque'
+): Promise<void> {
+  const doc = await createA4Pdf();
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const margin = 14;
+  const contentW = pageW - margin * 2;
+  const totalValue = trucks.reduce((sum, t) => sum + t.preco, 0);
+
+  // Header
+  doc.setFillColor(...NAVY);
+  doc.rect(0, 0, pageW, 30, 'F');
+  doc.setFillColor(...GOLD);
+  doc.rect(0, 30, pageW, 1.4, 'F');
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(14);
+  doc.text('CAMINHÕES À VENDA — CATÁLOGO DE ESTOQUE', margin, 12.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(203, 213, 225);
+  doc.text(`${catalogTitle}  •  ${trucks.length} veículo(s)  •  Estoque total: ${formatCurrencyBRL(totalValue)}`, margin, 19);
+  doc.text(`Atendimento: ${siteSettings.phone}  |  ${siteSettings.email}  |  Emitido em ${formatDateBR(new Date().toISOString())}`, margin, 24.5);
+
+  let y = 37;
+
+  for (let i = 0; i < trucks.length; i++) {
+    const t = trucks[i];
+    const cardH = 38;
+    if (y + cardH > pageH - 18) {
+      doc.addPage();
+      y = 16;
+    }
+
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(...BORDER_GRAY);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(margin, y, contentW, cardH, 2, 2, 'FD');
+
+    const thumb = await loadImageAsJpegDataUrl(t.imagens?.[0]?.image_url);
+    const imgW = 48;
+    const imgH = cardH - 4;
+    if (thumb) {
+      doc.addImage(thumb, 'JPEG', margin + 2, y + 2, imgW, imgH);
+    } else {
+      doc.setFillColor(...SURFACE_LIGHT);
+      doc.rect(margin + 2, y + 2, imgW, imgH, 'F');
+    }
+
+    const textX = margin + imgW + 6;
+    const textW = contentW - imgW - 9;
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.setTextColor(...NAVY);
+    doc.text(`${i + 1}. ${doc.splitTextToSize(t.titulo, textW - 38)[0] || t.titulo}`, textX, y + 7.5);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.setTextColor(...GREEN_DARK);
+    doc.text(formatCurrencyBRL(t.preco), margin + contentW - 3, y + 7.5, { align: 'right' });
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.2);
+    doc.setTextColor(...SLATE_600);
+    const metaLine = `${t.ano_fabricacao}/${t.ano_modelo}  •  ${t.quilometragem.toLocaleString('pt-BR')} km  •  ${t.carroceria || t.perfil}  •  ${t.tracao || 'N/I'}  •  ${t.cidade}/${t.estado}`;
+    doc.text(doc.splitTextToSize(metaLine, textW)[0] || metaLine, textX, y + 13.5);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.8);
+    doc.setTextColor(...SLATE_900);
+    const shortDesc = doc.splitTextToSize(t.descricao || '', textW).slice(0, 2);
+    doc.text(shortDesc, textX, y + 19.5);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.6);
+    doc.setTextColor(...BLUE);
+    doc.text(
+      `WhatsApp: ${t.whatsapp || siteSettings.phone}   |   ID: ${t.id}${t.verificado ? '   |   Verificado' : ''}${t.abaixo_fipe ? '   |   Abaixo da FIPE' : ''}`,
+      textX,
+      y + cardH - 4
+    );
+
+    y += cardH + 4.5;
+  }
+
+  addPageFooters(
+    doc,
+    `Catálogo Caminhões à Venda  •  ${trucks.length} anúncio(s)  •  ${siteSettings.phone}`
+  );
+
+  doc.save(`catalogo-anuncios-${trucks.length}-veiculos.pdf`);
+}
+
+/**
+ * Generates a formal A4 Brazilian "Recibo de Compra e Venda de Veículo" PDF
+ * prefilled with the selected truck listing data, legal declaration, payment terms,
+ * and signature blocks for Seller, Buyer, and 2 Witnesses.
+ */
+export async function generateSalesReceiptPdf(
+  receipt: SalesReceiptData,
+  siteSettings?: { phone: string; email: string }
+): Promise<string> {
+  const doc = await createA4Pdf();
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const margin = 14;
+  const contentW = pageW - margin * 2;
+
+  const ensureSpace = (currentY: number, needed: number): number => {
+    if (currentY + needed > pageH - 18) {
+      doc.addPage();
+      return 16;
+    }
+    return currentY;
+  };
+
+  const blankOr = (value: string, fallback = '__________________________________') =>
+    value && value.trim() ? value.trim() : fallback;
+
+  // 1. Formal Institutional Header
+  doc.setFillColor(...NAVY);
+  doc.rect(0, 0, pageW, 30, 'F');
+  doc.setFillColor(...GOLD);
+  doc.rect(0, 30, pageW, 1.4, 'F');
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(13.5);
+  doc.text('RECIBO DE COMPRA E VENDA DE VEÍCULO', margin, 12.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.2);
+  doc.setTextColor(203, 213, 225);
+  doc.text(
+    'Instrumento Particular de Quitação e Transferência de Posse  •  Modelo Oficial',
+    margin,
+    18.5
+  );
+  doc.text(
+    `Referência do Anúncio: ${receipt.tituloAnuncio} (ID: ${receipt.truckId})`,
+    margin,
+    24
+  );
+
+  // Receipt Number & Date Badge
+  doc.setFillColor(18, 38, 82);
+  doc.roundedRect(pageW - margin - 52, 5.5, 52, 19.5, 2, 2, 'F');
+  doc.setDrawColor(...GOLD);
+  doc.setLineWidth(0.35);
+  doc.roundedRect(pageW - margin - 52, 5.5, 52, 19.5, 2, 2, 'S');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.2);
+  doc.setTextColor(250, 204, 21);
+  doc.text('RECIBO Nº', pageW - margin - 26, 10.5, { align: 'center' });
+  doc.setFontSize(9.2);
+  doc.setTextColor(255, 255, 255);
+  doc.text(receipt.numeroRecibo, pageW - margin - 26, 16, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.2);
+  doc.setTextColor(226, 232, 240);
+  doc.text(`Data: ${formatDateBR(receipt.dataNegociacao)}`, pageW - margin - 26, 21.5, {
+    align: 'center',
+  });
+
+  let y = 37;
+
+  // 2. Value Highlight Summary Box
+  const valorFmt = formatCurrencyBRL(receipt.valorNegociado);
+  const valorExtenso = numeroParaExtensoBRL(receipt.valorNegociado);
+
+  doc.setFillColor(240, 253, 244);
+  doc.setDrawColor(134, 239, 172);
+  doc.setLineWidth(0.4);
+  doc.roundedRect(margin, y, contentW, 20, 2, 2, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.8);
+  doc.setTextColor(...GREEN_DARK);
+  doc.text(`VALOR NEGOCIADO (${receipt.tipoQuitacao.toUpperCase()})`, margin + 4, y + 6);
+
+  doc.setFontSize(14);
+  doc.setTextColor(20, 83, 45);
+  doc.text(valorFmt, margin + 4, y + 13.5);
+
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(8);
+  doc.setTextColor(...SLATE_600);
+  const extensoLines = doc.splitTextToSize(`(${valorExtenso})`, contentW - 72);
+  doc.text(extensoLines[0] || `(${valorExtenso})`, margin + 4, y + 18);
+
+  // Payment method tag on right inside value box
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  doc.setTextColor(...SLATE_600);
+  doc.text('FORMA DE PAGAMENTO', margin + contentW - 4, y + 7, { align: 'right' });
+  doc.setFontSize(9);
+  doc.setTextColor(...NAVY);
+  doc.text(receipt.formaPagamento, margin + contentW - 4, y + 13, { align: 'right' });
+
+  y += 25;
+
+  // 3. Partes Envolvidas (Vendedor & Comprador side-by-side)
+  y = drawSectionHeader(doc, '1. QUALIFICAÇÃO DAS PARTES (VENDEDOR E COMPRADOR)', y, margin, contentW);
+
+  const colGap = 4;
+  const colW = (contentW - colGap) / 2;
+  const partyBoxH = 34;
+
+  const drawPartyCard = (
+    x: number,
+    cardTitle: string,
+    nome: string,
+    docNum: string,
+    telefone: string,
+    endereco: string
+  ) => {
+    doc.setFillColor(...SURFACE_LIGHT);
+    doc.setDrawColor(...BORDER_GRAY);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(x, y, colW, partyBoxH, 2, 2, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.setTextColor(...NAVY);
+    doc.text(cardTitle, x + 3.5, y + 5.5);
+
+    doc.setDrawColor(...BORDER_GRAY);
+    doc.line(x + 3.5, y + 7.2, x + colW - 3.5, y + 7.2);
+
+    const rows: [string, string][] = [
+      ['Nome / Razão:', blankOr(nome, '_____________________________')],
+      ['CPF / CNPJ:', blankOr(formatBrazilianDocument(docNum), '_____________________________')],
+      ['Telefone:', blankOr(telefone, '_____________________________')],
+      ['Cidade / End.:', blankOr(endereco, '_____________________________')],
+    ];
+
+    let ry = y + 12.2;
+    for (const [label, val] of rows) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.4);
+      doc.setTextColor(...SLATE_600);
+      doc.text(label, x + 3.5, ry);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(...SLATE_900);
+      const clipped = doc.splitTextToSize(val, colW - 27)[0] || val;
+      doc.text(clipped, x + 24.5, ry);
+      ry += 5.8;
+    }
+  };
+
+  drawPartyCard(
+    margin,
+    'VENDEDOR (OUTORGANTE)',
+    receipt.vendedorNome,
+    receipt.vendedorDocumento,
+    receipt.vendedorTelefone,
+    receipt.vendedorEndereco
+  );
+  drawPartyCard(
+    margin + colW + colGap,
+    'COMPRADOR (OUTORGADO)',
+    receipt.compradorNome,
+    receipt.compradorDocumento,
+    receipt.compradorTelefone,
+    receipt.compradorEndereco
+  );
+
+  y += partyBoxH + 6;
+
+  // 4. Identificação Completa do Veículo (Auto-preenchida do anúncio)
+  y = drawSectionHeader(doc, '2. IDENTIFICAÇÃO DO VEÍCULO NEGOCIADO', y, margin, contentW);
+
+  const vehicleRows: [string, string, string, string][] = [
+    [
+      'Marca / Modelo:',
+      `${receipt.marca} ${receipt.modelo}`.trim() || receipt.tituloAnuncio,
+      'Ano Fab. / Mod.:',
+      `${receipt.anoFabricacao}/${receipt.anoModelo}`,
+    ],
+    [
+      'Placa:',
+      blankOr(receipt.placa.toUpperCase(), '________________'),
+      'Quilometragem:',
+      receipt.quilometragem > 0
+        ? `${receipt.quilometragem.toLocaleString('pt-BR')} km`
+        : 'Zero km / Novo',
+    ],
+    [
+      'RENAVAM:',
+      blankOr(receipt.renavam, '______________________'),
+      'Chassi:',
+      blankOr(receipt.chassi.toUpperCase(), '______________________'),
+    ],
+    [
+      'Carroceria / Tipo:',
+      receipt.carroceria || 'Não informada',
+      'Tração / Câmbio:',
+      `${receipt.tracao || 'N/I'} • ${receipt.cambio || 'N/I'}`,
+    ],
+    [
+      'Cor Predominante:',
+      receipt.cor || 'Não informada',
+      'Combustível:',
+      receipt.combustivel || 'Diesel',
+    ],
+  ];
+
+  const rowH = 6.8;
+  const tableH = vehicleRows.length * rowH;
+  doc.setDrawColor(...BORDER_GRAY);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(margin, y, contentW, tableH, 1.5, 1.5, 'S');
+
+  for (let i = 0; i < vehicleRows.length; i++) {
+    const [k1, v1, k2, v2] = vehicleRows[i];
+    const ry = y + i * rowH;
+    if (i % 2 === 0) {
+      doc.setFillColor(...SURFACE_LIGHT);
+      doc.rect(margin + 0.2, ry + 0.2, contentW - 0.4, rowH - 0.2, 'F');
+    }
+    if (i > 0) {
+      doc.setDrawColor(...BORDER_GRAY);
+      doc.line(margin, ry, margin + contentW, ry);
+    }
+
+    const midX = margin + contentW / 2;
+    doc.setDrawColor(...BORDER_GRAY);
+    doc.line(midX, ry, midX, ry + rowH);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.6);
+    doc.setTextColor(...SLATE_600);
+    doc.text(k1, margin + 2.8, ry + 4.6);
+    doc.text(k2, midX + 2.8, ry + 4.6);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(...SLATE_900);
+    doc.text(doc.splitTextToSize(v1, contentW / 2 - 34)[0] || v1, margin + 30, ry + 4.6);
+    doc.text(doc.splitTextToSize(v2, contentW / 2 - 34)[0] || v2, midX + 30, ry + 4.6);
+  }
+
+  y += tableH + 6;
+
+  // 5. Declaração de Recebimento e Quitação
+  y = ensureSpace(y, 44);
+  y = drawSectionHeader(doc, '3. DECLARAÇÃO DE RECEBIMENTO, QUITAÇÃO E RESPONSABILIDADE', y, margin, contentW);
+
+  const declarationText = buildReceiptDeclarationParagraph(receipt);
+  const declLines = doc.splitTextToSize(declarationText, contentW - 6);
+  const declBoxH = Math.max(22, declLines.length * 4.4 + 6);
+
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(...BORDER_GRAY);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(margin, y, contentW, declBoxH, 2, 2, 'FD');
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.4);
+  doc.setTextColor(...SLATE_900);
+  doc.text(declLines, margin + 3.5, y + 5.5);
+
+  y += declBoxH + 5;
+
+  // 6. Cláusulas e Observações Complementares
+  if (receipt.observacoes.trim()) {
+    const obsLines = doc.splitTextToSize(receipt.observacoes.trim(), contentW - 6);
+    const obsBoxH = Math.max(14, obsLines.length * 4.2 + 8);
+    y = ensureSpace(y, obsBoxH + 6);
+
+    doc.setFillColor(...SURFACE_LIGHT);
+    doc.setDrawColor(...BORDER_GRAY);
+    doc.roundedRect(margin, y, contentW, obsBoxH, 2, 2, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.6);
+    doc.setTextColor(...NAVY);
+    doc.text('CLÁUSULAS E OBSERVAÇÕES COMPLEMENTARES:', margin + 3.5, y + 5);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(...SLATE_600);
+    doc.text(obsLines, margin + 3.5, y + 9.8);
+
+    y += obsBoxH + 7;
+  }
+
+  // 7. Local, Data & Signature Blocks
+  y = ensureSpace(y, 56);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.8);
+  doc.setTextColor(...SLATE_900);
+  const localDataLine = `${blankOr(receipt.localNegociacao, '______________________')}, ${formatDateBR(receipt.dataNegociacao)}.`;
+  doc.text(localDataLine, pageW / 2, y + 2, { align: 'center' });
+
+  y += 16;
+
+  // Seller & Buyer Signatures
+  const sigW = (contentW - 14) / 2;
+  const drawSignatureLine = (x: number, topY: number, roleLabel: string, name: string, docId: string) => {
+    doc.setDrawColor(...SLATE_900);
+    doc.setLineWidth(0.35);
+    doc.line(x, topY, x + sigW, topY);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(...NAVY);
+    doc.text(roleLabel, x + sigW / 2, topY + 4.4, { align: 'center' });
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(...SLATE_600);
+    const displayName = name.trim() || 'Nome legível';
+    const displayDoc = formatBrazilianDocument(docId) ? `CPF/CNPJ: ${formatBrazilianDocument(docId)}` : 'CPF/CNPJ: ________________________';
+    doc.text(doc.splitTextToSize(displayName, sigW)[0] || displayName, x + sigW / 2, topY + 8.5, { align: 'center' });
+    doc.text(displayDoc, x + sigW / 2, topY + 12.2, { align: 'center' });
+  };
+
+  drawSignatureLine(margin, y, 'ASSINATURA DO VENDEDOR (OUTORGANTE)', receipt.vendedorNome, receipt.vendedorDocumento);
+  drawSignatureLine(
+    margin + sigW + 14,
+    y,
+    'ASSINATURA DO COMPRADOR (OUTORGADO)',
+    receipt.compradorNome,
+    receipt.compradorDocumento
+  );
+
+  y += 26;
+  y = ensureSpace(y, 18);
+
+  // 2 Witnesses Signatures
+  drawSignatureLine(margin, y, 'TESTEMUNHA 1', '', '');
+  drawSignatureLine(margin + sigW + 14, y, 'TESTEMUNHA 2', '', '');
+
+  addPageFooters(
+    doc,
+    `Recibo ${receipt.numeroRecibo}  •  Modelo Caminhões à Venda${siteSettings?.phone ? `  •  ${siteSettings.phone}` : ''}  •  Documento sem vínculo de intermediação financeira`
+  );
+
+  const filename = buildSalesReceiptFilename(receipt);
+  doc.save(filename);
+  return filename;
+}
+

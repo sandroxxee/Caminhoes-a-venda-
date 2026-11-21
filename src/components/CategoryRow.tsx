@@ -1,0 +1,58 @@
+import React, { memo } from 'react';
+import { useNavigateActions } from '../context/AppContext';
+import {
+  Icon3DCaminhoes,
+  Icon3DImplementos,
+  Icon3DPecas,
+  Icon3DServicos,
+  Icon3DAcessorios,
+  Icon3DMaquinas,
+  Icon3DOnibus,
+  Icon3DUtilitarios,
+} from './Icons3D';
+
+const CATEGORY_ITEMS = [
+  { label: 'Caminhões', path: '/caminhoes?categoria=caminhoes', icon: Icon3DCaminhoes },
+  { label: 'Implementos', path: '/caminhoes?categoria=implementos', icon: Icon3DImplementos },
+  { label: 'Peças', path: '/caminhoes?categoria=pecas', icon: Icon3DPecas },
+  { label: 'Serviços', path: '/parcerias/revendas', icon: Icon3DServicos },
+  { label: 'Acessórios', path: '/caminhoes', icon: Icon3DAcessorios },
+  { label: 'Máquinas Pesadas', path: '/caminhoes?categoria=maquinas', icon: Icon3DMaquinas },
+  { label: 'Ônibus', path: '/caminhoes', icon: Icon3DOnibus },
+  { label: 'Utilitários', path: '/caminhoes', icon: Icon3DUtilitarios },
+] as const;
+
+export const CategoryRow: React.FC = memo(() => {
+  const { navigate, prefetch } = useNavigateActions();
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-2">
+      <div className="cat-glass-tray rounded-3xl p-2 sm:p-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-1.5 sm:gap-2">
+          {CATEGORY_ITEMS.map((cat) => {
+            const Icon = cat.icon;
+            return (
+              <button
+                key={cat.label}
+                type="button"
+                onClick={() => navigate(cat.path)}
+                onPointerEnter={() => prefetch(cat.path)}
+                onFocus={() => prefetch(cat.path)}
+                className="btn-modern-cat flex flex-col items-center justify-center py-3 px-2 rounded-2xl bg-transparent text-white group cursor-pointer"
+              >
+                <div className="icon-3d-stage mb-2 w-[72px] h-[54px] transform-gpu relative z-10">
+                  <Icon className="w-15 h-11 group-hover:scale-115 group-hover:-translate-y-0.5 transition-transform duration-200" />
+                </div>
+                <span className="text-[12.5px] font-bold tracking-wide whitespace-nowrap text-slate-100 text-crisp group-hover:text-[#fde047] transition-colors duration-150 relative z-10">
+                  {cat.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+});
+
+CategoryRow.displayName = 'CategoryRow';

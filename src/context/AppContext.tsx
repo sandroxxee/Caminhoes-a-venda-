@@ -1,0 +1,836 @@
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+  startTransition,
+} from 'react';
+import {
+  TruckItem,
+  UserProfile,
+  PartnerStore,
+  PlanItem,
+  ChatMessage,
+  UserRole,
+  AuditLog,
+  BroadcastCampaign,
+  GlobalBannerConfig,
+  BankValuationLetter,
+} from '../types';
+import { INITIAL_TRUCKS, INITIAL_USERS, INITIAL_PARTNERS, INITIAL_PLANOS } from '../data/mockData';
+import { createAuditEntry } from '../utils/adminMetrics';
+import {
+  STORAGE_LIMITS,
+  pruneBoundedList,
+  safeStorageRead,
+} from '../utils/memoryOptimization';
+import { createIdleStorageWriter, IdleStorageWriter } from '../utils/performanceUtils';
+import { prefetchRoute } from '../utils/routePrefetch';
+
+export interface Toast {
+  id: string;
+  message: string;
+  type: 'success' | 'error' | 'info' | 'warning';
+}
+
+export interface SiteSettings {
+  phone: string;
+  email: string;
+  tagline: string;
+  brandSubtitle: string;
+  heroSubtitle: string;
+}
+
+const DEFAULT_SITE_SETTINGS: SiteSettings = {
+  phone: '(11) 4002-8922',
+  email: 'contato@caminhoesavenda.com',
+  tagline: 'O maior portal de caminhões do Brasil!',
+  brandSubtitle: 'Marketplace • Nº1 de Veículos Pesados do Brasil',
+  heroSubtitle: 'Compre, venda e negocie com segurança no maior portal de caminhões do Brasil.',
+};
+
+const DEFAULT_GLOBAL_BANNER: GlobalBannerConfig = {
+  ativo: false,
+  titulo: 'Feirão Nacional de Pesados: ofertas verificadas com negociação direta em todo o Brasil.',
+  ctaTexto: 'Ver Ofertas',
+  ctaRota: '/caminhoes',
+  tema: 'azul',
+};
+
+const INITIAL_CAMPAIGNS: BroadcastCampaign[] = [
+  {
+    id: 'camp-1',
+    nome: 'Feirão de Cavalo Mecânico — Outubro',
+    canal: 'whatsapp',
+    segmento: 'revendas',
+    destinatarios_count: 18,
+    veiculos_count: 4,
+    veiculo_ids: ['truck-1', 'truck-2', 'truck-3', 'truck-4'],
+    mensagem: 'FEIRÃO DE PESADOS — 4 ofertas verificadas com entrega imediata e documentação pronta.',
+    status: 'enviada',
+    created_at: new Date(Date.now() - 86400000 * 3).toISOString(),
+  },
+  {
+    id: 'camp-2',
+    nome: 'Newsletter Semanal de Oportunidades',
+    canal: 'email',
+    segmento: 'todos',
+    destinatarios_count: 42,
+    veiculos_count: 3,
+    veiculo_ids: ['truck-1', 'truck-3', 'truck-5'],
+    mensagem: 'Confira os caminhões abaixo da FIPE selecionados pela curadoria Caminhões à Venda.',
+    status: 'enviada',
+    created_at: new Date(Date.now() - 86400000).toISOString(),
+  },
+];
+
+const EMPTY_TOASTS: Toast[] = [];
+
+interface ToastContextType {
+  toasts: Toast[];
+  showToast: (message: string, type?: 'success' | 'error' | 'info' | 'warning') => void;
+  removeToast: (id: string) => void;
+}
+
+interface NavigateActionsContextType {
+  navigate: (route: string) => void;
+  prefetch: (route: string) => void;
+}
+
+interface FavoritesContextType {
+  favorites: string[];
+  favoriteSet: ReadonlySet<string>;
+  toggleFavorite: (truckId: string) => void;
+}
+
+interface AppContextType {
+  currentUser: UserProfile | null;
+  setCurrentUser: (user: UserProfile | null) => void;
+  userRole: UserRole;
+  switchRole: (role: UserRole) => void;
+  users: UserProfile[];
+  toggleUserActive: (userId: string) => void;
+  updateUserRole: (userId: string, role: UserRole) => void;
+  trucks: TruckItem[];
+  partners: PartnerStore[];
+  togglePartnerVerified: (partnerId: string) => void;
+  planos: PlanItem[];
+  favorites: string[];
+  toggleFavorite: (truckId: string) => void;
+  savedSearches: { id: string; termo: string; filtros: any }[];
+  saveSearch: (termo: string, filtros: any) => void;
+  chatMessages: ChatMessage[];
+  sendChatMessage: (truckId: string, receiverId: string, mensagem: string) => void;
+  addTruck: (truck: Omit<TruckItem, 'id' | 'created_at' | 'updated_at' | 'views' | 'visualizacoes' | 'cliques_whatsapp'>) => void;
+  updateTruck: (id: string, updates: Partial<TruckItem>) => void;
+  bulkUpdateTrucks: (ids: string[], updates: Partial<TruckItem>, actionLabel?: string) => void;
+  deleteTruck: (id: string) => void;
+  approveTruck: (id: string) => void;
+  rejectTruck: (id: string, motivo: string) => void;
+  markSold: (id: string, vendido: boolean) => void;
+  markReserved: (id: string, reservado: boolean) => void;
+  trackView: (id: string) => void;
+  trackWhatsApp: (id: string) => void;
+  auditLogs: AuditLog[];
+  siteSettings: SiteSettings;
+  updateSiteSettings: (updates: Partial<SiteSettings>) => void;
+  campaigns: BroadcastCampaign[];
+  addCampaign: (campaign: Omit<BroadcastCampaign, 'id' | 'created_at'>, silent?: boolean) => void;
+  deleteCampaign: (id: string) => void;
+  globalBanner: GlobalBannerConfig;
+  updateGlobalBanner: (updates: Partial<GlobalBannerConfig>) => void;
+  valuationLetters: BankValuationLetter[];
+  saveValuationLetter: (letter: Omit<BankValuationLetter, 'id' | 'created_at'>) => BankValuationLetter;
+  deleteValuationLetter: (id: string) => void;
+  toasts: Toast[];
+  showToast: (message: string, type?: 'success' | 'error' | 'info' | 'warning') => void;
+  removeToast: (id: string) => void;
+  activeRoute: string;
+  navigate: (route: string) => void;
+  prefetch: (route: string) => void;
+  darkMode: boolean;
+  setDarkMode: (val: boolean) => void;
+}
+
+const ToastContext = createContext<ToastContextType | undefined>(undefined);
+const NavigateActionsContext = createContext<NavigateActionsContextType | undefined>(undefined);
+const FavoritesContext = createContext<FavoritesContextType | undefined>(undefined);
+const AppContext = createContext<AppContextType | undefined>(undefined);
+
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const storage = typeof window !== 'undefined' ? window.localStorage : null;
+  const hydratedRef = useRef(false);
+  const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const storageWriterRef = useRef<IdleStorageWriter | null>(null);
+  if (!storageWriterRef.current) {
+    storageWriterRef.current = createIdleStorageWriter(storage);
+  }
+
+  const [users, setUsers] = useState<UserProfile[]>(() =>
+    safeStorageRead(storage, 'cv_users_v1', INITIAL_USERS)
+  );
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(INITIAL_USERS[0]);
+  const [userRole, setUserRole] = useState<UserRole>('admin');
+  const [trucks, setTrucks] = useState<TruckItem[]>(() =>
+    safeStorageRead(storage, 'cv_trucks_v2', INITIAL_TRUCKS)
+  );
+  const [partners, setPartners] = useState<PartnerStore[]>(INITIAL_PARTNERS);
+  const [planos] = useState<PlanItem[]>(INITIAL_PLANOS);
+  const [favorites, setFavorites] = useState<string[]>(() =>
+    safeStorageRead(storage, 'cv_favorites', [])
+  );
+  const [savedSearches, setSavedSearches] = useState<{ id: string; termo: string; filtros: any }[]>(() =>
+    pruneBoundedList(safeStorageRead(storage, 'cv_saved_searches', []), STORAGE_LIMITS.savedSearches)
+  );
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>(() =>
+    pruneBoundedList(
+      safeStorageRead(storage, 'cv_messages', [
+        {
+          id: 'msg-1',
+          truck_id: 'truck-1',
+          sender_id: 'user-vendedor-1',
+          receiver_id: 'user-admin-1',
+          mensagem: 'Olá, tenho interesse neste Mercedes-Benz Actros 2651. Aceita troca?',
+          created_at: new Date(Date.now() - 3600000).toISOString(),
+          lida: false,
+        },
+      ]),
+      STORAGE_LIMITS.chatMessages
+    )
+  );
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>(() =>
+    pruneBoundedList(
+      safeStorageRead(storage, 'cv_audit_logs', [
+        createAuditEntry(
+          'user-admin-1',
+          'SISTEMA_INICIADO',
+          'Console administrativo inicializado com RLS e validação server-side ativa'
+        ),
+      ]),
+      STORAGE_LIMITS.auditLogs
+    )
+  );
+  const [siteSettings, setSiteSettings] = useState<SiteSettings>(() => ({
+    ...DEFAULT_SITE_SETTINGS,
+    ...safeStorageRead<Partial<SiteSettings>>(storage, 'cv_site_settings', {}),
+  }));
+  const [campaigns, setCampaigns] = useState<BroadcastCampaign[]>(() =>
+    pruneBoundedList(safeStorageRead(storage, 'cv_campaigns_v1', INITIAL_CAMPAIGNS), STORAGE_LIMITS.campaigns)
+  );
+  const [globalBanner, setGlobalBanner] = useState<GlobalBannerConfig>(() => ({
+    ...DEFAULT_GLOBAL_BANNER,
+    ...safeStorageRead<Partial<GlobalBannerConfig>>(storage, 'cv_global_banner_v1', {}),
+  }));
+  const [valuationLetters, setValuationLetters] = useState<BankValuationLetter[]>(() =>
+    pruneBoundedList(
+      safeStorageRead(storage, 'cv_valuation_letters_v1', []),
+      STORAGE_LIMITS.valuationLetters
+    )
+  );
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const [activeRoute, setActiveRoute] = useState<string>(
+    typeof window !== 'undefined' ? window.location.pathname + window.location.search : '/'
+  );
+  const [darkMode, setDarkMode] = useState<boolean>(true);
+
+  // Refs for stable callbacks without re-creating function references on state changes
+  const currentUserRef = useRef(currentUser);
+  currentUserRef.current = currentUser;
+  const usersRef = useRef(users);
+  usersRef.current = users;
+  const trucksRef = useRef(trucks);
+  trucksRef.current = trucks;
+  const campaignsRef = useRef(campaigns);
+  campaignsRef.current = campaigns;
+  const valuationLettersRef = useRef(valuationLetters);
+  valuationLettersRef.current = valuationLetters;
+
+  useEffect(() => {
+    hydratedRef.current = true;
+    const handleFlush = () => {
+      storageWriterRef.current?.flushAll();
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        storageWriterRef.current?.flushAll();
+      }
+    };
+    window.addEventListener('pagehide', handleFlush);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('pagehide', handleFlush);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      storageWriterRef.current?.dispose();
+      toastTimersRef.current.forEach((timer) => clearTimeout(timer));
+      toastTimersRef.current.clear();
+    };
+  }, []);
+
+  // Idle-batched non-blocking persistence (zero main-thread jank on interactions)
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    storageWriterRef.current?.enqueue('cv_users_v1', users);
+  }, [users]);
+
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    storageWriterRef.current?.enqueue('cv_trucks_v2', trucks);
+  }, [trucks]);
+
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    storageWriterRef.current?.enqueue('cv_favorites', favorites);
+  }, [favorites]);
+
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    storageWriterRef.current?.enqueue('cv_saved_searches', savedSearches);
+  }, [savedSearches]);
+
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    storageWriterRef.current?.enqueue('cv_messages', chatMessages);
+  }, [chatMessages]);
+
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    storageWriterRef.current?.enqueue('cv_audit_logs', auditLogs);
+  }, [auditLogs]);
+
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    storageWriterRef.current?.enqueue('cv_site_settings', siteSettings);
+  }, [siteSettings]);
+
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    storageWriterRef.current?.enqueue('cv_campaigns_v1', campaigns);
+  }, [campaigns]);
+
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    storageWriterRef.current?.enqueue('cv_global_banner_v1', globalBanner);
+  }, [globalBanner]);
+
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    storageWriterRef.current?.enqueue('cv_valuation_letters_v1', valuationLetters);
+  }, [valuationLetters]);
+
+  const recordAudit = useCallback((acao: string, detalhes: string) => {
+    const uid = currentUserRef.current?.id || 'system';
+    setAuditLogs((prev) =>
+      pruneBoundedList([createAuditEntry(uid, acao, detalhes), ...prev], STORAGE_LIMITS.auditLogs)
+    );
+  }, []);
+
+  const removeToast = useCallback((id: string) => {
+    const existing = toastTimersRef.current.get(id);
+    if (existing) {
+      clearTimeout(existing);
+      toastTimersRef.current.delete(id);
+    }
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const showToast = useCallback(
+    (message: string, type: 'success' | 'error' | 'info' | 'warning' = 'success') => {
+      const id = Math.random().toString(36).substring(2, 9);
+      setToasts((prev) => [...prev.slice(-3), { id, message, type }]);
+      const timer = setTimeout(() => {
+        removeToast(id);
+      }, 4000);
+      toastTimersRef.current.set(id, timer);
+    },
+    [removeToast]
+  );
+
+  const navigate = useCallback((route: string) => {
+    prefetchRoute(route);
+    if (window.location.pathname + window.location.search !== route) {
+      window.history.pushState({}, '', route);
+    }
+    startTransition(() => {
+      setActiveRoute(route);
+    });
+    window.scrollTo(0, 0);
+  }, []);
+
+  const switchRole = useCallback(
+    (role: UserRole) => {
+      setUserRole(role);
+      const list = usersRef.current;
+      const matched = list.find((u) => u.role === role) || {
+        ...list[0],
+        role,
+        nome: `Usuário (${role})`,
+      };
+      setCurrentUser(matched);
+      recordAudit('TROCA_PERFIL', `Perfil alterado para ${role.toUpperCase()}`);
+      showToast(`Modo alterado para: ${role.toUpperCase()}`, 'info');
+    },
+    [recordAudit, showToast]
+  );
+
+  const toggleUserActive = useCallback(
+    (userId: string) => {
+      setUsers((prev) =>
+        prev.map((u) => (u.id === userId ? { ...u, ativo: !u.ativo, updated_at: new Date().toISOString() } : u))
+      );
+      const target = usersRef.current.find((u) => u.id === userId);
+      recordAudit('STATUS_USUARIO', `Usuário ${target?.nome || userId} teve status alterado`);
+      showToast('Status do usuário atualizado.', 'success');
+    },
+    [recordAudit, showToast]
+  );
+
+  const updateUserRole = useCallback(
+    (userId: string, role: UserRole) => {
+      setUsers((prev) =>
+        prev.map((u) => (u.id === userId ? { ...u, role, updated_at: new Date().toISOString() } : u))
+      );
+      const target = usersRef.current.find((u) => u.id === userId);
+      recordAudit('PERMISSAO_USUARIO', `Cargo de ${target?.nome || userId} atualizado para ${role}`);
+      showToast(`Permissão atualizada para ${role}.`, 'success');
+    },
+    [recordAudit, showToast]
+  );
+
+  const togglePartnerVerified = useCallback(
+    (partnerId: string) => {
+      setPartners((prev) => prev.map((p) => (p.id === partnerId ? { ...p, verificado: !p.verificado } : p)));
+      recordAudit('VERIFICACAO_REVENDA', `Selo de verificação alternado para revenda ${partnerId}`);
+      showToast('Status de verificação da revenda atualizado.', 'success');
+    },
+    [recordAudit, showToast]
+  );
+
+  const updateSiteSettings = useCallback(
+    (updates: Partial<SiteSettings>) => {
+      setSiteSettings((prev) => ({ ...prev, ...updates }));
+      recordAudit('EDICAO_APARENCIA', 'Configurações visuais e institucionais atualizadas');
+      showToast('Aparência do site salva com sucesso!', 'success');
+    },
+    [recordAudit, showToast]
+  );
+
+  const toggleFavorite = useCallback(
+    (truckId: string) => {
+      if (!currentUserRef.current) {
+        showToast('Faça login para favoritar anúncios.', 'warning');
+        navigate('/login');
+        return;
+      }
+      setFavorites((prev) => {
+        const exists = prev.includes(truckId);
+        if (exists) {
+          showToast('Removido dos favoritos.', 'info');
+          return prev.filter((id) => id !== truckId);
+        }
+        showToast('Anúncio favoritado com sucesso!', 'success');
+        return [...prev, truckId];
+      });
+    },
+    [navigate, showToast]
+  );
+
+  const saveSearch = useCallback(
+    (termo: string, filtros: any) => {
+      const newSearch = { id: Math.random().toString(36).substring(2, 9), termo, filtros };
+      setSavedSearches((prev) => pruneBoundedList([newSearch, ...prev], STORAGE_LIMITS.savedSearches));
+      showToast('Busca salva com sucesso! Você receberá alertas.', 'success');
+    },
+    [showToast]
+  );
+
+  const sendChatMessage = useCallback(
+    (truckId: string, receiverId: string, mensagem: string) => {
+      const user = currentUserRef.current;
+      if (!user) {
+        showToast('Faça login para enviar mensagens.', 'warning');
+        navigate('/login');
+        return;
+      }
+      const newMsg: ChatMessage = {
+        id: 'msg-' + Math.random().toString(36).substring(2, 9),
+        truck_id: truckId,
+        sender_id: user.id,
+        receiver_id: receiverId,
+        mensagem,
+        created_at: new Date().toISOString(),
+        lida: false,
+      };
+      setChatMessages((prev) => [...prev.slice(-(STORAGE_LIMITS.chatMessages - 1)), newMsg]);
+      showToast('Mensagem enviada com sucesso!', 'success');
+    },
+    [navigate, showToast]
+  );
+
+  const addTruck = useCallback(
+    (
+      truckData: Omit<TruckItem, 'id' | 'created_at' | 'updated_at' | 'views' | 'visualizacoes' | 'cliques_whatsapp'>
+    ) => {
+      const user = currentUserRef.current;
+      const newId = 'truck-' + (trucksRef.current.length + 1);
+      const now = new Date().toISOString();
+      const newTruck: TruckItem = {
+        ...truckData,
+        id: newId,
+        views: 0,
+        visualizacoes: 0,
+        cliques_whatsapp: 0,
+        status_publicacao: user?.role === 'admin' ? 'aprovado' : 'pendente',
+        status: user?.role === 'admin' ? 'Publicado' : 'Pendente',
+        status_negociacao: 'disponivel',
+        vendido: false,
+        reservado: false,
+        created_at: now,
+        updated_at: now,
+        published_at: user?.role === 'admin' ? now : undefined,
+      };
+      setTrucks((prev) => [newTruck, ...prev]);
+      recordAudit('NOVO_ANUNCIO', `Anúncio criado: ${newTruck.titulo}`);
+      showToast(
+        user?.role === 'admin' ? 'Anúncio publicado com sucesso!' : 'Anúncio enviado para moderação!',
+        'success'
+      );
+      navigate('/painel/anuncios');
+    },
+    [navigate, recordAudit, showToast]
+  );
+
+  const updateTruck = useCallback(
+    (id: string, updates: Partial<TruckItem>) => {
+      setTrucks((prev) => prev.map((t) => (t.id === id ? { ...t, ...updates, updated_at: new Date().toISOString() } : t)));
+      recordAudit('ATUALIZACAO_ANUNCIO', `Anúncio ${id} atualizado`);
+      showToast('Anúncio atualizado com sucesso!', 'success');
+    },
+    [recordAudit, showToast]
+  );
+
+  const bulkUpdateTrucks = useCallback(
+    (ids: string[], updates: Partial<TruckItem>, actionLabel = 'Atualização em lote') => {
+      if (ids.length === 0) return;
+      const idSet = new Set(ids);
+      const now = new Date().toISOString();
+      setTrucks((prev) => prev.map((t) => (idSet.has(t.id) ? { ...t, ...updates, updated_at: now } : t)));
+      recordAudit('DIVULGACAO_LOTE', `${actionLabel}: ${ids.length} anúncio(s) atualizado(s)`);
+      showToast(`${actionLabel} aplicado a ${ids.length} anúncio(s)!`, 'success');
+    },
+    [recordAudit, showToast]
+  );
+
+  const addCampaign = useCallback(
+    (campaignData: Omit<BroadcastCampaign, 'id' | 'created_at'>, silent = false) => {
+      const newCampaign: BroadcastCampaign = {
+        ...campaignData,
+        id: 'camp-' + Math.random().toString(36).substring(2, 9),
+        created_at: new Date().toISOString(),
+      };
+      setCampaigns((prev) => pruneBoundedList([newCampaign, ...prev], STORAGE_LIMITS.campaigns));
+      recordAudit(
+        'CAMPANHA_DIVULGACAO',
+        `Campanha "${newCampaign.nome}" (${newCampaign.canal}) — ${newCampaign.veiculos_count} veículo(s), ${newCampaign.destinatarios_count} destinatário(s)`
+      );
+      if (!silent) {
+        showToast(`Campanha "${newCampaign.nome}" registrada e disparada!`, 'success');
+      }
+    },
+    [recordAudit, showToast]
+  );
+
+  const deleteCampaign = useCallback(
+    (id: string) => {
+      const target = campaignsRef.current.find((c) => c.id === id);
+      setCampaigns((prev) => prev.filter((c) => c.id !== id));
+      recordAudit('EXCLUSAO_CAMPANHA', `Campanha removida: ${target?.nome || id}`);
+      showToast('Campanha removida do histórico.', 'info');
+    },
+    [recordAudit, showToast]
+  );
+
+  const updateGlobalBanner = useCallback(
+    (updates: Partial<GlobalBannerConfig>) => {
+      setGlobalBanner((prev) => {
+        const next = { ...prev, ...updates, updated_at: new Date().toISOString() };
+        recordAudit(
+          'AVISO_GLOBAL',
+          next.ativo ? `Banner global ativado: "${next.titulo}"` : 'Banner global desativado'
+        );
+        return next;
+      });
+      showToast(
+        updates.ativo === false ? 'Aviso global desativado.' : 'Aviso global atualizado no portal!',
+        'success'
+      );
+    },
+    [recordAudit, showToast]
+  );
+
+  const saveValuationLetter = useCallback(
+    (letterData: Omit<BankValuationLetter, 'id' | 'created_at'>): BankValuationLetter => {
+      const entry: BankValuationLetter = {
+        ...letterData,
+        id: 'lav-' + Math.random().toString(36).substring(2, 9),
+        created_at: new Date().toISOString(),
+      };
+      setValuationLetters((prev) => pruneBoundedList([entry, ...prev], STORAGE_LIMITS.valuationLetters));
+      recordAudit(
+        'CARTA_AVALIACAO_BANCARIA',
+        `Laudo ${entry.protocolo} emitido para ${entry.bancoDestinatario} (${entry.marca} ${entry.modelo})`
+      );
+      showToast(`Carta de avaliação ${entry.protocolo} salva no histórico!`, 'success');
+      return entry;
+    },
+    [recordAudit, showToast]
+  );
+
+  const deleteValuationLetter = useCallback(
+    (id: string) => {
+      const target = valuationLettersRef.current.find((l) => l.id === id);
+      setValuationLetters((prev) => prev.filter((l) => l.id !== id));
+      recordAudit('EXCLUSAO_CARTA_AVALIACAO', `Carta removida: ${target?.protocolo || id}`);
+      showToast('Carta de avaliação removida do histórico.', 'info');
+    },
+    [recordAudit, showToast]
+  );
+
+  const deleteTruck = useCallback(
+    (id: string) => {
+      const target = trucksRef.current.find((t) => t.id === id);
+      setTrucks((prev) => prev.filter((t) => t.id !== id));
+      recordAudit('EXCLUSAO_ANUNCIO', `Anúncio excluído: ${target?.titulo || id}`);
+      showToast('Anúncio excluído com sucesso.', 'info');
+    },
+    [recordAudit, showToast]
+  );
+
+  const approveTruck = useCallback(
+    (id: string) => {
+      const now = new Date().toISOString();
+      const target = trucksRef.current.find((t) => t.id === id);
+      setTrucks((prev) =>
+        prev.map((t) =>
+          t.id === id ? { ...t, status_publicacao: 'aprovado', status: 'Publicado', published_at: now } : t
+        )
+      );
+      recordAudit('APROVACAO_ANUNCIO', `Anúncio aprovado: ${target?.titulo || id}`);
+      showToast('Anúncio aprovado e publicado!', 'success');
+    },
+    [recordAudit, showToast]
+  );
+
+  const rejectTruck = useCallback(
+    (id: string, motivo: string) => {
+      const target = trucksRef.current.find((t) => t.id === id);
+      setTrucks((prev) =>
+        prev.map((t) =>
+          t.id === id ? { ...t, status_publicacao: 'reprovado', status: 'Reprovado', motivo_reprovacao: motivo } : t
+        )
+      );
+      recordAudit('REPROVACAO_ANUNCIO', `Anúncio reprovado (${motivo}): ${target?.titulo || id}`);
+      showToast('Anúncio reprovado.', 'warning');
+    },
+    [recordAudit, showToast]
+  );
+
+  const markSold = useCallback(
+    (id: string, vendido: boolean) => {
+      setTrucks((prev) =>
+        prev.map((t) =>
+          t.id === id
+            ? {
+                ...t,
+                vendido,
+                status_negociacao: vendido ? 'vendido' : 'disponivel',
+              }
+            : t
+        )
+      );
+      showToast(vendido ? 'Marcado como Vendido.' : 'Disponível novamente.', 'success');
+    },
+    [showToast]
+  );
+
+  const markReserved = useCallback(
+    (id: string, reservado: boolean) => {
+      setTrucks((prev) =>
+        prev.map((t) =>
+          t.id === id
+            ? {
+                ...t,
+                reservado,
+                status_negociacao: reservado ? 'reservado' : 'disponivel',
+              }
+            : t
+        )
+      );
+      showToast(reservado ? 'Marcado como Reservado.' : 'Disponível novamente.', 'success');
+    },
+    [showToast]
+  );
+
+  const trackView = useCallback((id: string) => {
+    setTrucks((prev) => prev.map((t) => (t.id === id ? { ...t, views: t.views + 1, visualizacoes: t.visualizacoes + 1 } : t)));
+  }, []);
+
+  const trackWhatsApp = useCallback((id: string) => {
+    setTrucks((prev) => prev.map((t) => (t.id === id ? { ...t, cliques_whatsapp: t.cliques_whatsapp + 1 } : t)));
+  }, []);
+
+  const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
+
+  const toastContextValue = useMemo<ToastContextType>(
+    () => ({ toasts, showToast, removeToast }),
+    [toasts, showToast, removeToast]
+  );
+
+  const navigateActionsValue = useMemo<NavigateActionsContextType>(
+    () => ({ navigate, prefetch: prefetchRoute }),
+    [navigate]
+  );
+
+  const favoritesContextValue = useMemo<FavoritesContextType>(
+    () => ({ favorites, favoriteSet, toggleFavorite }),
+    [favorites, favoriteSet, toggleFavorite]
+  );
+
+  // Notice `toasts` is intentionally decoupled from AppContext dependencies so showing/hiding
+  // a toast NEVER re-renders Header, Home, ListingsPage, or TruckCards!
+  const contextValue = useMemo<AppContextType>(
+    () => ({
+      currentUser,
+      setCurrentUser,
+      userRole,
+      switchRole,
+      users,
+      toggleUserActive,
+      updateUserRole,
+      trucks,
+      partners,
+      togglePartnerVerified,
+      planos,
+      favorites,
+      toggleFavorite,
+      savedSearches,
+      saveSearch,
+      chatMessages,
+      sendChatMessage,
+      addTruck,
+      updateTruck,
+      bulkUpdateTrucks,
+      deleteTruck,
+      approveTruck,
+      rejectTruck,
+      markSold,
+      markReserved,
+      trackView,
+      trackWhatsApp,
+      auditLogs,
+      siteSettings,
+      updateSiteSettings,
+      campaigns,
+      addCampaign,
+      deleteCampaign,
+      globalBanner,
+      updateGlobalBanner,
+      valuationLetters,
+      saveValuationLetter,
+      deleteValuationLetter,
+      toasts: EMPTY_TOASTS,
+      showToast,
+      removeToast,
+      activeRoute,
+      navigate,
+      prefetch: prefetchRoute,
+      darkMode,
+      setDarkMode,
+    }),
+    [
+      currentUser,
+      userRole,
+      switchRole,
+      users,
+      toggleUserActive,
+      updateUserRole,
+      trucks,
+      partners,
+      togglePartnerVerified,
+      planos,
+      favorites,
+      toggleFavorite,
+      savedSearches,
+      saveSearch,
+      chatMessages,
+      sendChatMessage,
+      addTruck,
+      updateTruck,
+      bulkUpdateTrucks,
+      deleteTruck,
+      approveTruck,
+      rejectTruck,
+      markSold,
+      markReserved,
+      trackView,
+      trackWhatsApp,
+      auditLogs,
+      siteSettings,
+      updateSiteSettings,
+      campaigns,
+      addCampaign,
+      deleteCampaign,
+      globalBanner,
+      updateGlobalBanner,
+      valuationLetters,
+      saveValuationLetter,
+      deleteValuationLetter,
+      showToast,
+      removeToast,
+      activeRoute,
+      navigate,
+      darkMode,
+    ]
+  );
+
+  return (
+    <NavigateActionsContext.Provider value={navigateActionsValue}>
+      <ToastContext.Provider value={toastContextValue}>
+        <FavoritesContext.Provider value={favoritesContextValue}>
+          <AppContext.Provider value={contextValue}>
+            <div className={darkMode ? 'dark bg-slate-900 text-slate-100 min-h-screen' : 'bg-[#eef0f4] text-[#0d1117] min-h-screen'}>
+              {children}
+            </div>
+          </AppContext.Provider>
+        </FavoritesContext.Provider>
+      </ToastContext.Provider>
+    </NavigateActionsContext.Provider>
+  );
+};
+
+export const useApp = () => {
+  const context = useContext(AppContext);
+  if (!context) throw new Error('useApp must be used within AppProvider');
+  return context;
+};
+
+export const useToasts = () => {
+  const context = useContext(ToastContext);
+  if (!context) throw new Error('useToasts must be used within AppProvider');
+  return context;
+};
+
+export const useNavigateActions = () => {
+  const context = useContext(NavigateActionsContext);
+  if (!context) throw new Error('useNavigateActions must be used within AppProvider');
+  return context;
+};
+
+export const useFavorites = () => {
+  const context = useContext(FavoritesContext);
+  if (!context) throw new Error('useFavorites must be used within AppProvider');
+  return context;
+};
+
