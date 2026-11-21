@@ -4,6 +4,8 @@ import {
   parseImageDataUrl,
   validateAnimateVideoRequest,
   buildTruckVideoPrompt,
+  buildDualMotionCinemaPrompt,
+  getAiResolutionDimensionsLabel,
   classifyGeminiVideoError,
   VIDEO_MOTION_PRESETS,
 } from './videoAnimation';
@@ -29,9 +31,10 @@ test('parseImageDataUrl rejects non-image or malformed data URLs', () => {
   assert.equal(parseImageDataUrl('data:image/png;base64,abc'), null);
 });
 
-test('validateAnimateVideoRequest accepts 16:9 and 9:16 with valid image data URL', () => {
+test('validateAnimateVideoRequest accepts 16:9 and 9:16 with resolution and extra reference photos', () => {
   const landscape = validateAnimateVideoRequest({
     imageDataUrl: SAMPLE_PNG_DATA_URL,
+    extraImageDataUrls: [SAMPLE_JPG_DATA_URL],
     aspectRatio: '16:9',
     duration: '5s',
     prompt: 'Câmera lenta destacando o caminhão na rodovia',
@@ -40,24 +43,28 @@ test('validateAnimateVideoRequest accepts 16:9 and 9:16 with valid image data UR
   if (landscape.ok) {
     assert.equal(landscape.value.aspectRatio, '16:9');
     assert.equal(landscape.value.duration, '5s');
+    assert.equal(landscape.value.resolution, '1080p');
     assert.equal(landscape.value.mimeType, 'image/png');
+    assert.equal(landscape.value.extraImages.length, 1);
   }
 
   const portrait = validateAnimateVideoRequest({
     imageDataUrl: SAMPLE_JPG_DATA_URL,
     aspectRatio: '9:16',
     duration: '10s',
+    resolution: '4k',
     prompt: 'Vídeo vertical para Reels',
   });
   assert.equal(portrait.ok, true);
   if (portrait.ok) {
     assert.equal(portrait.value.aspectRatio, '9:16');
     assert.equal(portrait.value.duration, '10s');
+    assert.equal(portrait.value.resolution, '4k');
     assert.equal(portrait.value.mimeType, 'image/jpeg');
   }
 });
 
-test('validateAnimateVideoRequest rejects missing image, invalid aspect ratio, or invalid duration', () => {
+test('validateAnimateVideoRequest rejects missing image, invalid aspect ratio, duration, or resolution', () => {
   const noImage = validateAnimateVideoRequest({ aspectRatio: '16:9' });
   assert.equal(noImage.ok, false);
 
@@ -73,21 +80,46 @@ test('validateAnimateVideoRequest rejects missing image, invalid aspect ratio, o
     duration: '30s',
   });
   assert.equal(badDuration.ok, false);
+
+  const badResolution = validateAnimateVideoRequest({
+    imageDataUrl: SAMPLE_PNG_DATA_URL,
+    aspectRatio: '16:9',
+    resolution: '8k',
+  });
+  assert.equal(badResolution.ok, false);
 });
 
 test('buildTruckVideoPrompt prefers user text and falls back to selected preset', () => {
   assert.equal(
-    buildTruckVideoPrompt('  Faróis ligando no pátio  ', 'highway-motion'),
+    buildTruckVideoPrompt('  Faróis ligando no pátio  ', 'orbit-showcase'),
     'Faróis ligando no pátio'
   );
   assert.equal(
-    buildTruckVideoPrompt('   ', 'highway-motion'),
-    VIDEO_MOTION_PRESETS[1].prompt
+    buildTruckVideoPrompt('   ', 'orbit-showcase'),
+    VIDEO_MOTION_PRESETS.find((p) => p.id === 'orbit-showcase')?.prompt
   );
   assert.equal(
     buildTruckVideoPrompt('', 'unknown-id'),
     VIDEO_MOTION_PRESETS[0].prompt
   );
+});
+
+test('buildDualMotionCinemaPrompt enforces reflections, image quality, and simultaneous subject + camera motion', () => {
+  const enhanced = buildDualMotionCinemaPrompt({
+    basePrompt: 'Caminhão rodando na estrada',
+    extraPhotosCount: 2,
+  });
+  assert.match(enhanced, /Caminhão rodando na estrada/);
+  assert.match(enhanced, /movimento real e simultâneo/i);
+  assert.match(enhanced, /Reflexos fotorrealistas/i);
+  assert.match(enhanced, /3 reference photos/i);
+});
+
+test('getAiResolutionDimensionsLabel returns accurate 720p, 1080p, and 4k dimensions', () => {
+  assert.equal(getAiResolutionDimensionsLabel('16:9', '1080p'), '1920×1080');
+  assert.equal(getAiResolutionDimensionsLabel('9:16', '1080p'), '1080×1920');
+  assert.equal(getAiResolutionDimensionsLabel('16:9', '4k'), '3840×2160');
+  assert.equal(getAiResolutionDimensionsLabel('9:16', '720p'), '720×1280');
 });
 
 test('classifyGeminiVideoError maps 403, 429, 404 and missing key cleanly', () => {

@@ -20,6 +20,7 @@ export const ListingsPage: React.FC = () => {
   const [abaixoFipeOnly, setAbaixoFipeOnly] = useState(false);
   const [verificadoOnly, setVerificadoOnly] = useState(false);
   const [sortBy, setSortBy] = useState('relevancia');
+  const [showcaseIds, setShowcaseIds] = useState<string[]>([]);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
   // Defer text/numeric filter inputs so typing never blocks keystrokes or drops frames
@@ -37,46 +38,57 @@ export const ListingsPage: React.FC = () => {
     const cat = params.get('categoria');
     const est = params.get('estado');
     const fipe = params.get('abaixo_fipe');
+    const idsParam = params.get('ids');
     setSearchTerm(q || '');
     setSelectedCategory(cat || 'todos');
     if (est) setSelectedState(est);
     if (fipe === 'true') setAbaixoFipeOnly(true);
+    setShowcaseIds(
+      idsParam
+        ? idsParam
+            .split(',')
+            .map((id) => id.trim())
+            .filter(Boolean)
+        : []
+    );
   }, [activeRoute]);
 
   const brands = useMemo(() => Array.from(new Set(trucks.map(t => t.marca))), [trucks]);
   const searchIndex = useMemo(() => buildTruckSearchIndex(trucks), [trucks]);
 
-  const sortedTrucks = useMemo(
-    () =>
-      filterAndSortTrucks(trucks, searchIndex, {
-        searchTerm: deferredSearchTerm,
-        selectedCategory,
-        selectedBrand,
-        selectedState,
-        minPrice: deferredMinPrice,
-        maxPrice: deferredMaxPrice,
-        minYear: deferredMinYear,
-        maxYear: deferredMaxYear,
-        abaixoFipeOnly,
-        verificadoOnly,
-        sortBy,
-      }),
-    [
-      trucks,
-      searchIndex,
-      deferredSearchTerm,
+  const sortedTrucks = useMemo(() => {
+    const base = filterAndSortTrucks(trucks, searchIndex, {
+      searchTerm: deferredSearchTerm,
       selectedCategory,
       selectedBrand,
       selectedState,
-      deferredMinPrice,
-      deferredMaxPrice,
-      deferredMinYear,
-      deferredMaxYear,
+      minPrice: deferredMinPrice,
+      maxPrice: deferredMaxPrice,
+      minYear: deferredMinYear,
+      maxYear: deferredMaxYear,
       abaixoFipeOnly,
       verificadoOnly,
       sortBy,
-    ]
-  );
+    });
+    if (showcaseIds.length === 0) return base;
+    const allowed = new Set(showcaseIds);
+    return base.filter((t) => allowed.has(t.id));
+  }, [
+    trucks,
+    searchIndex,
+    deferredSearchTerm,
+    selectedCategory,
+    selectedBrand,
+    selectedState,
+    deferredMinPrice,
+    deferredMaxPrice,
+    deferredMinYear,
+    deferredMaxYear,
+    abaixoFipeOnly,
+    verificadoOnly,
+    sortBy,
+    showcaseIds,
+  ]);
 
   // Keep DOM footprint small whenever filter criteria change
   useEffect(() => {
@@ -93,6 +105,7 @@ export const ListingsPage: React.FC = () => {
     abaixoFipeOnly,
     verificadoOnly,
     sortBy,
+    showcaseIds,
   ]);
 
   const visibleTrucks = useMemo(() => sortedTrucks.slice(0, visibleCount), [sortedTrucks, visibleCount]);
@@ -113,6 +126,7 @@ export const ListingsPage: React.FC = () => {
     setMaxYear('');
     setAbaixoFipeOnly(false);
     setVerificadoOnly(false);
+    setShowcaseIds([]);
   };
 
   return (

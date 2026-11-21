@@ -11,6 +11,7 @@ import { GoogleGenAI, Type } from '@google/genai';
 import {
   validateAnimateVideoRequest,
   classifyGeminiVideoError,
+  buildDualMotionCinemaPrompt,
 } from './src/utils/videoAnimation';
 import {
   loadGeminiAccountsFromEnv,
@@ -27,6 +28,32 @@ import {
 } from './src/utils/facebookVideoExport';
 import { validateSocialCopyAiRequest } from './src/utils/smartShare';
 import { validatePromoKitAiRequest } from './src/utils/promoKit';
+import { sanitizeExtractedListingFields } from './src/utils/listingDescriptionParser';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import {
+  DEFAULT_PROFILE_TABLE_CANDIDATES,
+  DEFAULT_LISTING_TABLE_CANDIDATES,
+  DEFAULT_IMAGE_TABLE_CANDIDATES,
+  isValidSqlIdentifier,
+  validateSupabaseUrl,
+  mapSupabaseRowToUserProfile,
+  mapSupabaseRowToTruckItem,
+  validatePullProfileRequest,
+} from './src/utils/supabaseProfileMapper';
+import {
+  validateRegistrationPayload,
+  validateProfileUpdatePayload,
+} from './src/utils/accessControl';
+import {
+  validateFacebookAdUrl,
+  extractFacebookHtmlMetadata,
+  splitBatchFacebookPosts,
+  parseFacebookListingText,
+  validateScreenshotDataUrl,
+  MAX_FACEBOOK_BATCH_ADS,
+  type ExtractedFacebookAd,
+} from './src/utils/facebookAdExtractor';
+import type { UserProfile, UserRole } from './src/types';
 
 const execFileAsync = promisify(execFile);
 
@@ -54,6 +81,276 @@ const videoAccountPool = new VideoAccountPool(
   loadGeminiAccountsFromEnv(process.env),
   'round-robin'
 );
+
+interface ServerSupabaseConfig {
+  configured: boolean;
+  error?: string;
+  host?: string;
+  keyMode?: 'service_role' | 'anon';
+  client?: SupabaseClient;
+  defaultProfilesTable?: string;
+  defaultListingsTable?: string;
+  defaultImagesTable?: string;
+}
+
+function getServerSupabaseConfig(): ServerSupabaseConfig {
+  const rawUrl = process.env.SUPABASE_URL || '';
+  const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  const anonKey = (process.env.SUPABASE_ANON_KEY || '').trim();
+  const key = serviceKey || anonKey;
+
+  const defaultProfilesTable = isValidSqlIdentifier(process.env.SUPABASE_PROFILES_TABLE)
+    ? process.env.SUPABASE_PROFILES_TABLE!.trim()
+    : undefined;
+  const defaultListingsTable = isValidSqlIdentifier(process.env.SUPABASE_LISTINGS_TABLE)
+    ? process.env.SUPABASE_LISTINGS_TABLE!.trim()
+    : undefined;
+  const defaultImagesTable = isValidSqlIdentifier(process.env.SUPABASE_IMAGES_TABLE)
+    ? process.env.SUPABASE_IMAGES_TABLE!.trim()
+    : undefined;
+
+  if (!rawUrl.trim() || !key) {
+    return {
+      configured: false,
+      error:
+        'Configure SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY (ou SUPABASE_ANON_KEY) em Settings > Secrets para conectar ao seu projeto Supabase.',
+      defaultProfilesTable,
+      defaultListingsTable,
+      defaultImagesTable,
+    };
+  }
+
+  const urlCheck = validateSupabaseUrl(rawUrl);
+  if (!urlCheck.ok) {
+    return {
+      configured: false,
+      error: urlCheck.error,
+      defaultProfilesTable,
+      defaultListingsTable,
+      defaultImagesTable,
+    };
+  }
+
+  const client = createClient(urlCheck.url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  return {
+    configured: true,
+    host: urlCheck.host,
+    keyMode: serviceKey ? 'service_role' : 'anon',
+    client,
+    defaultProfilesTable,
+    defaultListingsTable,
+    defaultImagesTable,
+  };
+}
+
+function isMissingTableOrColumnError(err: { code?: string; message?: string } | null): boolean {
+  if (!err) return false;
+  const code = String(err.code || '').toUpperCase();
+  const msg = String(err.message || '').toLowerCase();
+  return (
+    code === '42P01' ||
+    code === '42703' ||
+    code === 'PGRST205' ||
+    code === 'PGRST204' ||
+    msg.includes('could not find the table') ||
+    msg.includes('does not exist') ||
+    msg.includes('schema cache')
+  );
+}
+
+async function resolveSupabaseTable(
+  client: SupabaseClient,
+  explicitTable: string | undefined,
+  envDefault: string | undefined,
+  candidates: readonly string[]
+): Promise<{ table: string; count: number | null } | null> {
+  const ordered: string[] = [];
+  for (const name of [explicitTable, envDefault, ...candidates]) {
+    if (name && isValidSqlIdentifier(name) && !ordered.includes(name)) {
+      ordered.push(name);
+    }
+  }
+
+  for (const table of ordered) {
+    const { count, error } = await client
+      .from(table)
+      .select('*', { head: true, count: 'exact' })
+      .limit(1);
+
+    if (!error) {
+      return { table, count: typeof count === 'number' ? count : null };
+    }
+    if (!isMissingTableOrColumnError(error)) {
+      throw new Error(`Erro ao consultar tabela "${table}" no Supabase: ${error.message}`);
+    }
+  }
+
+  return null;
+}
+
+const LISTING_OWNER_FK_COLUMNS = [
+  'user_id',
+  'profile_id',
+  'vendedor_id',
+  'owner_id',
+  'usuario_id',
+  'author_id',
+] as const;
+
+const IMAGE_LISTING_FK_COLUMNS = [
+  'anuncio_id',
+  'truck_id',
+  'caminhao_id',
+  'veiculo_id',
+  'listing_id',
+] as const;
+
+// ---------------------------------------------------------------------------
+// Secure Server-Side Auth & Session Utilities (scrypt + HMAC-SHA256)
+// ---------------------------------------------------------------------------
+const SESSION_SIGNING_SECRET =
+  (process.env.SESSION_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
+const SESSION_TTL_MS = 1000 * 60 * 60 * 24; // 24 hours
+
+interface StoredServerAccount {
+  profile: UserProfile;
+  passwordHash: string;
+}
+
+const serverAccountsByEmail = new Map<string, StoredServerAccount>();
+const serverAccountsById = new Map<string, StoredServerAccount>();
+
+function hashPasswordScrypt(plain: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(plain, salt, 64).toString('hex');
+  return `scrypt$${salt}$${derived}`;
+}
+
+function verifyPasswordScrypt(plain: string, storedHash: string): boolean {
+  const parts = storedHash.split('$');
+  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+  const [, salt, expectedHex] = parts;
+  const derived = crypto.scryptSync(plain, salt, 64);
+  const expected = Buffer.from(expectedHex, 'hex');
+  if (derived.length !== expected.length) return false;
+  return crypto.timingSafeEqual(derived, expected);
+}
+
+interface SessionPayload {
+  uid: string;
+  email: string;
+  role: UserRole;
+  exp: number;
+}
+
+function issueSessionToken(user: UserProfile): string {
+  const payload: SessionPayload = {
+    uid: user.id,
+    email: user.email,
+    role: user.role,
+    exp: Date.now() + SESSION_TTL_MS,
+  };
+  const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const signature = crypto
+    .createHmac('sha256', SESSION_SIGNING_SECRET)
+    .update(encodedPayload)
+    .digest('base64url');
+  return `${encodedPayload}.${signature}`;
+}
+
+function verifySessionToken(authHeader: string | undefined): SessionPayload | null {
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+  const token = authHeader.slice(7).trim();
+  const dotIdx = token.indexOf('.');
+  if (dotIdx <= 0) return null;
+  const encodedPayload = token.slice(0, dotIdx);
+  const providedSig = token.slice(dotIdx + 1);
+  if (!encodedPayload || !providedSig) return null;
+
+  const expectedSig = crypto
+    .createHmac('sha256', SESSION_SIGNING_SECRET)
+    .update(encodedPayload)
+    .digest('base64url');
+
+  const bufA = Buffer.from(providedSig, 'utf8');
+  const bufB = Buffer.from(expectedSig, 'utf8');
+  if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8')) as SessionPayload;
+    if (!parsed || typeof parsed.uid !== 'string' || typeof parsed.exp !== 'number') return null;
+    if (Date.now() > parsed.exp) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+async function persistProfileToSupabase(
+  profile: UserProfile
+): Promise<{ synced: boolean; message: string }> {
+  const cfg = getServerSupabaseConfig();
+  if (!cfg.configured || !cfg.client) {
+    return {
+      synced: false,
+      message:
+        'Conta salva com segurança no servidor local. Configure SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY em Settings > Secrets para sincronizar no Supabase.',
+    };
+  }
+
+  try {
+    const resolved = await resolveSupabaseTable(
+      cfg.client,
+      undefined,
+      cfg.defaultProfilesTable,
+      DEFAULT_PROFILE_TABLE_CANDIDATES
+    );
+    const targetTable = resolved?.table || cfg.defaultProfilesTable || 'profiles';
+
+    const rowPayload = {
+      id: profile.id,
+      email: profile.email,
+      nome: profile.nome,
+      telefone: profile.telefone,
+      whatsapp: profile.whatsapp || null,
+      facebook_url: profile.facebook_url || null,
+      instagram_url: profile.instagram_url || null,
+      empresa_nome: profile.empresa_nome || null,
+      empresa_url: profile.empresa_url || null,
+      cidade: profile.cidade || null,
+      estado: profile.estado || null,
+      role: profile.role,
+      ativo: profile.ativo,
+      updated_at: profile.updated_at,
+    };
+
+    const { error } = await cfg.client
+      .from(targetTable)
+      .upsert(rowPayload, { onConflict: 'email' });
+
+    if (error) {
+      return {
+        synced: false,
+        message: `Perfil salvo no app, mas o Supabase recusou a escrita (${error.message}). Execute o script SQL + RLS no Supabase.`,
+      };
+    }
+
+    return {
+      synced: true,
+      message: `Perfil sincronizado com segurança no Supabase (tabela ${targetTable}).`,
+    };
+  } catch (err: any) {
+    return {
+      synced: false,
+      message: `Perfil salvo no app; sincronização Supabase pendente (${err?.message || 'erro de rede'}).`,
+    };
+  }
+}
 
 async function startServer() {
   const app = express();
@@ -83,6 +380,450 @@ async function startServer() {
       return res.status(500).json({
         error: error?.message || 'Erro ao gerar descrição com Gemini.',
         text: 'Veículo revisado, documentação em dia e pronto para uso.',
+      });
+    }
+  });
+
+  // Extract structured listing form fields from a pasted description using Gemini
+  app.post('/api/gemini/extract-listing', async (req, res) => {
+    try {
+      const description = typeof req.body?.description === 'string' ? req.body.description.trim() : '';
+      if (description.length < 8) {
+        return res.status(400).json({
+          error: 'Informe uma descrição com pelo menos 8 caracteres para extrair os dados.',
+        });
+      }
+      if (description.length > 6000) {
+        return res.status(400).json({
+          error: 'A descrição excede o limite máximo de 6.000 caracteres.',
+        });
+      }
+
+      const ai = getAiClient();
+      if (!ai) {
+        return res.status(503).json({
+          error: 'Chave Gemini não configurada no servidor.',
+          code: 'GEMINI_KEY_MISSING',
+        });
+      }
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: `Extraia os dados estruturados do anúncio brasileiro de veículo pesado abaixo. Preencha apenas os campos claramente presentes ou fortemente implícitos no texto; omita ou deixe vazio o que não constar.\n\nDESCRIÇÃO:\n${description}`,
+        config: {
+          systemInstruction:
+            'Você é um especialista em classificação de anúncios de caminhões, carretas, implementos, máquinas pesadas e peças no Brasil. Normalize marcas (ex: MB -> Mercedes-Benz, VW -> Volkswagen), câmbios (I-Shift/Opticruise/PowerShift -> Automatizado), preços e quilometragem como números inteiros em reais/km, UF com 2 letras maiúsculas e WhatsApp somente dígitos com DDI 55 quando houver telefone.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              perfil: {
+                type: Type.STRING,
+                description: 'Um de: caminhoes, carretas, implementos, maquinas, pecas',
+              },
+              marca: { type: Type.STRING },
+              modelo: { type: Type.STRING },
+              anoFabricacao: { type: Type.INTEGER },
+              anoModelo: { type: Type.INTEGER },
+              preco: { type: Type.INTEGER },
+              quilometragem: { type: Type.INTEGER },
+              cidade: { type: Type.STRING },
+              estado: { type: Type.STRING, description: 'Sigla UF brasileira com 2 letras' },
+              carroceria: { type: Type.STRING },
+              tracao: { type: Type.STRING, description: 'Ex: 4x2, 6x2, 6x4, 8x2, 8x4, 4x4' },
+              cambio: { type: Type.STRING, description: 'Automático, Automatizado ou Manual' },
+              combustivel: { type: Type.STRING, description: 'Ex: Diesel S10, Diesel, Elétrico' },
+              whatsapp: { type: Type.STRING, description: 'Apenas dígitos com DDI 55' },
+            },
+          },
+        },
+      });
+
+      const rawJson = (response.text ?? '{}').trim();
+      const parsed = JSON.parse(rawJson);
+      const fields = sanitizeExtractedListingFields(
+        parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {}
+      );
+
+      return res.json({
+        ok: true,
+        source: 'gemini',
+        model: 'gemini-4-hydrogen',
+        fields,
+      });
+    } catch (error: any) {
+      console.error('Erro ao extrair dados do anúncio com Gemini:', error);
+      return res.status(500).json({
+        error: error?.message || 'Não foi possível extrair os dados com IA no momento.',
+      });
+    }
+  });
+
+  // Helper: fetch public Facebook URL with strict allowlist on every redirect hop & byte cap
+  async function fetchFacebookPublicHtml(initialUrl: string): Promise<{
+    html: string;
+    finalUrl: string;
+    status: number;
+  }> {
+    const MAX_HOPS = 3;
+    const MAX_BYTES = 1_500_000;
+    let currentUrl = initialUrl;
+
+    for (let hop = 0; hop <= MAX_HOPS; hop++) {
+      const check = validateFacebookAdUrl(currentUrl);
+      if (!check.ok || !check.normalizedUrl) {
+        throw new Error(check.error || 'Destino bloqueado pela política de domínios do Facebook.');
+      }
+
+      const response = await fetch(check.normalizedUrl, {
+        method: 'GET',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(8000),
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (compatible; CaminhaoCatalogBot/1.0; +https://facebook.com)',
+          Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.5',
+        },
+      });
+
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get('location');
+        if (!location) {
+          throw new Error('O link do Facebook retornou um redirecionamento inválido.');
+        }
+        const resolved = new URL(location, check.normalizedUrl).toString();
+        const redirectCheck = validateFacebookAdUrl(resolved);
+        if (!redirectCheck.ok || !redirectCheck.normalizedUrl) {
+          throw new Error('Redirecionamento bloqueado por apontar para fora dos domínios oficiais do Facebook.');
+        }
+        currentUrl = redirectCheck.normalizedUrl;
+        continue;
+      }
+
+      const reader = response.body?.getReader();
+      if (!reader) {
+        return { html: '', finalUrl: check.normalizedUrl, status: response.status };
+      }
+
+      const chunks: Uint8Array[] = [];
+      let totalBytes = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          totalBytes += value.byteLength;
+          if (totalBytes > MAX_BYTES) {
+            const excess = totalBytes - MAX_BYTES;
+            chunks.push(value.subarray(0, Math.max(0, value.byteLength - excess)));
+            try {
+              await reader.cancel();
+            } catch {
+              // ignore cancel error
+            }
+            break;
+          }
+          chunks.push(value);
+        }
+      }
+
+      const combined = Buffer.concat(chunks.map((c) => Buffer.from(c)));
+      return {
+        html: combined.toString('utf8'),
+        finalUrl: check.normalizedUrl,
+        status: response.status,
+      };
+    }
+
+    throw new Error('Muitos redirecionamentos ao abrir o link do Facebook.');
+  }
+
+  // Helper: structured Gemini extraction for Facebook post text or screenshot
+  const FACEBOOK_EXTRACTION_SCHEMA = {
+    type: Type.OBJECT,
+    properties: {
+      perfil: {
+        type: Type.STRING,
+        description: 'Um de: caminhoes, carretas, implementos, maquinas, pecas',
+      },
+      marca: { type: Type.STRING },
+      modelo: { type: Type.STRING },
+      anoFabricacao: { type: Type.INTEGER },
+      anoModelo: { type: Type.INTEGER },
+      preco: { type: Type.INTEGER },
+      quilometragem: { type: Type.INTEGER },
+      cidade: { type: Type.STRING },
+      estado: { type: Type.STRING, description: 'Sigla UF brasileira com 2 letras' },
+      carroceria: { type: Type.STRING },
+      tracao: { type: Type.STRING, description: 'Ex: 4x2, 6x2, 6x4, 8x2, 8x4, 4x4' },
+      cambio: { type: Type.STRING, description: 'Automático, Automatizado ou Manual' },
+      combustivel: { type: Type.STRING, description: 'Ex: Diesel S10, Diesel, Elétrico' },
+      whatsapp: { type: Type.STRING, description: 'Apenas dígitos com DDI 55' },
+      descricaoLimpa: {
+        type: Type.STRING,
+        description: 'Descrição comercial limpa do veículo sem menus ou textos de interface do Facebook',
+      },
+    },
+  };
+
+  async function extractSingleFacebookAdWithGemini(
+    ai: GoogleGenAI,
+    options: { text?: string; image?: { mimeType: string; base64Data: string } }
+  ): Promise<Record<string, unknown>> {
+    const parts: Array<Record<string, unknown>> = [];
+    if (options.image) {
+      parts.push({
+        inlineData: {
+          mimeType: options.image.mimeType,
+          data: options.image.base64Data,
+        },
+      });
+    }
+
+    const prompt = options.image
+      ? `Leia este print de anúncio do Facebook (Marketplace, Grupo ou Página) de caminhão/carreta/máquina pesada no Brasil e extraia todos os campos estruturados visíveis. Ignore menus do Facebook (Curtir, Comentar, Enviar mensagem).${
+          options.text ? `\n\nObservações extras do usuário:\n${options.text}` : ''
+        }`
+      : `Extraia os dados estruturados deste anúncio copiado do Facebook (Marketplace, Grupo ou Página) de veículo pesado no Brasil. Ignore textos de interface do Facebook e preencha apenas o que constar no anúncio.\n\nANÚNCIO DO FACEBOOK:\n${options.text || ''}`;
+
+    parts.push({ text: prompt });
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: [{ role: 'user', parts: parts as any }],
+      config: {
+        systemInstruction:
+          'Você é um especialista brasileiro em anúncios de caminhões, carretas, implementos, máquinas pesadas e peças extraídos do Facebook Marketplace e grupos de caminhoneiros. Normalize marcas (MB -> Mercedes-Benz, VW -> Volkswagen), câmbios (I-Shift/Opticruise/PowerShift -> Automatizado), preços e quilometragem como inteiros, UF com 2 letras maiúsculas, WhatsApp somente dígitos com DDI 55 e escreva descricaoLimpa organizada e pronta para publicação.',
+        responseMimeType: 'application/json',
+        responseSchema: FACEBOOK_EXTRACTION_SCHEMA,
+      },
+    });
+
+    const rawJson = (response.text ?? '{}').trim();
+    const parsed = JSON.parse(rawJson);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+  }
+
+  // Extract Facebook Ads (by public URL, pasted text/batch, or screenshot via Gemini Vision)
+  app.post('/api/facebook/extract', async (req, res) => {
+    try {
+      const mode = req.body?.mode;
+      const useAi = Boolean(req.body?.useAi);
+
+      if (mode !== 'url' && mode !== 'text' && mode !== 'screenshot') {
+        return res.status(400).json({
+          error: 'Modo de extração inválido. Use "url", "text" ou "screenshot".',
+        });
+      }
+
+      if (mode === 'url') {
+        const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+        const validated = validateFacebookAdUrl(rawUrl);
+        if (!validated.ok || !validated.normalizedUrl) {
+          return res.status(400).json({
+            error: validated.error || 'Link do Facebook inválido.',
+          });
+        }
+
+        let fetched: { html: string; finalUrl: string; status: number };
+        try {
+          fetched = await fetchFacebookPublicHtml(validated.normalizedUrl);
+        } catch (fetchErr: any) {
+          return res.json({
+            ok: true,
+            mode: 'url',
+            ads: [],
+            loginWall: true,
+            sourceUrl: validated.normalizedUrl,
+            sourceKind: validated.kind,
+            warning:
+              fetchErr?.message ||
+              'O Facebook restringiu a leitura automática deste link. Use a aba "Colar Texto / Lote" ou "Print do Anúncio (IA)" para extrair imediatamente.',
+          });
+        }
+
+        const meta = extractFacebookHtmlMetadata(fetched.html, fetched.finalUrl);
+        const hasUsefulMetadata =
+          !meta.loginWall && (meta.title.length >= 6 || meta.description.length >= 16);
+
+        if (!hasUsefulMetadata) {
+          return res.json({
+            ok: true,
+            mode: 'url',
+            ads: [],
+            loginWall: true,
+            sourceUrl: validated.normalizedUrl,
+            sourceKind: validated.kind,
+            warning:
+              'O Facebook exigiu login para exibir os detalhes deste anúncio privado/Marketplace. Copie o texto do post ou envie um print na aba ao lado para extrair todos os dados.',
+          });
+        }
+
+        const combinedRaw = [meta.title, meta.description].filter(Boolean).join('\n');
+        let aiFields: Record<string, unknown> | undefined;
+        let aiDescription: string | undefined;
+        let aiUsed = false;
+
+        if (useAi) {
+          const ai = getAiClient();
+          if (ai) {
+            try {
+              const extracted = await extractSingleFacebookAdWithGemini(ai, { text: combinedRaw });
+              aiFields = extracted;
+              if (typeof extracted.descricaoLimpa === 'string') {
+                aiDescription = extracted.descricaoLimpa;
+              }
+              aiUsed = true;
+            } catch (aiErr) {
+              console.warn('Fallback para extração determinística de URL Facebook:', aiErr);
+            }
+          }
+        }
+
+        const ad = parseFacebookListingText(combinedRaw, {
+          sourceMode: 'url',
+          sourceUrl: validated.normalizedUrl,
+          sourceKind: validated.kind,
+          titleHint: meta.title,
+          priceHint: meta.priceHint,
+          locationHint: meta.locationHint,
+          images: meta.images,
+          aiFields,
+          aiDescription,
+        });
+
+        return res.json({
+          ok: true,
+          mode: 'url',
+          ads: [ad],
+          loginWall: false,
+          sourceUrl: validated.normalizedUrl,
+          sourceKind: validated.kind,
+          aiUsed,
+        });
+      }
+
+      if (mode === 'text') {
+        const rawText = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+        if (rawText.length < 10) {
+          return res.status(400).json({
+            error: 'Cole o texto de pelo menos um anúncio do Facebook (mínimo 10 caracteres).',
+          });
+        }
+        if (rawText.length > 30_000) {
+          return res.status(400).json({
+            error: 'O texto colado excede o limite de 30.000 caracteres por lote.',
+          });
+        }
+
+        const chunks = splitBatchFacebookPosts(rawText, MAX_FACEBOOK_BATCH_ADS);
+        if (chunks.length === 0) {
+          return res.status(400).json({
+            error: 'Não encontramos conteúdo suficiente no texto colado.',
+          });
+        }
+
+        let ai: GoogleGenAI | null = null;
+        if (useAi) {
+          ai = getAiClient();
+          if (!ai) {
+            return res.status(503).json({
+              error: 'Chave Gemini não configurada no servidor. Use a extração instantânea sem IA.',
+            });
+          }
+        }
+
+        const ads: ExtractedFacebookAd[] = [];
+        let aiUsed = false;
+
+        for (let i = 0; i < chunks.length; i++) {
+          const chunk = chunks[i];
+          let aiFields: Record<string, unknown> | undefined;
+          let aiDescription: string | undefined;
+
+          if (ai && i < 5) {
+            try {
+              const extracted = await extractSingleFacebookAdWithGemini(ai, { text: chunk });
+              aiFields = extracted;
+              if (typeof extracted.descricaoLimpa === 'string') {
+                aiDescription = extracted.descricaoLimpa;
+              }
+              aiUsed = true;
+            } catch (aiErr) {
+              console.warn(`Fallback determinístico no anúncio ${i + 1}:`, aiErr);
+            }
+          }
+
+          ads.push(
+            parseFacebookListingText(chunk, {
+              id: `fb-text-${Date.now()}-${i + 1}`,
+              sourceMode: 'text',
+              aiFields,
+              aiDescription,
+            })
+          );
+        }
+
+        return res.json({
+          ok: true,
+          mode: 'text',
+          ads,
+          aiUsed,
+          warning:
+            useAi && chunks.length > 5
+              ? 'Os 5 primeiros anúncios foram refinados com IA e os demais extraídos instantaneamente.'
+              : undefined,
+        });
+      }
+
+      // mode === 'screenshot'
+      const imageDataUrl = typeof req.body?.imageDataUrl === 'string' ? req.body.imageDataUrl : '';
+      const extraNotes =
+        typeof req.body?.extraNotes === 'string' ? req.body.extraNotes.trim().slice(0, 1000) : '';
+
+      const validatedImg = validateScreenshotDataUrl(imageDataUrl);
+      if (!validatedImg.ok || !validatedImg.mimeType || !validatedImg.base64Data) {
+        return res.status(400).json({
+          error: validatedImg.error || 'Print do anúncio inválido.',
+        });
+      }
+
+      const ai = getAiClient();
+      if (!ai) {
+        return res.status(503).json({
+          error:
+            'A leitura de print por IA exige a chave Gemini configurada no servidor. Use a aba "Colar Texto / Lote" para extração instantânea.',
+        });
+      }
+
+      const aiExtracted = await extractSingleFacebookAdWithGemini(ai, {
+        text: extraNotes,
+        image: {
+          mimeType: validatedImg.mimeType,
+          base64Data: validatedImg.base64Data,
+        },
+      });
+
+      const aiDescription =
+        typeof aiExtracted.descricaoLimpa === 'string' ? aiExtracted.descricaoLimpa : '';
+
+      const ad = parseFacebookListingText(aiDescription || extraNotes, {
+        id: `fb-print-${Date.now()}`,
+        sourceMode: 'screenshot',
+        aiFields: aiExtracted,
+        aiDescription,
+      });
+
+      return res.json({
+        ok: true,
+        mode: 'screenshot',
+        ads: [ad],
+        aiUsed: true,
+      });
+    } catch (error: any) {
+      console.error('Erro ao extrair anúncio do Facebook:', error);
+      return res.status(500).json({
+        error: error?.message || 'Não foi possível extrair o anúncio do Facebook no momento.',
       });
     }
   });
@@ -519,7 +1260,12 @@ async function startServer() {
       });
     }
 
-    const { mimeType, base64Data, prompt, aspectRatio, duration } = validation.value;
+    const { mimeType, base64Data, extraImages, prompt, aspectRatio, duration, resolution } =
+      validation.value;
+    const cinemaPrompt = buildDualMotionCinemaPrompt({
+      basePrompt: prompt,
+      extraPhotosCount: extraImages.length,
+    });
     const failoverTrail: FailoverAttemptRecord[] = [];
     let lastStatus = 500;
     let lastErrorMessage = '';
@@ -527,20 +1273,30 @@ async function startServer() {
     for (const account of candidates) {
       try {
         const ai = createAiClientForKey(account.apiKey);
+        const inputParts: Array<
+          | { type: 'image'; mime_type: string; data: string }
+          | { type: 'text'; text: string }
+        > = [
+          {
+            type: 'image',
+            mime_type: mimeType,
+            data: base64Data,
+          },
+          ...extraImages.map((img) => ({
+            type: 'image' as const,
+            mime_type: img.mimeType,
+            data: img.base64Data,
+          })),
+          {
+            type: 'text',
+            text: cinemaPrompt,
+          },
+        ];
+
         const interaction = await ai.interactions.create(
           {
             model: 'gemini-omni-1.2-flash',
-            input: [
-              {
-                type: 'image',
-                mime_type: mimeType,
-                data: base64Data,
-              },
-              {
-                type: 'text',
-                text: prompt,
-              },
-            ],
+            input: inputParts,
             background: false,
             store: false,
             stream: false,
@@ -548,6 +1304,7 @@ async function startServer() {
               type: 'video',
               aspect_ratio: aspectRatio,
               duration,
+              resolution,
             },
           },
           { timeout: 300000 }
@@ -562,7 +1319,7 @@ async function startServer() {
 
           videoAccountPool.recordSuccess(
             account.id,
-            `Vídeo ${aspectRatio} (${duration}) gerado`
+            `Vídeo ${resolution.toUpperCase()} ${aspectRatio} (${duration}) gerado`
           );
           failoverTrail.push({
             accountId: account.id,
@@ -575,6 +1332,7 @@ async function startServer() {
             mimeType: videoMime,
             aspectRatio,
             duration,
+            resolution,
             model: 'gemini-omni-1.2-flash',
             usedAccountId: account.id,
             usedAccountLabel: account.label,
@@ -663,13 +1421,13 @@ async function startServer() {
             '-c:v',
             'libx264',
             '-preset',
-            'veryfast',
+            'fast',
             '-crf',
-            '20',
+            '18',
             '-maxrate',
-            '8000k',
+            '10000k',
             '-bufsize',
-            '16000k',
+            '20000k',
             '-pix_fmt',
             'yuv420p',
             '-profile:v',
@@ -832,6 +1590,526 @@ async function startServer() {
       }
     }
   );
+
+  // Supabase Integration: Connection Status (never exposes secret keys)
+  app.get('/api/supabase/status', async (_req, res) => {
+    const cfg = getServerSupabaseConfig();
+    if (!cfg.configured || !cfg.client) {
+      return res.json({
+        configured: false,
+        error: cfg.error,
+        detectedTables: {
+          profiles: cfg.defaultProfilesTable || null,
+          listings: cfg.defaultListingsTable || null,
+          images: cfg.defaultImagesTable || null,
+        },
+      });
+    }
+
+    try {
+      const [profilesFound, listingsFound, imagesFound] = await Promise.all([
+        resolveSupabaseTable(
+          cfg.client,
+          undefined,
+          cfg.defaultProfilesTable,
+          DEFAULT_PROFILE_TABLE_CANDIDATES
+        ),
+        resolveSupabaseTable(
+          cfg.client,
+          undefined,
+          cfg.defaultListingsTable,
+          DEFAULT_LISTING_TABLE_CANDIDATES
+        ),
+        resolveSupabaseTable(
+          cfg.client,
+          undefined,
+          cfg.defaultImagesTable,
+          DEFAULT_IMAGE_TABLE_CANDIDATES
+        ),
+      ]);
+
+      return res.json({
+        configured: true,
+        host: cfg.host,
+        keyMode: cfg.keyMode,
+        detectedTables: {
+          profiles: profilesFound?.table || null,
+          profilesCount: profilesFound?.count ?? null,
+          listings: listingsFound?.table || null,
+          listingsCount: listingsFound?.count ?? null,
+          images: imagesFound?.table || null,
+        },
+      });
+    } catch (err: any) {
+      return res.status(502).json({
+        configured: true,
+        host: cfg.host,
+        keyMode: cfg.keyMode,
+        error: err?.message || 'Falha ao verificar tabelas no projeto Supabase.',
+      });
+    }
+  });
+
+  // Supabase Integration: List available profiles for selection
+  app.get('/api/supabase/profiles', async (req, res) => {
+    const cfg = getServerSupabaseConfig();
+    if (!cfg.configured || !cfg.client) {
+      return res.status(503).json({ error: cfg.error });
+    }
+
+    const profilesTableParam =
+      typeof req.query.profilesTable === 'string' && req.query.profilesTable !== 'auto'
+        ? req.query.profilesTable.trim()
+        : undefined;
+    if (profilesTableParam && !isValidSqlIdentifier(profilesTableParam)) {
+      return res.status(400).json({ error: 'Nome de tabela de perfis inválido.' });
+    }
+
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
+    const rawLimit = Number(req.query.limit ?? 25);
+    const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(50, Math.round(rawLimit))) : 25;
+
+    try {
+      const resolved = await resolveSupabaseTable(
+        cfg.client,
+        profilesTableParam,
+        cfg.defaultProfilesTable,
+        DEFAULT_PROFILE_TABLE_CANDIDATES
+      );
+
+      if (!resolved) {
+        return res.status(404).json({
+          error:
+            'Nenhuma tabela de perfis encontrada (profiles, perfis, usuarios ou users). Informe o nome exato da tabela nas opções avançadas.',
+        });
+      }
+
+      const { data, error } = await cfg.client.from(resolved.table).select('*').limit(limit);
+      if (error) {
+        return res.status(502).json({ error: `Erro ao listar perfis: ${error.message}` });
+      }
+
+      let mapped = (Array.isArray(data) ? data : []).map((row, idx) =>
+        mapSupabaseRowToUserProfile(row as Record<string, unknown>, idx)
+      );
+
+      if (q) {
+        const needle = q.toLowerCase();
+        mapped = mapped.filter(
+          (p) =>
+            p.nome.toLowerCase().includes(needle) ||
+            p.email.toLowerCase().includes(needle) ||
+            p.id.toLowerCase().includes(needle)
+        );
+      }
+
+      return res.json({
+        profilesTable: resolved.table,
+        profiles: mapped,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        error: err?.message || 'Não foi possível consultar os perfis no Supabase.',
+      });
+    }
+  });
+
+  // Supabase Integration: Pull a specific profile + all its listings (and related images) for testing
+  app.post('/api/supabase/pull-profile', async (req, res) => {
+    const cfg = getServerSupabaseConfig();
+    if (!cfg.configured || !cfg.client) {
+      return res.status(503).json({ error: cfg.error });
+    }
+
+    const validated = validatePullProfileRequest(req.body);
+    if (!validated.ok) {
+      return res.status(400).json({ error: validated.error });
+    }
+
+    const { profileId, email, profilesTable, listingsTable, imagesTable, limit } = validated.value;
+
+    try {
+      const resolvedProfiles = await resolveSupabaseTable(
+        cfg.client,
+        profilesTable,
+        cfg.defaultProfilesTable,
+        DEFAULT_PROFILE_TABLE_CANDIDATES
+      );
+
+      if (!resolvedProfiles) {
+        return res.status(404).json({
+          error:
+            'Tabela de perfis não encontrada no Supabase. Informe o nome da tabela (ex.: profiles ou perfis).',
+        });
+      }
+
+      // 1. Fetch target profile (by profileId, by email, or first available profile)
+      let rawProfileRow: Record<string, unknown> | null = null;
+      if (profileId) {
+        for (const idCol of ['id', 'user_id', 'uid'] as const) {
+          const { data, error } = await cfg.client
+            .from(resolvedProfiles.table)
+            .select('*')
+            .eq(idCol, profileId)
+            .limit(1);
+          if (!error && Array.isArray(data) && data.length > 0) {
+            rawProfileRow = data[0] as Record<string, unknown>;
+            break;
+          }
+          if (error && !isMissingTableOrColumnError(error)) {
+            throw new Error(error.message);
+          }
+        }
+      } else if (email) {
+        const { data, error } = await cfg.client
+          .from(resolvedProfiles.table)
+          .select('*')
+          .ilike('email', email)
+          .limit(1);
+        if (error && !isMissingTableOrColumnError(error)) {
+          throw new Error(error.message);
+        }
+        if (Array.isArray(data) && data.length > 0) {
+          rawProfileRow = data[0] as Record<string, unknown>;
+        }
+      } else {
+        const { data, error } = await cfg.client
+          .from(resolvedProfiles.table)
+          .select('*')
+          .limit(1);
+        if (error) throw new Error(error.message);
+        if (Array.isArray(data) && data.length > 0) {
+          rawProfileRow = data[0] as Record<string, unknown>;
+        }
+      }
+
+      if (!rawProfileRow) {
+        return res.status(404).json({
+          error:
+            'Perfil não encontrado no Supabase com esse filtro. Verifique o e-mail/ID ou liste os perfis disponíveis.',
+        });
+      }
+
+      const mappedProfile = mapSupabaseRowToUserProfile(rawProfileRow, 0);
+
+      // 2. Fetch listings owned by this profile
+      const resolvedListings = await resolveSupabaseTable(
+        cfg.client,
+        listingsTable,
+        cfg.defaultListingsTable,
+        DEFAULT_LISTING_TABLE_CANDIDATES
+      );
+
+      let rawListingRows: Record<string, unknown>[] = [];
+      let matchedFkColumn: string | null = null;
+
+      if (resolvedListings) {
+        for (const fkCol of LISTING_OWNER_FK_COLUMNS) {
+          const { data, error } = await cfg.client
+            .from(resolvedListings.table)
+            .select('*')
+            .eq(fkCol, mappedProfile.id)
+            .limit(limit);
+
+          if (!error) {
+            matchedFkColumn = fkCol;
+            rawListingRows = Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
+            break;
+          }
+          if (!isMissingTableOrColumnError(error)) {
+            throw new Error(error.message);
+          }
+        }
+      }
+
+      // 3. Optionally fetch separate images table rows for these listings
+      const resolvedImages = await resolveSupabaseTable(
+        cfg.client,
+        imagesTable,
+        cfg.defaultImagesTable,
+        DEFAULT_IMAGE_TABLE_CANDIDATES
+      );
+
+      const imagesByListingId = new Map<string, Record<string, unknown>[]>();
+      if (resolvedImages && rawListingRows.length > 0) {
+        const listingIds = rawListingRows
+          .map((r) => String(r.id ?? r.anuncio_id ?? r.truck_id ?? '').trim())
+          .filter(Boolean);
+
+        if (listingIds.length > 0) {
+          for (const fkCol of IMAGE_LISTING_FK_COLUMNS) {
+            const { data, error } = await cfg.client
+              .from(resolvedImages.table)
+              .select('*')
+              .in(fkCol, listingIds)
+              .limit(500);
+
+            if (!error && Array.isArray(data)) {
+              for (const imgRow of data as Record<string, unknown>[]) {
+                const key = String(imgRow[fkCol] ?? '').trim();
+                if (!key) continue;
+                const bucket = imagesByListingId.get(key) || [];
+                bucket.push(imgRow);
+                imagesByListingId.set(key, bucket);
+              }
+              break;
+            }
+            if (error && !isMissingTableOrColumnError(error)) {
+              break;
+            }
+          }
+        }
+      }
+
+      const mappedTrucks = rawListingRows.map((row, idx) => {
+        const rawId = String(row.id ?? row.anuncio_id ?? row.truck_id ?? '').trim();
+        const extraImgs = rawId ? imagesByListingId.get(rawId) : undefined;
+        return mapSupabaseRowToTruckItem(row, mappedProfile, idx, extraImgs);
+      });
+
+      return res.json({
+        profile: mappedProfile,
+        trucks: mappedTrucks,
+        meta: {
+          host: cfg.host,
+          profilesTable: resolvedProfiles.table,
+          listingsTable: resolvedListings?.table || null,
+          imagesTable: resolvedImages?.table || null,
+          matchedFkColumn,
+          totalListings: mappedTrucks.length,
+        },
+      });
+    } catch (err: any) {
+      console.error('Erro ao puxar perfil e anúncios do Supabase:', err);
+      return res.status(500).json({
+        error: err?.message || 'Erro interno ao consultar o Supabase.',
+      });
+    }
+  });
+
+  // Supabase Integration: Serve production-ready SQL schema + RLS script for 1-click setup
+  app.get('/api/supabase/schema-sql', async (_req, res) => {
+    try {
+      const schemaPath = path.join(__dirname, 'supabase', 'schema_profiles_rls.sql');
+      const sql = await fs.readFile(schemaPath, 'utf8');
+      return res.json({ sql });
+    } catch {
+      return res.status(404).json({ error: 'Script SQL de configuração do Supabase não encontrado.' });
+    }
+  });
+
+  // Auth: Register new user account with social links & company info (never allows admin self-registration)
+  app.post('/api/auth/register', async (req, res) => {
+    const validated = validateRegistrationPayload(req.body || {});
+    if (!validated.ok) {
+      const status = validated.error.toLowerCase().includes('administrador') ? 403 : 400;
+      return res.status(status).json({ error: validated.error });
+    }
+
+    const data = validated.value;
+    if (serverAccountsByEmail.has(data.email)) {
+      return res.status(409).json({
+        error: 'Já existe uma conta cadastrada com este e-mail. Faça login para continuar.',
+      });
+    }
+
+    const nowIso = new Date().toISOString();
+    const newId: string = crypto.randomUUID();
+
+    // If Supabase service_role is configured, also register user in Supabase Auth safely
+    let finalId: string = newId;
+    const cfg = getServerSupabaseConfig();
+    if (cfg.configured && cfg.client && cfg.keyMode === 'service_role') {
+      try {
+        const { data: authCreated } = await cfg.client.auth.admin.createUser({
+          email: data.email,
+          password: data.senha,
+          email_confirm: true,
+          user_metadata: {
+            nome: data.nome,
+            role: data.role,
+            empresa_nome: data.empresa_nome || null,
+          },
+        });
+        if (authCreated?.user?.id) {
+          finalId = authCreated.user.id;
+        }
+      } catch {
+        // Fallback to UUID if Supabase Auth already has email or is disabled
+      }
+    }
+
+    const profile: UserProfile = {
+      id: finalId,
+      email: data.email,
+      nome: data.nome,
+      telefone: data.telefone,
+      whatsapp: data.whatsapp,
+      facebook_url: data.facebook_url,
+      instagram_url: data.instagram_url,
+      empresa_nome: data.empresa_nome,
+      empresa_url: data.empresa_url,
+      cidade: data.cidade,
+      estado: data.estado,
+      role: data.role,
+      ativo: true,
+      created_at: nowIso,
+      updated_at: nowIso,
+      ultimo_acesso: 'Agora',
+    };
+
+    const syncResult = await persistProfileToSupabase(profile);
+    profile.supabase_synced = syncResult.synced;
+
+    const record: StoredServerAccount = {
+      profile,
+      passwordHash: hashPasswordScrypt(data.senha),
+    };
+    serverAccountsByEmail.set(profile.email, record);
+    serverAccountsById.set(profile.id, record);
+
+    const token = issueSessionToken(profile);
+    return res.status(201).json({
+      user: profile,
+      token,
+      supabaseSynced: syncResult.synced,
+      supabaseMessage: syncResult.message,
+    });
+  });
+
+  // Auth: Login with server-side scrypt verification (or Supabase Auth if configured)
+  app.post('/api/auth/login', async (req, res) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const senha = typeof req.body?.senha === 'string' ? req.body.senha : '';
+
+    if (!email || !senha) {
+      return res.status(400).json({ error: 'Informe e-mail e senha para entrar.' });
+    }
+
+    // 1. Verify against server-registered accounts first
+    const localAcc = serverAccountsByEmail.get(email);
+    if (localAcc) {
+      if (!verifyPasswordScrypt(senha, localAcc.passwordHash)) {
+        return res.status(401).json({ error: 'E-mail ou senha incorretos.' });
+      }
+      if (!localAcc.profile.ativo) {
+        return res.status(403).json({ error: 'Esta conta está temporariamente desativada.' });
+      }
+      const updated: UserProfile = {
+        ...localAcc.profile,
+        ultimo_acesso: 'Agora',
+      };
+      localAcc.profile = updated;
+      return res.json({
+        user: updated,
+        token: issueSessionToken(updated),
+      });
+    }
+
+    // 2. If Supabase is configured, try authenticating via Supabase Auth
+    const cfg = getServerSupabaseConfig();
+    if (cfg.configured && cfg.client) {
+      try {
+        const { data: sbAuth, error: sbErr } = await cfg.client.auth.signInWithPassword({
+          email,
+          password: senha,
+        });
+        if (!sbErr && sbAuth?.user) {
+          const resolved = await resolveSupabaseTable(
+            cfg.client,
+            undefined,
+            cfg.defaultProfilesTable,
+            DEFAULT_PROFILE_TABLE_CANDIDATES
+          );
+          let mapped: UserProfile | null = null;
+          if (resolved) {
+            const { data: rows } = await cfg.client
+              .from(resolved.table)
+              .select('*')
+              .eq('id', sbAuth.user.id)
+              .limit(1);
+            if (Array.isArray(rows) && rows.length > 0) {
+              mapped = mapSupabaseRowToUserProfile(rows[0] as Record<string, unknown>, 0);
+            }
+          }
+          if (!mapped) {
+            const nowIso = new Date().toISOString();
+            mapped = {
+              id: sbAuth.user.id,
+              email,
+              nome: String(sbAuth.user.user_metadata?.nome || email.split('@')[0]),
+              telefone: String(sbAuth.user.user_metadata?.telefone || ''),
+              role: 'vendedor',
+              ativo: true,
+              supabase_synced: true,
+              created_at: nowIso,
+              updated_at: nowIso,
+              ultimo_acesso: 'Agora',
+            };
+          }
+          return res.json({
+            user: mapped,
+            token: issueSessionToken(mapped),
+          });
+        }
+      } catch {
+        // Fall through to generic 401
+      }
+    }
+
+    return res.status(401).json({
+      error: 'Credenciais inválidas. Verifique seu e-mail e senha ou crie uma conta.',
+    });
+  });
+
+  // Profile: Authenticated user updates own profile & social links (owner-only, blocks role escalation)
+  app.put('/api/profile/me', async (req, res) => {
+    const auth = verifySessionToken(req.headers.authorization);
+    if (!auth) {
+      return res.status(401).json({ error: 'Sessão expirada ou não autenticada. Faça login novamente.' });
+    }
+
+    const validated = validateProfileUpdatePayload(req.body || {}, auth.role);
+    if (!validated.ok) {
+      const status = validated.error.toLowerCase().includes('administrador') ? 403 : 400;
+      return res.status(status).json({ error: validated.error });
+    }
+
+    const nowIso = new Date().toISOString();
+    const existing = serverAccountsById.get(auth.uid);
+    const baseProfile: UserProfile = existing?.profile || {
+      id: auth.uid,
+      email: auth.email,
+      nome: validated.value.nome || auth.email.split('@')[0],
+      telefone: validated.value.telefone || '',
+      role: auth.role,
+      ativo: true,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+
+    const nextProfile: UserProfile = {
+      ...baseProfile,
+      ...validated.value,
+      id: auth.uid,
+      email: auth.email,
+      updated_at: nowIso,
+    };
+
+    const syncResult = await persistProfileToSupabase(nextProfile);
+    nextProfile.supabase_synced = syncResult.synced;
+
+    if (existing) {
+      existing.profile = nextProfile;
+    }
+
+    return res.json({
+      user: nextProfile,
+      token: issueSessionToken(nextProfile),
+      supabaseSynced: syncResult.synced,
+      supabaseMessage: syncResult.message,
+    });
+  });
 
   // Cache static images and 3D WebP icons so browsing doesn't re-download media
   app.use((req, res, next) => {

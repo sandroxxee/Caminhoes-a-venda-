@@ -1,13 +1,22 @@
 export type UserRole = 'comprador' | 'vendedor' | 'revenda' | 'admin';
+export type AccessMode = 'visitante' | UserRole;
 
 export interface UserProfile {
   id: string;
   email: string;
   nome: string;
   telefone: string;
+  whatsapp?: string;
+  facebook_url?: string;
+  instagram_url?: string;
+  empresa_nome?: string;
+  empresa_url?: string;
+  cidade?: string;
+  estado?: string;
   role: UserRole;
   avatar_url?: string;
   ativo: boolean;
+  supabase_synced?: boolean;
   created_at: string;
   updated_at: string;
   ultimo_acesso?: string;
@@ -132,7 +141,18 @@ export interface SavedSearch {
   created_at: string;
 }
 
-export type BroadcastChannel = 'whatsapp' | 'email' | 'redes_sociais' | 'portal';
+export type BroadcastChannel =
+  | 'whatsapp'
+  | 'email'
+  | 'redes_sociais'
+  | 'portal'
+  | 'telegram'
+  | 'linkedin'
+  | 'twitter_x'
+  | 'sms'
+  | 'vitrine_qr'
+  | 'portais_externos'
+  | 'cartao_og';
 export type AudienceSegment = 'todos' | 'compradores' | 'vendedores' | 'revendas' | 'personalizada';
 
 export interface BroadcastCampaign {

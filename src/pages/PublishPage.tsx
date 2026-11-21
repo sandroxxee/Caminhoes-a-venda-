@@ -9,6 +9,11 @@ import {
   Trash2,
   Star,
   Film,
+  Wand2,
+  CheckCircle2,
+  Undo2,
+  RefreshCw,
+  Facebook,
 } from 'lucide-react';
 import {
   Icon3DCaminhoes,
@@ -18,9 +23,26 @@ import {
   Icon3DUtilitarios,
 } from '../components/Icons3D';
 import { CategoriaVeiculo } from '../types';
-import { generateTruckDescription } from '../services/geminiService';
+import {
+  generateTruckDescription,
+  extractListingFromDescriptionWithAi,
+} from '../services/geminiService';
 import { BlurRegion } from '../utils/imageBlur';
 import { compressImageFileToDataUrl } from '../utils/memoryOptimization';
+import {
+  ALL_BRAZIL_UFS,
+  CAMBIO_OPTIONS,
+  CARROCERIA_OPTIONS,
+  COMBUSTIVEL_OPTIONS,
+  TRACAO_OPTIONS,
+  ParsedListingFields,
+  mergeParsedListingFields,
+  parseListingDescription,
+  sanitizeExtractedListingFields,
+} from '../utils/listingDescriptionParser';
+
+import { FacebookAdExtractor } from '../components/FacebookAdExtractor';
+import type { ExtractedFacebookAd } from '../utils/facebookAdExtractor';
 
 const PhotoBlurEditor = lazy(() =>
   import('../components/PhotoBlurEditor').then((m) => ({ default: m.PhotoBlurEditor }))
@@ -37,7 +59,7 @@ interface AdPhotoDraft {
 const DEFAULT_SAMPLE_PHOTO = '/src/assets/images/truck_actros_white_1794670547112.jpg';
 
 export const PublishPage: React.FC = () => {
-  const { addTruck, showToast, navigate } = useApp();
+  const { currentUser, addTruck, showToast, navigate } = useApp();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [perfil, setPerfil] = useState<CategoriaVeiculo>('caminhoes');
@@ -47,15 +69,180 @@ export const PublishPage: React.FC = () => {
   const [anoModelo, setAnoModelo] = useState(2023);
   const [preco, setPreco] = useState(500000);
   const [quilometragem, setQuilometragem] = useState(150000);
-  const [cidade, setCidade] = useState('');
-  const [estado, setEstado] = useState('SP');
+  const [cidade, setCidade] = useState(currentUser?.cidade || '');
+  const [estado, setEstado] = useState(currentUser?.estado || 'SP');
   const [carroceria, setCarroceria] = useState('Cavalo Mecânico');
   const [tracao, setTracao] = useState('6x2');
   const [cambio, setCambio] = useState('Automático');
   const [combustivel, setCombustivel] = useState('Diesel S10');
-  const [whatsapp, setWhatsapp] = useState('');
+  const [whatsapp, setWhatsapp] = useState(currentUser?.whatsapp || currentUser?.telefone || '');
   const [descricao, setDescricao] = useState('');
   const [isGeneratingAI, setIsGeneratingAI] = useState(false);
+  const [isExtractingAI, setIsExtractingAI] = useState(false);
+  const [lastAutoFilledKeys, setLastAutoFilledKeys] = useState<Array<keyof ParsedListingFields>>([]);
+  const [lastAutoFillSummary, setLastAutoFillSummary] = useState<{
+    labels: string[];
+    source: 'instant' | 'ia';
+  } | null>(null);
+  const [undoSnapshot, setUndoSnapshot] = useState<{
+    perfil: CategoriaVeiculo;
+    marca: string;
+    modelo: string;
+    anoFabricacao: number;
+    anoModelo: number;
+    preco: number;
+    quilometragem: number;
+    cidade: string;
+    estado: string;
+    carroceria: string;
+    tracao: string;
+    cambio: string;
+    combustivel: string;
+    whatsapp: string;
+  } | null>(null);
+  const [showFacebookExtractor, setShowFacebookExtractor] = useState(false);
+
+  const captureFormSnapshot = () => ({
+    perfil,
+    marca,
+    modelo,
+    anoFabricacao,
+    anoModelo,
+    preco,
+    quilometragem,
+    cidade,
+    estado,
+    carroceria,
+    tracao,
+    cambio,
+    combustivel,
+    whatsapp,
+  });
+
+  const applyExtractedFields = (
+    fields: ParsedListingFields,
+    keys: Array<keyof ParsedListingFields>,
+    labels: string[],
+    source: 'instant' | 'ia'
+  ) => {
+    if (keys.length === 0) {
+      showToast(
+        'Não identificamos dados estruturados no texto. Informe marca, modelo, ano, preço ou cidade na descrição.',
+        'warning'
+      );
+      return;
+    }
+
+    setUndoSnapshot(captureFormSnapshot());
+    if (fields.perfil) setPerfil(fields.perfil);
+    if (fields.marca) setMarca(fields.marca);
+    if (fields.modelo) setModelo(fields.modelo);
+    if (fields.anoFabricacao !== undefined) setAnoFabricacao(fields.anoFabricacao);
+    if (fields.anoModelo !== undefined) setAnoModelo(fields.anoModelo);
+    if (fields.preco !== undefined) setPreco(fields.preco);
+    if (fields.quilometragem !== undefined) setQuilometragem(fields.quilometragem);
+    if (fields.cidade) setCidade(fields.cidade);
+    if (fields.estado) setEstado(fields.estado);
+    if (fields.carroceria) setCarroceria(fields.carroceria);
+    if (fields.tracao) setTracao(fields.tracao);
+    if (fields.cambio) setCambio(fields.cambio);
+    if (fields.combustivel) setCombustivel(fields.combustivel);
+    if (fields.whatsapp) setWhatsapp(fields.whatsapp);
+
+    setLastAutoFilledKeys(keys);
+    setLastAutoFillSummary({ labels, source });
+    showToast(
+      `${keys.length} campo(s) preenchido(s) automaticamente pela descrição! Revise antes de publicar.`,
+      'success'
+    );
+  };
+
+  const handleInstantAutoFill = () => {
+    if (descricao.trim().length < 6) {
+      showToast('Cole ou digite a descrição do veículo para preencher os campos.', 'warning');
+      return;
+    }
+    const parsed = parseListingDescription(descricao);
+    applyExtractedFields(parsed.fields, parsed.filledFieldKeys, parsed.filledLabels, 'instant');
+  };
+
+  const handleAiAutoFill = async () => {
+    if (descricao.trim().length < 8) {
+      showToast('Cole ou digite uma descrição mais completa para extrair com IA.', 'warning');
+      return;
+    }
+    setIsExtractingAI(true);
+    const localParsed = parseListingDescription(descricao);
+    const aiRes = await extractListingFromDescriptionWithAi(descricao);
+    setIsExtractingAI(false);
+
+    if (aiRes.error || !aiRes.fields) {
+      showToast(aiRes.error || 'Não foi possível consultar a IA no momento.', 'error');
+      return;
+    }
+
+    const sanitizedAi = sanitizeExtractedListingFields(aiRes.fields);
+    const merged = mergeParsedListingFields(sanitizedAi, localParsed.fields);
+    applyExtractedFields(merged.fields, merged.filledFieldKeys, merged.filledLabels, 'ia');
+  };
+
+  const handleUndoAutoFill = () => {
+    if (!undoSnapshot) return;
+    setPerfil(undoSnapshot.perfil);
+    setMarca(undoSnapshot.marca);
+    setModelo(undoSnapshot.modelo);
+    setAnoFabricacao(undoSnapshot.anoFabricacao);
+    setAnoModelo(undoSnapshot.anoModelo);
+    setPreco(undoSnapshot.preco);
+    setQuilometragem(undoSnapshot.quilometragem);
+    setCidade(undoSnapshot.cidade);
+    setEstado(undoSnapshot.estado);
+    setCarroceria(undoSnapshot.carroceria);
+    setTracao(undoSnapshot.tracao);
+    setCambio(undoSnapshot.cambio);
+    setCombustivel(undoSnapshot.combustivel);
+    setWhatsapp(undoSnapshot.whatsapp);
+    setUndoSnapshot(null);
+    setLastAutoFilledKeys([]);
+    setLastAutoFillSummary(null);
+    showToast('Preenchimento automático desfeito.', 'info');
+  };
+
+  const handleFillFromFacebookAd = (ad: ExtractedFacebookAd) => {
+    if (ad.descricaoLimpa) {
+      setDescricao(ad.descricaoLimpa);
+    }
+
+    if (ad.filledFieldKeys.length > 0) {
+      applyExtractedFields(
+        ad.fields,
+        ad.filledFieldKeys,
+        ad.filledLabels,
+        ad.aiEnhanced ? 'ia' : 'instant'
+      );
+    } else {
+      showToast('Descrição do Facebook copiada para o formulário. Revise os campos abaixo.', 'info');
+    }
+
+    if (ad.imagens.length > 0) {
+      setPhotos(
+        ad.imagens.slice(0, 8).map((url, idx) => ({
+          id: `fb-photo-${Date.now()}-${idx + 1}`,
+          originalUrl: url,
+          displayUrl: url,
+          regions: [],
+          principal: idx === 0,
+        }))
+      );
+    }
+
+    setShowFacebookExtractor(false);
+  };
+
+  const fieldHighlightClass = (key: keyof ParsedListingFields) =>
+    lastAutoFilledKeys.includes(key)
+      ? 'border-emerald-400/75 ring-1 ring-emerald-400/25'
+      : 'border-blue-500/30';
 
   // Real photos & privacy blur state (no AI photo generation)
   const [photos, setPhotos] = useState<AdPhotoDraft[]>([
@@ -190,7 +377,7 @@ export const PublishPage: React.FC = () => {
 
     const titulo = `${marca} ${modelo} ${carroceria} ${anoFabricacao}`;
     addTruck({
-      user_id: 'user-vendedor-1',
+      user_id: currentUser?.id || 'user-vendedor-1',
       titulo,
       marca,
       modelo,
@@ -227,15 +414,116 @@ export const PublishPage: React.FC = () => {
   return (
     <div className="max-w-4xl mx-auto px-4 py-8 space-y-8">
       <div className="bg-[#0b162f] p-6 sm:p-8 rounded-3xl shadow-sm border border-blue-500/25 space-y-6">
-        <div className="space-y-1">
-          <div className="text-xs font-bold text-[#38bdf8]">Novo Anúncio</div>
-          <h1 className="text-2xl font-black text-white text-crisp">Cadastrar Veículo ou Implemento</h1>
-          <p className="text-xs text-slate-300">
-            Preencha os dados reais do veículo e envie suas fotos — com opção de desfocar placa ou adesivos antes de publicar.
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="text-xs font-bold text-[#38bdf8]">Novo Anúncio</div>
+            <h1 className="text-2xl font-black text-white text-crisp">Cadastrar Veículo ou Implemento</h1>
+            <p className="text-xs text-slate-300">
+              Preencha os dados reais do veículo e envie suas fotos — com opção de desfocar placa ou adesivos antes de publicar.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            data-testid="publish-btn-toggle-facebook-extractor"
+            onClick={() => setShowFacebookExtractor((prev) => !prev)}
+            className="self-start sm:self-center px-4 py-2.5 rounded-xl bg-[#1877f2] hover:bg-[#0f5fc8] text-white text-xs font-extrabold inline-flex items-center gap-2 shadow transition cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Facebook className="w-4 h-4 shrink-0" />
+            <span>
+              {showFacebookExtractor ? 'Ocultar Extrator Facebook' : 'Extrair Anúncio do Facebook'}
+            </span>
+          </button>
         </div>
 
+        {showFacebookExtractor && (
+          <FacebookAdExtractor onFillForm={handleFillFromFacebookAd} initialTab="url" />
+        )}
+
         <form onSubmit={handleSubmit} className="space-y-6">
+          {/* Preenchimento Rápido pela Descrição */}
+          <section
+            aria-label="Preencher dados do anúncio pela descrição"
+            data-testid="quick-fill-panel"
+            className="p-5 rounded-2xl bg-[#060f24] border border-blue-500/30 space-y-3.5"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-black text-white flex items-center gap-2">
+                  <Wand2 className="w-4 h-4 text-[#38bdf8]" />
+                  <span>Preencher Dados pela Descrição</span>
+                </h2>
+                <p className="text-xs text-slate-300 mt-0.5">
+                  Cole o texto do anúncio (WhatsApp, OLX ou ficha) e preencha marca, modelo, ano, preço, KM, especificações, cidade e telefone em 1 clique.
+                </p>
+              </div>
+              {undoSnapshot && (
+                <button
+                  type="button"
+                  data-testid="btn-undo-autofill"
+                  onClick={handleUndoAutoFill}
+                  className="self-start sm:self-center px-3 py-1.5 rounded-xl bg-[#0b162f] hover:bg-white/10 border border-blue-500/30 text-slate-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <Undo2 className="w-3.5 h-3.5" />
+                  <span>Desfazer</span>
+                </button>
+              )}
+            </div>
+
+            <textarea
+              id="pub-quick-descricao"
+              data-testid="quick-fill-description"
+              rows={3}
+              value={descricao}
+              onChange={(e) => setDescricao(e.target.value)}
+              placeholder="Ex.: Vendo Scania R450 Highline 6x2 2021/2022, Opticruise, 290.000 km, cavalo mecânico diesel S10. Valor R$ 685.000 em Curitiba/PR. WhatsApp (41) 99988-7766."
+              className="w-full bg-[#0b162f] border border-blue-500/30 rounded-xl p-3.5 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-[#38bdf8]"
+            />
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                data-testid="btn-autofill-description"
+                onClick={handleInstantAutoFill}
+                className="bg-[#1877f2] hover:bg-[#0f5fc8] text-white px-4 py-2.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-2 transition cursor-pointer whitespace-nowrap shadow"
+              >
+                <Wand2 className="w-4 h-4 shrink-0" />
+                <span>Preencher Campos pela Descrição</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="btn-autofill-ai"
+                onClick={() => void handleAiAutoFill()}
+                disabled={isExtractingAI}
+                className="bg-[#0b162f] hover:bg-white/10 disabled:opacity-50 border border-purple-400/40 text-purple-200 px-3.5 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+              >
+                {isExtractingAI ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-purple-300 shrink-0" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                )}
+                <span>{isExtractingAI ? 'Analisando com IA...' : 'Refinar com IA'}</span>
+              </button>
+            </div>
+
+            {lastAutoFillSummary && (
+              <div
+                data-testid="autofill-summary"
+                className="flex items-start gap-2 pt-2 border-t border-blue-900/60 text-xs text-emerald-200"
+              >
+                <CheckCircle2 className="w-4 h-4 text-[#4ade80] shrink-0 mt-0.5" />
+                <span>
+                  <strong className="text-white">
+                    {lastAutoFillSummary.labels.length} campos preenchidos
+                    {lastAutoFillSummary.source === 'ia' ? ' via IA' : ''}:
+                  </strong>{' '}
+                  {lastAutoFillSummary.labels.join(', ')}.
+                </span>
+              </div>
+            )}
+          </section>
+
           {/* Categoria */}
           <div className="space-y-2">
             <span className="text-xs font-bold text-slate-200 block">Categoria do Anúncio</span>
@@ -282,7 +570,7 @@ export const PublishPage: React.FC = () => {
                 placeholder="Ex: Scania, Volvo, Mercedes-Benz"
                 value={marca}
                 onChange={(e) => setMarca(e.target.value)}
-                className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-4 py-3 text-xs text-white placeholder:text-slate-400"
+                className={`w-full bg-[#060f24] border ${fieldHighlightClass('marca')} rounded-xl px-4 py-3 text-xs text-white placeholder:text-slate-400`}
                 required
               />
             </div>
@@ -296,7 +584,7 @@ export const PublishPage: React.FC = () => {
                 placeholder="Ex: R450, FH 540, Actros 2651"
                 value={modelo}
                 onChange={(e) => setModelo(e.target.value)}
-                className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-4 py-3 text-xs text-white placeholder:text-slate-400"
+                className={`w-full bg-[#060f24] border ${fieldHighlightClass('modelo')} rounded-xl px-4 py-3 text-xs text-white placeholder:text-slate-400`}
                 required
               />
             </div>
@@ -313,7 +601,7 @@ export const PublishPage: React.FC = () => {
                 type="number"
                 value={anoFabricacao}
                 onChange={(e) => setAnoFabricacao(Number(e.target.value))}
-                className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-4 py-3 text-xs text-white tabular-nums"
+                className={`w-full bg-[#060f24] border ${fieldHighlightClass('anoFabricacao')} rounded-xl px-4 py-3 text-xs text-white tabular-nums`}
                 required
               />
             </div>
@@ -326,7 +614,7 @@ export const PublishPage: React.FC = () => {
                 type="number"
                 value={anoModelo}
                 onChange={(e) => setAnoModelo(Number(e.target.value))}
-                className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-4 py-3 text-xs text-white tabular-nums"
+                className={`w-full bg-[#060f24] border ${fieldHighlightClass('anoModelo')} rounded-xl px-4 py-3 text-xs text-white tabular-nums`}
                 required
               />
             </div>
@@ -339,7 +627,7 @@ export const PublishPage: React.FC = () => {
                 type="number"
                 value={preco}
                 onChange={(e) => setPreco(Number(e.target.value))}
-                className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-4 py-3 text-xs text-white tabular-nums"
+                className={`w-full bg-[#060f24] border ${fieldHighlightClass('preco')} rounded-xl px-4 py-3 text-xs text-white tabular-nums`}
                 required
               />
             </div>
@@ -352,8 +640,88 @@ export const PublishPage: React.FC = () => {
                 type="number"
                 value={quilometragem}
                 onChange={(e) => setQuilometragem(Number(e.target.value))}
-                className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-4 py-3 text-xs text-white tabular-nums"
+                className={`w-full bg-[#060f24] border ${fieldHighlightClass('quilometragem')} rounded-xl px-4 py-3 text-xs text-white tabular-nums`}
               />
+            </div>
+          </div>
+
+          {/* Especificações Técnicas */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <div className="space-y-1.5">
+              <label htmlFor="pub-carroceria" className="text-xs font-bold text-slate-200">
+                Carroceria / Tipo
+              </label>
+              <select
+                id="pub-carroceria"
+                value={carroceria}
+                onChange={(e) => setCarroceria(e.target.value)}
+                className={`w-full bg-[#060f24] border ${fieldHighlightClass('carroceria')} rounded-xl px-3 py-3 text-xs text-white cursor-pointer`}
+              >
+                {!CARROCERIA_OPTIONS.includes(carroceria) && (
+                  <option value={carroceria}>{carroceria}</option>
+                )}
+                {CARROCERIA_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="pub-tracao" className="text-xs font-bold text-slate-200">
+                Tração
+              </label>
+              <select
+                id="pub-tracao"
+                value={tracao}
+                onChange={(e) => setTracao(e.target.value)}
+                className={`w-full bg-[#060f24] border ${fieldHighlightClass('tracao')} rounded-xl px-3 py-3 text-xs text-white cursor-pointer`}
+              >
+                {!TRACAO_OPTIONS.includes(tracao) && <option value={tracao}>{tracao}</option>}
+                {TRACAO_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="pub-cambio" className="text-xs font-bold text-slate-200">
+                Câmbio
+              </label>
+              <select
+                id="pub-cambio"
+                value={cambio}
+                onChange={(e) => setCambio(e.target.value)}
+                className={`w-full bg-[#060f24] border ${fieldHighlightClass('cambio')} rounded-xl px-3 py-3 text-xs text-white cursor-pointer`}
+              >
+                {!CAMBIO_OPTIONS.includes(cambio) && <option value={cambio}>{cambio}</option>}
+                {CAMBIO_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="pub-combustivel" className="text-xs font-bold text-slate-200">
+                Combustível
+              </label>
+              <select
+                id="pub-combustivel"
+                value={combustivel}
+                onChange={(e) => setCombustivel(e.target.value)}
+                className={`w-full bg-[#060f24] border ${fieldHighlightClass('combustivel')} rounded-xl px-3 py-3 text-xs text-white cursor-pointer`}
+              >
+                {!COMBUSTIVEL_OPTIONS.includes(combustivel) && (
+                  <option value={combustivel}>{combustivel}</option>
+                )}
+                {COMBUSTIVEL_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
@@ -369,7 +737,7 @@ export const PublishPage: React.FC = () => {
                 placeholder="Ex: Curitiba"
                 value={cidade}
                 onChange={(e) => setCidade(e.target.value)}
-                className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-4 py-3 text-xs text-white placeholder:text-slate-400"
+                className={`w-full bg-[#060f24] border ${fieldHighlightClass('cidade')} rounded-xl px-4 py-3 text-xs text-white placeholder:text-slate-400`}
                 required
               />
             </div>
@@ -381,14 +749,13 @@ export const PublishPage: React.FC = () => {
                 id="pub-estado"
                 value={estado}
                 onChange={(e) => setEstado(e.target.value)}
-                className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-4 py-3 text-xs text-white cursor-pointer"
+                className={`w-full bg-[#060f24] border ${fieldHighlightClass('estado')} rounded-xl px-4 py-3 text-xs text-white cursor-pointer`}
               >
-                <option value="SP">São Paulo (SP)</option>
-                <option value="PR">Paraná (PR)</option>
-                <option value="SC">Santa Catarina (SC)</option>
-                <option value="RS">Rio Grande do Sul (RS)</option>
-                <option value="GO">Goiás (GO)</option>
-                <option value="MG">Minas Gerais (MG)</option>
+                {ALL_BRAZIL_UFS.map((item) => (
+                  <option key={item.uf} value={item.uf}>
+                    {item.name} ({item.uf})
+                  </option>
+                ))}
               </select>
             </div>
             <div className="space-y-1.5">
@@ -401,7 +768,7 @@ export const PublishPage: React.FC = () => {
                 placeholder="5541999887766"
                 value={whatsapp}
                 onChange={(e) => setWhatsapp(e.target.value)}
-                className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-4 py-3 text-xs text-white placeholder:text-slate-400 tabular-nums"
+                className={`w-full bg-[#060f24] border ${fieldHighlightClass('whatsapp')} rounded-xl px-4 py-3 text-xs text-white placeholder:text-slate-400 tabular-nums`}
                 required
               />
             </div>
@@ -550,15 +917,25 @@ export const PublishPage: React.FC = () => {
               <label htmlFor="pub-descricao" className="text-xs font-bold text-slate-200">
                 Descrição do Veículo *
               </label>
-              <button
-                type="button"
-                onClick={handleAiDescription}
-                disabled={isGeneratingAI}
-                className="bg-[#060f24] hover:bg-white/10 border border-purple-400/40 text-purple-200 px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-purple-400" />
-                <span>{isGeneratingAI ? 'Gerando texto...' : 'Ajudar na Descrição'}</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleInstantAutoFill}
+                  className="bg-[#060f24] hover:bg-white/10 border border-blue-500/35 text-[#bae6fd] px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                >
+                  <Wand2 className="w-3.5 h-3.5 text-[#38bdf8]" />
+                  <span>Preencher Campos com este Texto</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAiDescription}
+                  disabled={isGeneratingAI}
+                  className="bg-[#060f24] hover:bg-white/10 border border-purple-400/40 text-purple-200 px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-purple-400" />
+                  <span>{isGeneratingAI ? 'Gerando texto...' : 'Ajudar na Descrição'}</span>
+                </button>
+              </div>
             </div>
             <textarea
               id="pub-descricao"

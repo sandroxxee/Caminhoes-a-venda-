@@ -15,6 +15,7 @@ import {
   PlanItem,
   ChatMessage,
   UserRole,
+  AccessMode,
   AuditLog,
   BroadcastCampaign,
   GlobalBannerConfig,
@@ -29,6 +30,19 @@ import {
 } from '../utils/memoryOptimization';
 import { createIdleStorageWriter, IdleStorageWriter } from '../utils/performanceUtils';
 import { prefetchRoute } from '../utils/routePrefetch';
+import {
+  getAccessMode,
+  getRolePermissions,
+  validateProfileUpdatePayload,
+  type ProfileSocialUpdateInput,
+  type RegistrationPayloadInput,
+  type RolePermissions,
+} from '../utils/accessControl';
+import {
+  loginAccountApi,
+  registerAccountApi,
+  updateMyProfileApi,
+} from '../services/authService';
 
 export interface Toast {
   id: string;
@@ -42,6 +56,14 @@ export interface SiteSettings {
   tagline: string;
   brandSubtitle: string;
   heroSubtitle: string;
+}
+
+export interface SupabaseTestSession {
+  profile: UserProfile;
+  importedTruckIds: string[];
+  importedCount: number;
+  replaceCatalog: boolean;
+  importedAt: string;
 }
 
 const DEFAULT_SITE_SETTINGS: SiteSettings = {
@@ -109,8 +131,22 @@ interface FavoritesContextType {
 interface AppContextType {
   currentUser: UserProfile | null;
   setCurrentUser: (user: UserProfile | null) => void;
+  isAuthenticated: boolean;
   userRole: UserRole;
-  switchRole: (role: UserRole) => void;
+  accessMode: AccessMode;
+  permissions: RolePermissions;
+  switchRole: (role: AccessMode) => void;
+  logout: () => void;
+  registerAccount: (
+    payload: RegistrationPayloadInput
+  ) => Promise<{ ok: boolean; error?: string; supabaseSynced?: boolean; supabaseMessage?: string }>;
+  loginAccount: (
+    email: string,
+    senha: string
+  ) => Promise<{ ok: boolean; error?: string; user?: UserProfile }>;
+  updateCurrentUserProfile: (
+    updates: ProfileSocialUpdateInput
+  ) => Promise<{ ok: boolean; error?: string; supabaseSynced?: boolean; supabaseMessage?: string }>;
   users: UserProfile[];
   toggleUserActive: (userId: string) => void;
   updateUserRole: (userId: string, role: UserRole) => void;
@@ -145,6 +181,13 @@ interface AppContextType {
   valuationLetters: BankValuationLetter[];
   saveValuationLetter: (letter: Omit<BankValuationLetter, 'id' | 'created_at'>) => BankValuationLetter;
   deleteValuationLetter: (id: string) => void;
+  supabaseTestSession: SupabaseTestSession | null;
+  importSupabaseProfileForTest: (
+    profile: UserProfile,
+    importedTrucks: TruckItem[],
+    options?: { replaceCatalog?: boolean; switchActiveUser?: boolean }
+  ) => void;
+  clearSupabaseTestImport: () => void;
   toasts: Toast[];
   showToast: (message: string, type?: 'success' | 'error' | 'info' | 'warning') => void;
   removeToast: (id: string) => void;
@@ -169,11 +212,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     storageWriterRef.current = createIdleStorageWriter(storage);
   }
 
-  const [users, setUsers] = useState<UserProfile[]>(() =>
-    safeStorageRead(storage, 'cv_users_v1', INITIAL_USERS)
-  );
+  const [users, setUsers] = useState<UserProfile[]>(() => {
+    const stored = safeStorageRead<UserProfile[]>(storage, 'cv_users_v1', INITIAL_USERS);
+    const existingIds = new Set(stored.map((u) => u.id));
+    const missingDefaults = INITIAL_USERS.filter((u) => !existingIds.has(u.id));
+    return missingDefaults.length > 0 ? [...stored, ...missingDefaults] : stored;
+  });
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(INITIAL_USERS[0]);
   const [userRole, setUserRole] = useState<UserRole>('admin');
+  // Security: Keep session bearer token strictly in memory (never localStorage/sessionStorage)
+  const authTokenRef = useRef<string | null>(null);
   const [trucks, setTrucks] = useState<TruckItem[]>(() =>
     safeStorageRead(storage, 'cv_trucks_v2', INITIAL_TRUCKS)
   );
@@ -231,6 +279,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     )
   );
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [supabaseTestSession, setSupabaseTestSession] = useState<SupabaseTestSession | null>(null);
+  const preSupabaseSnapshotRef = useRef<{
+    user: UserProfile | null;
+    role: UserRole;
+    trucks: TruckItem[];
+  } | null>(null);
   const [activeRoute, setActiveRoute] = useState<string>(
     typeof window !== 'undefined' ? window.location.pathname + window.location.search : '/'
   );
@@ -239,6 +293,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Refs for stable callbacks without re-creating function references on state changes
   const currentUserRef = useRef(currentUser);
   currentUserRef.current = currentUser;
+  const userRoleRef = useRef(userRole);
+  userRoleRef.current = userRole;
   const usersRef = useRef(users);
   usersRef.current = users;
   const trucksRef = useRef(trucks);
@@ -359,18 +415,172 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     window.scrollTo(0, 0);
   }, []);
 
+  const logout = useCallback(() => {
+    const prevName = currentUserRef.current?.nome;
+    authTokenRef.current = null;
+    setCurrentUser(null);
+    setUserRole('comprador');
+    recordAudit('LOGOUT', `Sessão encerrada (${prevName || 'usuário'})`);
+    showToast('Você saiu da sua conta. Navegando como visitante.', 'info');
+    const path = window.location.pathname;
+    if (
+      path.startsWith('/painel') ||
+      path.startsWith('/admin') ||
+      path === '/anunciar' ||
+      path === '/animar-video'
+    ) {
+      navigate('/');
+    }
+  }, [navigate, recordAudit, showToast]);
+
   const switchRole = useCallback(
-    (role: UserRole) => {
-      setUserRole(role);
+    (mode: AccessMode) => {
+      if (mode === 'visitante') {
+        logout();
+        return;
+      }
+      authTokenRef.current = null;
+      setUserRole(mode);
       const list = usersRef.current;
-      const matched = list.find((u) => u.role === role) || {
-        ...list[0],
-        role,
-        nome: `Usuário (${role})`,
-      };
+      const matched =
+        list.find((u) => u.role === mode) ||
+        INITIAL_USERS.find((u) => u.role === mode) || {
+          ...list[0],
+          id: `user-${mode}-preview`,
+          role: mode,
+          nome: `Usuário (${mode})`,
+        };
       setCurrentUser(matched);
-      recordAudit('TROCA_PERFIL', `Perfil alterado para ${role.toUpperCase()}`);
-      showToast(`Modo alterado para: ${role.toUpperCase()}`, 'info');
+      recordAudit('TROCA_PERFIL', `Perfil alterado para ${mode.toUpperCase()}`);
+      showToast(`Perfil ativo: ${mode.toUpperCase()}`, 'info');
+    },
+    [logout, recordAudit, showToast]
+  );
+
+  const registerAccount = useCallback(
+    async (payload: RegistrationPayloadInput) => {
+      const resp = await registerAccountApi(payload);
+      if (resp.error || !resp.user) {
+        return { ok: false, error: resp.error || 'Não foi possível criar a conta.' };
+      }
+
+      const newUser = resp.user;
+      authTokenRef.current = resp.token || null;
+
+      setUsers((prev) => {
+        const filtered = prev.filter((u) => u.email.toLowerCase() !== newUser.email.toLowerCase());
+        return [newUser, ...filtered];
+      });
+      setCurrentUser(newUser);
+      setUserRole(newUser.role);
+      recordAudit(
+        'CADASTRO_CONTA',
+        `Nova conta criada (${newUser.role.toUpperCase()}): ${newUser.nome}${newUser.supabase_synced ? ' [Supabase]' : ''}`
+      );
+      showToast(
+        resp.supabaseSynced
+          ? `Conta criada e sincronizada no Supabase! Bem-vindo, ${newUser.nome}.`
+          : `Conta criada com sucesso! Bem-vindo, ${newUser.nome}.`,
+        'success'
+      );
+
+      return {
+        ok: true,
+        supabaseSynced: resp.supabaseSynced,
+        supabaseMessage: resp.supabaseMessage,
+      };
+    },
+    [recordAudit, showToast]
+  );
+
+  const loginAccount = useCallback(
+    async (email: string, senha: string) => {
+      const normalizedEmail = email.trim().toLowerCase();
+      const apiResp = await loginAccountApi(normalizedEmail, senha);
+      if (apiResp.user) {
+        authTokenRef.current = apiResp.token || null;
+        setUsers((prev) => {
+          const filtered = prev.filter((u) => u.id !== apiResp.user!.id && u.email.toLowerCase() !== apiResp.user!.email.toLowerCase());
+          return [apiResp.user!, ...filtered];
+        });
+        setCurrentUser(apiResp.user);
+        setUserRole(apiResp.user.role);
+        recordAudit('LOGIN', `Acesso autenticado: ${apiResp.user.email} (${apiResp.user.role})`);
+        showToast(`Bem-vindo, ${apiResp.user.nome}!`, 'success');
+        return { ok: true, user: apiResp.user };
+      }
+
+      // Allow signing into built-in demo profiles for testing roles effortlessly
+      const demoMatch = usersRef.current.find(
+        (u) => u.email.toLowerCase() === normalizedEmail && u.ativo
+      );
+      if (demoMatch && senha.trim().length >= 4) {
+        authTokenRef.current = null;
+        setCurrentUser(demoMatch);
+        setUserRole(demoMatch.role);
+        recordAudit('LOGIN_DEMO', `Acesso ao perfil de demonstração: ${demoMatch.email} (${demoMatch.role})`);
+        showToast(`Bem-vindo, ${demoMatch.nome}!`, 'success');
+        return { ok: true, user: demoMatch };
+      }
+
+      return {
+        ok: false,
+        error: apiResp.error || 'E-mail ou senha incorretos.',
+      };
+    },
+    [recordAudit, showToast]
+  );
+
+  const updateCurrentUserProfile = useCallback(
+    async (updates: ProfileSocialUpdateInput) => {
+      const activeUser = currentUserRef.current;
+      if (!activeUser) {
+        return { ok: false, error: 'Faça login para editar seu perfil.' };
+      }
+
+      const validated = validateProfileUpdatePayload(updates, activeUser.role);
+      if (!validated.ok) {
+        return { ok: false, error: validated.error };
+      }
+
+      let finalUser: UserProfile = {
+        ...activeUser,
+        ...validated.value,
+        updated_at: new Date().toISOString(),
+      };
+      let supabaseSynced = Boolean(activeUser.supabase_synced);
+      let supabaseMessage: string | undefined;
+
+      if (authTokenRef.current) {
+        const apiResp = await updateMyProfileApi(updates, authTokenRef.current);
+        if (apiResp.error) {
+          return { ok: false, error: apiResp.error };
+        }
+        if (apiResp.user) {
+          finalUser = apiResp.user;
+        }
+        if (apiResp.token) {
+          authTokenRef.current = apiResp.token;
+        }
+        supabaseSynced = Boolean(apiResp.supabaseSynced);
+        supabaseMessage = apiResp.supabaseMessage;
+      }
+
+      setCurrentUser(finalUser);
+      setUserRole(finalUser.role);
+      setUsers((prev) => prev.map((u) => (u.id === finalUser.id ? finalUser : u)));
+      recordAudit(
+        'ATUALIZACAO_PERFIL',
+        `Perfil e redes sociais atualizados (${finalUser.nome})`
+      );
+      showToast(
+        supabaseSynced
+          ? 'Perfil e redes sociais salvos e sincronizados com o Supabase!'
+          : 'Perfil e redes sociais atualizados com sucesso!',
+        'success'
+      );
+
+      return { ok: true, supabaseSynced, supabaseMessage };
     },
     [recordAudit, showToast]
   );
@@ -474,7 +684,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       truckData: Omit<TruckItem, 'id' | 'created_at' | 'updated_at' | 'views' | 'visualizacoes' | 'cliques_whatsapp'>
     ) => {
       const user = currentUserRef.current;
-      const newId = 'truck-' + (trucksRef.current.length + 1);
+      const newId = `truck-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const now = new Date().toISOString();
       const newTruck: TruckItem = {
         ...truckData,
@@ -497,7 +707,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         user?.role === 'admin' ? 'Anúncio publicado com sucesso!' : 'Anúncio enviado para moderação!',
         'success'
       );
-      navigate('/painel/anuncios');
+      navigate(user?.role === 'revenda' ? '/painel/anuncios' : '/painel');
     },
     [navigate, recordAudit, showToast]
   );
@@ -681,6 +891,91 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setTrucks((prev) => prev.map((t) => (t.id === id ? { ...t, cliques_whatsapp: t.cliques_whatsapp + 1 } : t)));
   }, []);
 
+  const importSupabaseProfileForTest = useCallback(
+    (
+      profile: UserProfile,
+      importedTrucks: TruckItem[],
+      options?: { replaceCatalog?: boolean; switchActiveUser?: boolean }
+    ) => {
+      const replaceCatalog = Boolean(options?.replaceCatalog);
+      const switchActiveUser = options?.switchActiveUser !== false;
+
+      if (!preSupabaseSnapshotRef.current) {
+        preSupabaseSnapshotRef.current = {
+          user: currentUserRef.current,
+          role: userRoleRef.current,
+          trucks: trucksRef.current,
+        };
+      }
+
+      setUsers((prev) => {
+        const filtered = prev.filter((u) => u.id !== profile.id);
+        return [profile, ...filtered];
+      });
+
+      const importedIds = new Set(importedTrucks.map((t) => t.id));
+      setTrucks((prev) => {
+        if (replaceCatalog) {
+          return [...importedTrucks];
+        }
+        const remaining = prev.filter((t) => !importedIds.has(t.id));
+        return [...importedTrucks, ...remaining];
+      });
+
+      if (switchActiveUser) {
+        setCurrentUser(profile);
+        // Preserve admin toolbar access if tester was already in Admin mode
+        if (userRoleRef.current !== 'admin') {
+          setUserRole(profile.role);
+        }
+      }
+
+      setSupabaseTestSession({
+        profile,
+        importedTruckIds: importedTrucks.map((t) => t.id),
+        importedCount: importedTrucks.length,
+        replaceCatalog,
+        importedAt: new Date().toISOString(),
+      });
+
+      setAuditLogs((prev) =>
+        pruneBoundedList(
+          [
+            createAuditEntry(
+              profile.id,
+              'SUPABASE_PERFIL_IMPORTADO',
+              `Perfil "${profile.nome}" (${profile.email}) puxado do Supabase com ${importedTrucks.length} anúncio(s) para testes`
+            ),
+            ...prev,
+          ],
+          STORAGE_LIMITS.auditLogs
+        )
+      );
+
+      showToast(
+        `Perfil "${profile.nome}" carregado com ${importedTrucks.length} anúncio(s) do Supabase!`,
+        'success'
+      );
+    },
+    [showToast]
+  );
+
+  const clearSupabaseTestImport = useCallback(() => {
+    const snap = preSupabaseSnapshotRef.current;
+    if (snap) {
+      setTrucks(snap.trucks);
+      setCurrentUser(snap.user);
+      setUserRole(snap.role);
+      preSupabaseSnapshotRef.current = null;
+    } else {
+      setTrucks(INITIAL_TRUCKS);
+      setCurrentUser(INITIAL_USERS[0]);
+      setUserRole('admin');
+    }
+    setSupabaseTestSession(null);
+    showToast('Sessão de teste Supabase encerrada e catálogo original restaurado.', 'info');
+  }, [showToast]);
+
   const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
 
   const toastContextValue = useMemo<ToastContextType>(
@@ -698,14 +993,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [favorites, favoriteSet, toggleFavorite]
   );
 
+  const isAuthenticated = Boolean(currentUser);
+  const accessMode = getAccessMode(currentUser, userRole);
+  const permissions = useMemo(
+    () => getRolePermissions(currentUser, userRole),
+    [currentUser, userRole]
+  );
+
   // Notice `toasts` is intentionally decoupled from AppContext dependencies so showing/hiding
   // a toast NEVER re-renders Header, Home, ListingsPage, or TruckCards!
   const contextValue = useMemo<AppContextType>(
     () => ({
       currentUser,
       setCurrentUser,
+      isAuthenticated,
       userRole,
+      accessMode,
+      permissions,
       switchRole,
+      logout,
+      registerAccount,
+      loginAccount,
+      updateCurrentUserProfile,
       users,
       toggleUserActive,
       updateUserRole,
@@ -740,6 +1049,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       valuationLetters,
       saveValuationLetter,
       deleteValuationLetter,
+      supabaseTestSession,
+      importSupabaseProfileForTest,
+      clearSupabaseTestImport,
       toasts: EMPTY_TOASTS,
       showToast,
       removeToast,
@@ -751,8 +1063,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }),
     [
       currentUser,
+      isAuthenticated,
       userRole,
+      accessMode,
+      permissions,
       switchRole,
+      logout,
+      registerAccount,
+      loginAccount,
+      updateCurrentUserProfile,
       users,
       toggleUserActive,
       updateUserRole,
@@ -787,6 +1106,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       valuationLetters,
       saveValuationLetter,
       deleteValuationLetter,
+      supabaseTestSession,
+      importSupabaseProfileForTest,
+      clearSupabaseTestImport,
       showToast,
       removeToast,
       activeRoute,

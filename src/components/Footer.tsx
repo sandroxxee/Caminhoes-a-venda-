@@ -37,7 +37,6 @@ export const Footer: React.FC<FooterProps> = memo(({ cookiesAccepted, onAcceptCo
             <ul className="space-y-1.5 text-[13px] text-slate-100 font-semibold">
               <li><button type="button" onClick={() => navigate('/')} className="btn-modern-link hover:text-[#fde047] cursor-pointer">Início</button></li>
               <li><button type="button" onPointerEnter={() => prefetch('/anunciar')} onClick={() => navigate('/anunciar')} className="btn-modern-link hover:text-[#fde047] cursor-pointer">Anunciar</button></li>
-              <li><button type="button" onPointerEnter={() => prefetch('/animar-video')} onClick={() => navigate('/animar-video')} className="btn-modern-link hover:text-[#fde047] cursor-pointer">Animar Vídeo</button></li>
               <li><button type="button" onPointerEnter={() => prefetch('/painel/favoritos')} onClick={() => navigate('/painel/favoritos')} className="btn-modern-link hover:text-[#fde047] cursor-pointer">Favoritos</button></li>
               <li><button type="button" onPointerEnter={() => prefetch('/login')} onClick={() => navigate('/login')} className="btn-modern-link hover:text-[#fde047] cursor-pointer">Entrar</button></li>
             </ul>

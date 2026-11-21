@@ -5,6 +5,8 @@ import {
   getRecommendedBitrate,
   parseDurationSeconds,
   formatBrWhatsappDisplay,
+  easeOutCubic,
+  computeOverlaySafeMargins,
   computeKenBurnsFrame,
   computeCoverDrawRect,
   computeSlideTimeline,
@@ -61,6 +63,17 @@ test('computeCoverDrawRect guarantees full canvas coverage without black gaps ac
       }
     }
   }
+
+  // Landscape 16:9 photo framed in 9:16 Reels should damp horizontal travel so the vehicle stays centered
+  const widePortrait = computeCoverDrawRect(1920, 1080, 1080, 1920, {
+    scale: 1.15,
+    panX: 0.85,
+    panY: 0,
+    sheenX: 0.5,
+    warmGlow: 0,
+  });
+  const centerOffsetPx = Math.abs(widePortrait.x - (1080 - widePortrait.width) / 2);
+  assert.ok(centerOffsetPx <= 240, `9:16 landscape pan should stay near vehicle center, got ${centerOffsetPx}px`);
 });
 
 test('computeSlideTimeline handles single photo and multi-photo crossfade cleanly', () => {
@@ -90,4 +103,21 @@ test('pickSupportedVideoMimeType prefers VP9/VP8 WebM or MP4 when supported', ()
   const mp4 = pickSupportedVideoMimeType((m) => m === 'video/mp4');
   assert.equal(mp4.mimeType, 'video/mp4');
   assert.equal(mp4.extension, 'mp4');
+});
+
+test('easeOutCubic clamps inputs and eases rapidly out to 1', () => {
+  assert.equal(easeOutCubic(-0.2), 0);
+  assert.equal(easeOutCubic(0), 0);
+  assert.ok(easeOutCubic(0.5) > 0.8);
+  assert.equal(easeOutCubic(1), 1);
+  assert.equal(easeOutCubic(1.5), 1);
+});
+
+test('computeOverlaySafeMargins elevates 9:16 Reels bottom inset above social overlays', () => {
+  const vertical = computeOverlaySafeMargins(true, 1);
+  const horizontal = computeOverlaySafeMargins(false, 1);
+
+  assert.ok(vertical.bottomInset >= 200, 'Reels vertical bottom inset clears social UI');
+  assert.ok(vertical.bottomInset > horizontal.bottomInset);
+  assert.ok(vertical.topY > horizontal.topY);
 });

@@ -41,6 +41,7 @@ import {
 import { askGeminiAssistant } from '../services/geminiService';
 import { Icon3DMegaphone } from '../components/Icons3D';
 import { SmartShareModal } from '../components/SmartShareModal';
+import { ExtraMassSharePanel } from '../components/ExtraMassSharePanel';
 
 function triggerDownload(content: string, filename: string, mimeType: string) {
   const blob = new Blob([content], { type: mimeType });
@@ -59,6 +60,13 @@ const CHANNEL_LABELS: Record<BroadcastChannel, string> = {
   email: 'E-mail Marketing',
   redes_sociais: 'Redes & Feed CSV',
   portal: 'Portal & Banner',
+  telegram: 'Telegram',
+  linkedin: 'LinkedIn B2B',
+  twitter_x: 'X / Twitter',
+  sms: 'SMS em Lote',
+  vitrine_qr: 'Vitrine & QR Code',
+  portais_externos: 'Portais & Feeds',
+  cartao_og: 'Cartão Open Graph',
 };
 
 const SEGMENT_LABELS: Record<AudienceSegment, string> = {
@@ -1201,6 +1209,30 @@ export const AdminDivulgacao: React.FC = () => {
           )}
         </section>
       </div>
+
+      {/* SECTION 3 (SEPARATED): Extra Sharing Channels (Telegram, LinkedIn, X, SMS, QR Showcase, Portals/XML/JSON) */}
+      <ExtraMassSharePanel
+        selectedTrucks={selectedTrucks}
+        recipients={recipients}
+        segment={segment}
+        campaignName={campaignName}
+        sitePhone={siteSettings.phone}
+        siteEmail={siteSettings.email}
+        onNotify={(msg, type = 'info') => showToast(msg, type)}
+        onOpenShowcaseRoute={(route) => navigate(route)}
+        onRegisterCampaign={({ nome, canal, destinatarios_count, mensagem }) =>
+          addCampaign({
+            nome,
+            canal,
+            segmento: segment,
+            destinatarios_count,
+            veiculos_count: selectedTrucks.length,
+            veiculo_ids: selectedIds,
+            mensagem,
+            status: 'enviada',
+          })
+        }
+      />
 
       {/* Campaign History Table */}
       <section

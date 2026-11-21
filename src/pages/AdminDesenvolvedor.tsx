@@ -2,6 +2,7 @@ import React from 'react';
 import { useApp } from '../context/AppContext';
 import { ArrowLeft, CheckCircle2, Server, Zap, ShieldCheck } from 'lucide-react';
 import { Icon3DTerminal } from '../components/Icons3D';
+import { SupabaseProfileImporter } from '../components/SupabaseProfileImporter';
 
 export const AdminDesenvolvedor: React.FC = () => {
   const { navigate } = useApp();
@@ -18,12 +19,15 @@ export const AdminDesenvolvedor: React.FC = () => {
               <ArrowLeft className="w-3.5 h-3.5" /> Voltar ao Admin
             </button>
             <h1 className="text-xl sm:text-2xl font-black text-white text-crisp">
-              Painel Técnico & Dev
+              Painel Técnico &amp; Dev
             </h1>
-            <p className="text-[13px] text-slate-200 font-medium">Status das rotas Express, persistência local e integração Gemini server-side</p>
+            <p className="text-[13px] text-slate-200 font-medium">Status das rotas Express, importação Supabase para testes e integração Gemini server-side</p>
           </div>
         </div>
       </div>
+
+      {/* Supabase Profile + Listings Importer for Testing */}
+      <SupabaseProfileImporter />
 
       <div className="bg-[#0b162f] p-8 rounded-3xl border border-blue-500/25 shadow-sm space-y-6">
         <h3 className="text-base font-extrabold text-white">Status dos Serviços Integrados</h3>
@@ -33,7 +37,7 @@ export const AdminDesenvolvedor: React.FC = () => {
               <Server className="w-5 h-5 text-[#38bdf8]" />
               <div>
                 <p className="font-bold text-white">Servidor Full-Stack Express (server.ts)</p>
-                <p className="text-slate-200">Rotas /api/gemini/description, /api/gemini/assistant e /api/gemini/generate-image</p>
+                <p className="text-slate-200">Rotas /api/supabase/*, /api/video/* e /api/gemini/*</p>
               </div>
             </div>
             <span className="bg-emerald-500/20 text-[#4ade80] font-bold px-3 py-1 rounded-full flex items-center gap-1 shrink-0">
@@ -58,7 +62,7 @@ export const AdminDesenvolvedor: React.FC = () => {
             <div className="flex items-center gap-3">
               <ShieldCheck className="w-5 h-5 text-[#4ade80]" />
               <div>
-                <p className="font-bold text-white">SEO, OpenGraph & Schema.org JSON-LD</p>
+                <p className="font-bold text-white">SEO, OpenGraph &amp; Schema.org JSON-LD</p>
                 <p className="text-slate-200">Metadados sociais e indexação configurados em index.html</p>
               </div>
             </div>

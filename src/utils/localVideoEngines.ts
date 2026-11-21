@@ -78,24 +78,125 @@ export const COLOR_GRADE_PRESETS: readonly ColorGradeSpec[] = [
   {
     id: 'natural',
     label: 'Original Nítido',
-    canvasFilter: 'contrast(1.03) saturate(1.04)',
+    canvasFilter: 'contrast(1.06) saturate(1.06) brightness(1.01)',
   },
   {
     id: 'showroom',
     label: 'Concessionária',
-    canvasFilter: 'contrast(1.1) saturate(1.12) brightness(1.03)',
+    canvasFilter: 'contrast(1.13) saturate(1.15) brightness(1.04)',
   },
   {
     id: 'golden-hour',
     label: 'Pôr do Sol',
-    canvasFilter: 'contrast(1.08) saturate(1.18) sepia(0.14) brightness(1.02)',
+    canvasFilter: 'contrast(1.1) saturate(1.2) sepia(0.14) brightness(1.03)',
   },
   {
     id: 'night-pro',
     label: 'Cinema Noturno',
-    canvasFilter: 'contrast(1.16) saturate(1.06) brightness(0.94)',
+    canvasFilter: 'contrast(1.18) saturate(1.08) brightness(0.95)',
   },
 ] as const;
+
+export type StudioQuickStyleId =
+  | 'reels-viral-3d'
+  | 'showroom-led-pro'
+  | 'estrada-dourada'
+  | 'editorial-limpo';
+
+export interface StudioQuickStyleSpec {
+  id: StudioQuickStyleId;
+  name: string;
+  tagline: string;
+  engineId: LocalEngineId;
+  colorGrade: ColorGradeId;
+  motionPresetId: string;
+  soundtrack: SoundtrackId;
+  overlayStyle: 'cinema' | 'strip' | 'minimal';
+}
+
+export const STUDIO_QUICK_STYLES: readonly StudioQuickStyleSpec[] = [
+  {
+    id: 'reels-viral-3d',
+    name: 'Reels Viral 3D',
+    tagline: 'Profundidade 2.5D · Cor vívida · Batida',
+    engineId: 'parallax-3d',
+    colorGrade: 'showroom',
+    motionPresetId: 'reels-dynamic',
+    soundtrack: 'commercial-beat',
+    overlayStyle: 'cinema',
+  },
+  {
+    id: 'showroom-led-pro',
+    name: 'Showroom LED',
+    tagline: 'Brilho nos faróis · Órbita cinema',
+    engineId: 'showroom-led',
+    colorGrade: 'showroom',
+    motionPresetId: 'orbit-showcase',
+    soundtrack: 'cinema-epic',
+    overlayStyle: 'cinema',
+  },
+  {
+    id: 'estrada-dourada',
+    name: 'Estrada Dourada',
+    tagline: 'Luz pôr do sol · Movimento rodovia',
+    engineId: 'highway-speed',
+    colorGrade: 'golden-hour',
+    motionPresetId: 'highway-motion',
+    soundtrack: 'commercial-beat',
+    overlayStyle: 'strip',
+  },
+  {
+    id: 'editorial-limpo',
+    name: 'Editorial Limpo',
+    tagline: 'Fidelidade pura · Zoom suave · Sem áudio',
+    engineId: 'editorial-clean',
+    colorGrade: 'natural',
+    motionPresetId: 'detail-push',
+    soundtrack: 'none',
+    overlayStyle: 'minimal',
+  },
+] as const;
+
+export function findMatchingQuickStyleId(config: {
+  engineId: LocalEngineId;
+  colorGrade: ColorGradeId;
+  motionPresetId: string;
+  soundtrack: SoundtrackId;
+  overlayStyle: 'cinema' | 'strip' | 'minimal';
+}): StudioQuickStyleId | null {
+  const match = STUDIO_QUICK_STYLES.find(
+    (style) =>
+      style.engineId === config.engineId &&
+      style.colorGrade === config.colorGrade &&
+      style.motionPresetId === config.motionPresetId &&
+      style.soundtrack === config.soundtrack &&
+      style.overlayStyle === config.overlayStyle
+  );
+  return match ? match.id : null;
+}
+
+/**
+ * Computes a crisp, commercial-grade micro zoom-settle boost at the start of a slide
+ * so multi-photo Reels cuts feel energetic and intentional without ever shrinking scale < 1.08.
+ */
+export function computeSlideTransitionPunch(
+  slideProgress: number,
+  isMultiSlide: boolean
+): number {
+  if (!isMultiSlide) return 0;
+  const p = Math.max(0, Math.min(1, slideProgress));
+  if (p < 0.16) {
+    const t = 1 - p / 0.16;
+    // Cubic ease-out landing settle: +0.055 -> 0
+    return Number((0.055 * t * t * t).toFixed(4));
+  }
+  if (p > 0.84) {
+    const t = (p - 0.84) / 0.16;
+    // Subtle push right into the crossfade: 0 -> +0.032
+    return Number((0.032 * t * t).toFixed(4));
+  }
+  return 0;
+}
 
 export const SOUNDTRACK_PRESETS: readonly SoundtrackSpec[] = [
   {
@@ -205,13 +306,93 @@ export function computeParallaxLayers(rawProgress: number): ParallaxLayerMotion 
   const ease = -(Math.cos(Math.PI * p) - 1) / 2;
 
   return {
-    bgScale: 1.16 + 0.04 * ease,
-    bgPanX: -0.35 + 0.7 * ease,
-    bgPanY: -0.08 + 0.16 * ease,
-    fgScale: 1.09 + 0.15 * ease,
-    fgPanX: -0.78 + 1.56 * ease,
+    bgScale: 1.18 + 0.05 * ease,
+    bgPanX: -0.32 + 0.64 * ease,
+    bgPanY: -0.07 + 0.14 * ease,
+    fgScale: 1.1 + 0.16 * ease,
+    fgPanX: -0.82 + 1.64 * ease,
     fgPanY: 0.14 * Math.sin(p * Math.PI),
     lightPulse: 0.5 + 0.5 * Math.sin(p * Math.PI * 3),
+  };
+}
+
+export interface DualLayerCameraRig {
+  /** Subtle cinematic camera Steadicam roll in radians (safe within over-scaled cover margin) */
+  cameraRollRad: number;
+  /** Independent foreground vehicle micro-drift X (pixels ratio) */
+  subjectDriftX: number;
+  /** Independent foreground vehicle suspension/breathing Y (pixels ratio) */
+  subjectBreathY: number;
+  /** Specular paint/glass reflection sweep normalized position [-0.25, 1.25] */
+  reflectionSweepX: number;
+  /** Specular paint/glass reflection opacity [0, 0.35] */
+  reflectionAlpha: number;
+  /** Subtle showroom/asphalt floor reflection intensity [0, 0.28] */
+  floorReflectionAlpha: number;
+}
+
+/**
+ * Coordinates simultaneous movement of BOTH the camera rig (roll + zoom/pan)
+ * AND the vehicle/environment image plane (counter-drift, suspension breathing,
+ * and dynamic paint/glass specular reflection sweeps).
+ */
+export function computeDualLayerCameraRig(
+  slideProgress: number,
+  globalProgress: number,
+  engineId: LocalEngineId
+): DualLayerCameraRig {
+  const sp = Math.max(0, Math.min(1, slideProgress));
+  const gp = Math.max(0, Math.min(1, globalProgress));
+  const ease = -(Math.cos(Math.PI * sp) - 1) / 2;
+
+  // Gentle Steadicam roll capped to +-0.008 rad (~0.45 deg) so over-scaled cover-fit never exposes corners
+  const rollAmplitude =
+    engineId === 'highway-speed'
+      ? 0.0075
+      : engineId === 'parallax-3d'
+        ? 0.0065
+        : engineId === 'showroom-led'
+          ? 0.005
+          : 0.003;
+  const cameraRollRad = Number((Math.sin(sp * Math.PI * 2) * rollAmplitude).toFixed(5));
+
+  // Subject/image independent micro-motion (counter-drift + subtle suspension/chassis breathing)
+  const subjectDriftX = Number(((ease - 0.5) * (engineId === 'editorial-clean' ? 0.012 : 0.024)).toFixed(4));
+  const subjectBreathY = Number(
+    (
+      Math.sin(gp * Math.PI * (engineId === 'highway-speed' ? 14 : 4)) *
+      (engineId === 'highway-speed' ? 0.007 : 0.0035)
+    ).toFixed(5)
+  );
+
+  // Diagonal sky/studio reflection gliding dynamically across metallic bodywork & windshield
+  const reflectionSweepX = Number((-0.25 + sp * 1.5).toFixed(4));
+  const reflectionAlpha =
+    engineId === 'showroom-led'
+      ? 0.24
+      : engineId === 'parallax-3d'
+        ? 0.19
+        : engineId === 'highway-speed'
+          ? 0.21
+          : 0.11;
+
+  // Glossy showroom floor / wet asphalt mirror shimmer
+  const floorReflectionAlpha =
+    engineId === 'showroom-led'
+      ? 0.24
+      : engineId === 'parallax-3d'
+        ? 0.16
+        : engineId === 'highway-speed'
+          ? 0.12
+          : 0;
+
+  return {
+    cameraRollRad,
+    subjectDriftX,
+    subjectBreathY,
+    reflectionSweepX,
+    reflectionAlpha,
+    floorReflectionAlpha,
   };
 }
 

@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   LOCAL_VIDEO_ENGINES,
+  STUDIO_QUICK_STYLES,
+  findMatchingQuickStyleId,
+  computeSlideTransitionPunch,
+  computeDualLayerCameraRig,
   getColorGradeFilter,
   detectHighlightAnchors,
   computeParallaxLayers,
@@ -16,6 +20,46 @@ test('LOCAL_VIDEO_ENGINES exposes 4 distinct zero-API engines', () => {
   assert.ok(ids.has('showroom-led'));
   assert.ok(ids.has('highway-speed'));
   assert.ok(ids.has('editorial-clean'));
+});
+
+test('STUDIO_QUICK_STYLES exposes 4 curated one-click presets that round-trip cleanly', () => {
+  assert.equal(STUDIO_QUICK_STYLES.length, 4);
+  for (const style of STUDIO_QUICK_STYLES) {
+    assert.equal(
+      findMatchingQuickStyleId({
+        engineId: style.engineId,
+        colorGrade: style.colorGrade,
+        motionPresetId: style.motionPresetId,
+        soundtrack: style.soundtrack,
+        overlayStyle: style.overlayStyle,
+      }),
+      style.id
+    );
+  }
+  // Custom combination returns null
+  assert.equal(
+    findMatchingQuickStyleId({
+      engineId: 'parallax-3d',
+      colorGrade: 'night-pro',
+      motionPresetId: 'orbit-showcase',
+      soundtrack: 'none',
+      overlayStyle: 'strip',
+    }),
+    null
+  );
+});
+
+test('computeSlideTransitionPunch adds positive settle/exit boost only for multi-photo slides', () => {
+  assert.equal(computeSlideTransitionPunch(0, false), 0);
+  assert.equal(computeSlideTransitionPunch(0.95, false), 0);
+
+  const startBoost = computeSlideTransitionPunch(0.01, true);
+  const midBoost = computeSlideTransitionPunch(0.5, true);
+  const exitBoost = computeSlideTransitionPunch(0.98, true);
+
+  assert.ok(startBoost > 0.03 && startBoost <= 0.06);
+  assert.equal(midBoost, 0);
+  assert.ok(exitBoost > 0.01 && exitBoost <= 0.04);
 });
 
 test('getColorGradeFilter maps each grade preset to a valid CSS filter', () => {
@@ -69,4 +113,17 @@ test('buildSoundtrackSchedule produces timed notes for commercial-beat and cinem
   const epic = buildSoundtrackSchedule('cinema-epic', 8);
   assert.ok(epic.some((n) => n.type === 'pad'));
   assert.ok(epic.some((n) => n.type === 'kick'));
+});
+
+test('computeDualLayerCameraRig produces safe camera roll, subject drift/breath, and specular reflections', () => {
+  const showroom = computeDualLayerCameraRig(0.25, 0.25, 'showroom-led');
+  const highway = computeDualLayerCameraRig(0.25, 0.25, 'highway-speed');
+  const clean = computeDualLayerCameraRig(0.5, 0.5, 'editorial-clean');
+
+  assert.ok(Math.abs(showroom.cameraRollRad) <= 0.01);
+  assert.ok(showroom.reflectionAlpha > 0.15);
+  assert.ok(showroom.floorReflectionAlpha > 0.15);
+  assert.ok(Math.abs(highway.cameraRollRad) > Math.abs(clean.cameraRollRad));
+  assert.equal(clean.floorReflectionAlpha, 0);
+  assert.ok(showroom.reflectionSweepX > -0.3 && showroom.reflectionSweepX < 1.3);
 });

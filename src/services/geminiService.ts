@@ -49,9 +49,11 @@ export async function askGeminiAssistant(question: string): Promise<string> {
 
 export interface AnimateVideoOptions {
   imageDataUrl: string;
+  extraImageDataUrls?: string[];
   prompt: string;
   aspectRatio: '16:9' | '9:16';
   duration?: '5s' | '8s' | '10s';
+  resolution?: '720p' | '1080p' | '4k';
   preferredAccountId?: string;
   strategy?: PoolStrategy;
 }
@@ -61,6 +63,7 @@ export interface AnimateVideoResult {
   mimeType?: string;
   aspectRatio?: '16:9' | '9:16';
   duration?: string;
+  resolution?: '720p' | '1080p' | '4k';
   model?: string;
   usedAccountId?: string;
   usedAccountLabel?: string;
@@ -131,6 +134,7 @@ export async function animateImageToVideo(
       mimeType: data.mimeType,
       aspectRatio: data.aspectRatio,
       duration: data.duration,
+      resolution: data.resolution,
       model: data.model,
       usedAccountId: data.usedAccountId,
       usedAccountLabel: data.usedAccountLabel,
@@ -284,3 +288,37 @@ export async function generatePromoKitCaptionsWithAi(payload: {
   }
 }
 
+export interface ExtractListingAiResult {
+  fields?: Record<string, unknown>;
+  model?: string;
+  code?: string;
+  error?: string;
+}
+
+export async function extractListingFromDescriptionWithAi(
+  description: string
+): Promise<ExtractListingAiResult> {
+  try {
+    const response = await fetch('/api/gemini/extract-listing', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ description }),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      return {
+        error: data.error || 'Não foi possível extrair os dados com a IA.',
+        code: data.code,
+      };
+    }
+    return {
+      fields: data.fields,
+      model: data.model,
+    };
+  } catch (error: any) {
+    console.error('Erro ao extrair dados do anúncio com IA:', error);
+    return {
+      error: error?.message || 'Erro de conexão com o servidor ao extrair dados.',
+    };
+  }
+}

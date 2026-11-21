@@ -96,8 +96,8 @@ export const AdminDashboard: React.FC = () => {
       path: '/admin/aparencia',
     },
     {
-      title: 'Painel Técnico & Dev',
-      desc: 'Health checks, rotas Express e Gemini API',
+      title: 'Painel Técnico & Supabase',
+      desc: 'Puxar perfil + anúncios do Supabase para testes, rotas Express e Gemini API',
       icon: Icon3DTerminal,
       path: '/admin/desenvolvedor',
     },

@@ -7,9 +7,13 @@ import {
   getColorGradeFilter,
   detectHighlightAnchors,
   computeParallaxLayers,
+  computeDualLayerCameraRig,
+  computeSlideTransitionPunch,
   buildSoundtrackSchedule,
 } from './localVideoEngines';
 import { patchWebmDurationBlob } from './videoContainerFixer';
+import { releaseCanvasMemory } from './memoryOptimization';
+import { computeWorkingSourceSize, shouldRenderVideoFrame } from './videoMemoryCache';
 
 export type VideoResolution = '720p' | '1080p' | '1440p';
 export type EditorialOverlayStyle = 'cinema' | 'strip' | 'minimal';
@@ -104,6 +108,34 @@ export function easeInOutSine(t: number): number {
   return -(Math.cos(Math.PI * clamped) - 1) / 2;
 }
 
+export function easeOutCubic(t: number): number {
+  const clamped = Math.max(0, Math.min(1, t));
+  return 1 - Math.pow(1 - clamped, 3);
+}
+
+/**
+ * Computes social-safe inset margins so 9:16 Reels/TikTok/Facebook vertical videos
+ * never have their price, title, or WhatsApp hidden behind bottom caption/action UI.
+ */
+export function computeOverlaySafeMargins(
+  isVertical: boolean,
+  unitScale: number
+): { padX: number; topY: number; bottomInset: number } {
+  const u = Math.max(0.25, unitScale);
+  if (isVertical) {
+    return {
+      padX: Math.round(60 * u),
+      topY: Math.round(92 * u),
+      bottomInset: Math.round(212 * u),
+    };
+  }
+  return {
+    padX: Math.round(64 * u),
+    topY: Math.round(48 * u),
+    bottomInset: Math.round(88 * u),
+  };
+}
+
 /**
  * Pure Ken Burns camera motion calculation for each preset.
  * Always keeps scale >= 1.08 so panning never exposes empty canvas edges.
@@ -172,7 +204,14 @@ export function computeCoverDrawRect(
   const clampedPanX = Math.max(-1, Math.min(1, frame.panX));
   const clampedPanY = Math.max(-1, Math.min(1, frame.panY));
 
-  const x = (canvasWidth - drawW) / 2 + clampedPanX * maxPanX;
+  // When a wide landscape photo is framed into a vertical 9:16 Reels canvas,
+  // damp horizontal pan travel so the camera glides across the truck itself
+  // instead of drifting off into empty left/right background edges.
+  const horizontalExcessRatio = drawW / Math.max(1, canvasWidth);
+  const portraitPanDamping =
+    horizontalExcessRatio > 1.55 ? Math.min(1, 0.34 / (horizontalExcessRatio - 1)) : 1;
+
+  const x = (canvasWidth - drawW) / 2 + clampedPanX * maxPanX * portraitPanDamping;
   const y = (canvasHeight - drawH) / 2 + clampedPanY * maxPanY;
 
   return { x, y, width: drawW, height: drawH };
@@ -261,21 +300,22 @@ function drawTopEditorialHeader(
   height: number,
   u: number,
   intro: number,
-  badge: string
+  badge: string,
+  isVertical: boolean
 ) {
-  const padX = Math.round(56 * u);
-  const topY = Math.round(46 * u);
+  const { padX, topY } = computeOverlaySafeMargins(isVertical, u);
 
   // Subtle top scrim for crystal legibility without any box or bubble
-  const topScrim = ctx.createLinearGradient(0, 0, 0, Math.round(height * 0.16));
-  topScrim.addColorStop(0, 'rgba(2, 6, 23, 0.56)');
+  const topScrimH = Math.round(height * (isVertical ? 0.14 : 0.16));
+  const topScrim = ctx.createLinearGradient(0, 0, 0, topScrimH);
+  topScrim.addColorStop(0, 'rgba(2, 6, 23, 0.58)');
   topScrim.addColorStop(1, 'rgba(2, 6, 23, 0)');
   ctx.fillStyle = topScrim;
-  ctx.fillRect(0, 0, width, Math.round(height * 0.16));
+  ctx.fillRect(0, 0, width, topScrimH);
 
   ctx.save();
-  ctx.globalAlpha = 0.94 * intro;
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+  ctx.globalAlpha = 0.95 * intro;
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.58)';
   ctx.shadowBlur = Math.round(12 * u);
 
   // Clean wordmark (no bubble, no box)
@@ -283,9 +323,14 @@ function drawTopEditorialHeader(
   ctx.font = `800 ${Math.round(21 * u)}px Inter, system-ui, sans-serif`;
   ctx.fillText('CAMINHÕES À VENDA', padX, topY + Math.round(6 * u));
 
-  // Crisp 36px gold accent hairline below wordmark
+  // Crisp animated gold accent hairline below wordmark
   ctx.fillStyle = '#facc15';
-  ctx.fillRect(padX, topY + Math.round(15 * u), Math.round(44 * u), Math.max(2, Math.round(3 * u)));
+  ctx.fillRect(
+    padX,
+    topY + Math.round(15 * u),
+    Math.round(48 * u * intro),
+    Math.max(2, Math.round(3 * u))
+  );
 
   // Right editorial tag: hairline accent + tracked uppercase text (zero rounded pill)
   if (badge.trim()) {
@@ -311,7 +356,7 @@ function drawTopEditorialHeader(
 /**
  * Modern editorial automotive broadcast overlay:
  * ZERO floating rounded boxes or bubbles — pure high-contrast typography,
- * hairline dividers, and seamless cinematic scrims.
+ * hairline dividers, social-safe Reels margins, and seamless cinematic scrims.
  */
 function drawEditorialOverlay(
   ctx: CanvasRenderingContext2D,
@@ -325,21 +370,23 @@ function drawEditorialOverlay(
 
   // Proportional unit based on Full HD 1080 short edge (scales cleanly across 720p, 1080p, 1440p)
   const u = Math.min(width, height) / 1080;
-  const intro = easeInOutSine(Math.min(1, progress / 0.14));
-  const slideOffset = Math.round((1 - intro) * 28 * u);
-  const padX = Math.round((isVertical ? 56 : 64) * u);
+  const intro = easeOutCubic(Math.min(1, progress / 0.13));
+  const slideOffset = Math.round((1 - intro) * 26 * u);
+  const { padX, bottomInset } = computeOverlaySafeMargins(isVertical, u);
   const formattedWa = formatBrWhatsappDisplay(overlay.whatsapp);
+  // Subtle closing focus boost on WhatsApp CTA during final 25% of video
+  const ctaFocus = progress > 0.72 ? 0.92 + 0.08 * Math.sin(((progress - 0.72) / 0.28) * Math.PI * 2) : 0.95;
 
   // Top minimal editorial branding (unless minimal style)
   if (overlay.style !== 'minimal') {
-    drawTopEditorialHeader(ctx, width, height, u, intro, overlay.badge);
+    drawTopEditorialHeader(ctx, width, height, u, intro, overlay.badge, isVertical);
   }
 
   ctx.save();
 
   if (overlay.style === 'strip') {
     // Full-bleed sleek dark translucent bottom architectural strip (zero rounded bubble)
-    const stripH = Math.round((isVertical ? 320 : 210) * u);
+    const stripH = Math.round((isVertical ? 360 : 214) * u);
     const stripY = height - stripH + slideOffset;
 
     ctx.globalAlpha = intro;
@@ -418,7 +465,7 @@ function drawEditorialOverlay(
     ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
     ctx.shadowBlur = Math.round(18 * u);
 
-    const bottomY = height - Math.round((isVertical ? 110 : 88) * u) + slideOffset;
+    const bottomY = height - bottomInset + slideOffset;
     const pricePart = overlay.priceText.trim() ? `  ·  ${overlay.priceText.trim()}` : '';
 
     ctx.fillStyle = '#ffffff';
@@ -435,20 +482,21 @@ function drawEditorialOverlay(
     }
   } else {
     // Default: 'cinema' — Modern Editorial Automotive Lower-Third (ZERO boxes, ZERO bubbles)
-    const scrimH = Math.round(height * (isVertical ? 0.38 : 0.42));
+    const scrimH = Math.round(height * (isVertical ? 0.42 : 0.42));
     const scrim = ctx.createLinearGradient(0, height - scrimH, 0, height);
     scrim.addColorStop(0, 'rgba(2, 6, 23, 0)');
-    scrim.addColorStop(0.42, 'rgba(2, 6, 23, 0.62)');
+    scrim.addColorStop(0.42, 'rgba(2, 6, 23, 0.64)');
     scrim.addColorStop(1, 'rgba(2, 6, 23, 0.94)');
     ctx.fillStyle = scrim;
     ctx.fillRect(0, height - scrimH, width, scrimH);
 
     ctx.globalAlpha = intro;
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.68)';
     ctx.shadowBlur = Math.round(16 * u);
 
     if (isVertical) {
-      const anchorBottom = height - Math.round(126 * u) + slideOffset;
+      // Positioned strictly inside Instagram/Facebook Reels bottom safe-zone
+      const anchorBottom = height - bottomInset + slideOffset;
       const dividerY = anchorBottom - Math.round(122 * u);
 
       // Title above crisp hairline
@@ -472,12 +520,17 @@ function drawEditorialOverlay(
         );
       }
 
-      // Crisp horizontal hairline divider
+      // Crisp horizontal hairline divider with animated emerald sweep
       ctx.shadowBlur = 0;
       ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
       ctx.fillRect(padX, dividerY + Math.round(8 * u), width - padX * 2, Math.max(1.5, Math.round(2 * u)));
       ctx.fillStyle = '#4ade80';
-      ctx.fillRect(padX, dividerY + Math.round(8 * u), Math.round(96 * u), Math.max(2, Math.round(3 * u)));
+      ctx.fillRect(
+        padX,
+        dividerY + Math.round(8 * u),
+        Math.round(112 * u * intro),
+        Math.max(2, Math.round(3 * u))
+      );
 
       ctx.shadowBlur = Math.round(14 * u);
       if (overlay.priceText.trim()) {
@@ -486,6 +539,7 @@ function drawEditorialOverlay(
         ctx.fillText(overlay.priceText.trim(), padX, anchorBottom - Math.round(44 * u), width - padX * 2);
       }
       if (formattedWa) {
+        ctx.globalAlpha = intro * ctaFocus;
         ctx.fillStyle = '#facc15';
         ctx.font = `700 ${Math.round(27 * u)}px Inter, system-ui, sans-serif`;
         ctx.fillText(`WhatsApp ${formattedWa}`, padX, anchorBottom, width - padX * 2);
@@ -579,12 +633,13 @@ export interface RenderedLocalVideoResult {
 }
 
 function analyzeImageHighlights(img: HTMLImageElement): HighlightAnchor[] {
+  let off: HTMLCanvasElement | null = null;
   try {
     const sampleSize = 96;
-    const off = document.createElement('canvas');
+    off = document.createElement('canvas');
     off.width = sampleSize;
     off.height = sampleSize;
-    const octx = off.getContext('2d');
+    const octx = off.getContext('2d', { willReadFrequently: true });
     if (!octx) return [];
     octx.drawImage(img, 0, 0, sampleSize, sampleSize);
     const data = octx.getImageData(0, 0, sampleSize, sampleSize).data;
@@ -594,21 +649,55 @@ function analyzeImageHighlights(img: HTMLImageElement): HighlightAnchor[] {
       { x: 0.36, y: 0.62, intensity: 0.6 },
       { x: 0.64, y: 0.62, intensity: 0.6 },
     ];
+  } finally {
+    releaseCanvasMemory(off);
   }
 }
 
-function createBokehLayerCanvas(
+/**
+ * Pre-bakes the source photo at optimal working resolution with the chosen
+ * color-grading filter applied ONCE before the animation loop starts.
+ * Eliminates expensive per-frame `ctx.filter` rasterization at 30+ fps.
+ */
+function createBakedSourceCanvas(
   img: HTMLImageElement,
+  targetW: number,
+  targetH: number,
+  colorFilter: string
+): HTMLCanvasElement {
+  const natW = img.naturalWidth || img.width || targetW;
+  const natH = img.naturalHeight || img.height || targetH;
+  // Slightly higher 1.28x supersampling preserves razor-sharp edges during zoom & micro-roll
+  const { width, height } = computeWorkingSourceSize(natW, natH, targetW, targetH, 1.28);
+
+  const c = document.createElement('canvas');
+  c.width = width;
+  c.height = height;
+  const cctx = c.getContext('2d', { alpha: false });
+  if (cctx) {
+    cctx.imageSmoothingEnabled = true;
+    cctx.imageSmoothingQuality = 'high';
+    if (colorFilter && colorFilter !== 'none') {
+      cctx.filter = colorFilter;
+    }
+    cctx.drawImage(img, 0, 0, width, height);
+    cctx.filter = 'none';
+  }
+  return c;
+}
+
+function createBokehLayerCanvas(
+  source: HTMLCanvasElement | HTMLImageElement,
   targetW: number,
   targetH: number
 ): HTMLCanvasElement {
   const c = document.createElement('canvas');
-  c.width = Math.round(targetW * 0.5);
-  c.height = Math.round(targetH * 0.5);
+  c.width = Math.max(64, Math.round(targetW * 0.38));
+  c.height = Math.max(64, Math.round(targetH * 0.38));
   const cctx = c.getContext('2d');
   if (cctx) {
-    cctx.filter = 'blur(11px) brightness(0.84) saturate(1.12)';
-    cctx.drawImage(img, 0, 0, c.width, c.height);
+    cctx.filter = 'blur(9px) brightness(0.84) saturate(1.12)';
+    cctx.drawImage(source, 0, 0, c.width, c.height);
     cctx.filter = 'none';
 
     // Seamless radial alpha feather: center 100% transparent so the truck stays razor-sharp
@@ -644,11 +733,13 @@ function createProceduralAudioTrack(
     const audioCtx = new AudioCtx();
     const dest = audioCtx.createMediaStreamDestination();
     const masterGain = audioCtx.createGain();
-    masterGain.gain.setValueAtTime(0.85, audioCtx.currentTime);
-    masterGain.gain.linearRampToValueAtTime(
-      0.01,
-      audioCtx.currentTime + Math.max(0.2, durationSeconds)
-    );
+    const now = audioCtx.currentTime;
+    const fadeOutStart = Math.max(now + 0.15, now + durationSeconds - 0.38);
+    // Smooth 120ms fade-in + 380ms fade-out prevents digital clicks at start/end
+    masterGain.gain.setValueAtTime(0.001, now);
+    masterGain.gain.linearRampToValueAtTime(0.85, now + 0.12);
+    masterGain.gain.setValueAtTime(0.85, fadeOutStart);
+    masterGain.gain.linearRampToValueAtTime(0.001, now + Math.max(0.25, durationSeconds));
     masterGain.connect(dest);
 
     const schedule = buildSoundtrackSchedule(soundtrackId, durationSeconds);
@@ -760,12 +851,16 @@ export async function renderLocalVideoInBrowser(
   const durationMs = durationSeconds * 1000;
   const colorFilter = getColorGradeFilter(colorGrade);
 
-  // Precompute per-image local CV data once before recording so 30fps loop stays buttery smooth
+  // Precompute per-image local CV highlight anchors & color-baked working textures ONCE
+  // before recording so metallic/headlight reflections & 30fps playback stay completely lag-free.
   const highlightMap =
-    engineId === 'showroom-led' ? loadedImages.map((img) => analyzeImageHighlights(img)) : [];
+    engineId !== 'editorial-clean' ? loadedImages.map((img) => analyzeImageHighlights(img)) : [];
+  const bakedSources = loadedImages.map((img) =>
+    createBakedSourceCanvas(img, width, height, colorFilter)
+  );
   const bokehLayers =
-    engineId === 'parallax-3d'
-      ? loadedImages.map((img) => createBokehLayerCanvas(img, width, height))
+    engineId === 'parallax-3d' || engineId === 'showroom-led'
+      ? bakedSources.map((srcCanvas) => createBokehLayerCanvas(srcCanvas, width, height))
       : [];
 
   const canvas = document.createElement('canvas');
@@ -773,11 +868,26 @@ export async function renderLocalVideoInBrowser(
   canvas.height = height;
   const ctx = canvas.getContext('2d', { alpha: false });
   if (!ctx) {
+    bakedSources.forEach((c) => releaseCanvasMemory(c));
+    bokehLayers.forEach((c) => releaseCanvasMemory(c));
+    releaseCanvasMemory(canvas);
     throw new Error('Não foi possível inicializar o motor gráfico Canvas 2D.');
   }
 
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
+
+  // Cache static cinema edge vignette once instead of re-allocating per frame
+  const cachedVignette = ctx.createRadialGradient(
+    width / 2,
+    height / 2,
+    Math.min(width, height) * 0.44,
+    width / 2,
+    height / 2,
+    Math.max(width, height) * 0.86
+  );
+  cachedVignette.addColorStop(0, 'rgba(0,0,0,0)');
+  cachedVignette.addColorStop(1, 'rgba(2, 6, 23, 0.36)');
 
   const canvasStream = canvas.captureStream(30);
   const audioSetup = createProceduralAudioTrack(soundtrack, durationSeconds);
@@ -808,237 +918,289 @@ export async function renderLocalVideoInBrowser(
     };
     recorder.onerror = () => reject(new Error('Erro durante a gravação local do vídeo.'));
     recorder.onstop = () => {
-      resolve(new Blob(chunks, { type: codec.mimeType }));
+      const assembled = new Blob(chunks, { type: codec.mimeType });
+      // Release intermediate chunk buffers immediately to cut peak RAM
+      chunks.length = 0;
+      resolve(assembled);
     };
   });
 
   const drawVehicleEngineLayer = (
-    img: HTMLImageElement,
+    srcCanvas: HTMLCanvasElement,
     slideIndex: number,
     slideProgress: number,
     globalProgress: number,
     alpha: number
   ) => {
     const kb = computeKenBurnsFrame(options.presetId, slideProgress);
-    const imgW = img.naturalWidth || img.width;
-    const imgH = img.naturalHeight || img.height;
+    const punchBoost = computeSlideTransitionPunch(slideProgress, bakedSources.length > 1);
+    const rig = computeDualLayerCameraRig(slideProgress, globalProgress, engineId);
+    const imgW = srcCanvas.width;
+    const imgH = srcCanvas.height;
 
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.filter = colorFilter;
+
+    // Apply subtle cinematic Steadicam camera micro-roll around canvas center
+    // (guaranteed safe because cover scale includes extra margin >= 1.10)
+    if (Math.abs(rig.cameraRollRad) > 0.0001) {
+      ctx.translate(width / 2, height / 2);
+      ctx.rotate(rig.cameraRollRad);
+      ctx.translate(-width / 2, -height / 2);
+    }
+
+    let activeRect: { x: number; y: number; width: number; height: number };
 
     if (engineId === 'parallax-3d' && bokehLayers[slideIndex]) {
       const parallax = computeParallaxLayers(slideProgress);
       const bgRect = computeCoverDrawRect(imgW, imgH, width, height, {
-        scale: parallax.bgScale,
-        panX: parallax.bgPanX,
+        scale: parallax.bgScale + punchBoost * 0.5 + 0.02,
+        panX: parallax.bgPanX - rig.subjectDriftX * 6,
         panY: parallax.bgPanY,
         sheenX: slideProgress,
         warmGlow: 0,
       });
       const fgRect = computeCoverDrawRect(imgW, imgH, width, height, {
-        scale: parallax.fgScale,
-        panX: parallax.fgPanX,
-        panY: parallax.fgPanY,
+        scale: parallax.fgScale + punchBoost + 0.02,
+        panX: parallax.fgPanX + rig.subjectDriftX * 8,
+        panY: parallax.fgPanY + rig.subjectBreathY * 10,
         sheenX: slideProgress,
         warmGlow: 0,
       });
+      activeRect = fgRect;
 
-      // 1. Crisp full-bleed foreground focus plane (zero hard cutout or oval border)
-      ctx.drawImage(img, fgRect.x, fgRect.y, fgRect.width, fgRect.height);
+      // 1. Crisp full-bleed foreground vehicle focus plane (independent motion)
+      ctx.drawImage(srcCanvas, fgRect.x, fgRect.y, fgRect.width, fgRect.height);
 
-      // 2. Seamlessly feathered shallow depth-of-field parallax bokeh around perimeter
+      // 2. Seamlessly feathered shallow depth-of-field background moving at distinct parallax velocity
       ctx.save();
-      ctx.globalAlpha = alpha * 0.9;
+      ctx.globalAlpha = alpha * 0.88;
       ctx.drawImage(bokehLayers[slideIndex], bgRect.x, bgRect.y, bgRect.width, bgRect.height);
       ctx.restore();
 
       // 3. Subtle optical lens breathing light sweep
       ctx.save();
-      ctx.filter = 'none';
       ctx.globalCompositeOperation = 'screen';
       const sweepX = width * (0.15 + 0.7 * slideProgress);
       const lensGlow = ctx.createRadialGradient(
         sweepX,
-        height * 0.24,
+        height * 0.22,
         10,
         sweepX,
-        height * 0.24,
-        width * 0.45
+        height * 0.22,
+        width * 0.48
       );
-      lensGlow.addColorStop(0, `rgba(224, 242, 254, ${(0.12 * parallax.lightPulse).toFixed(3)})`);
+      lensGlow.addColorStop(0, `rgba(224, 242, 254, ${(0.15 * parallax.lightPulse).toFixed(3)})`);
       lensGlow.addColorStop(1, 'rgba(56, 189, 248, 0)');
       ctx.fillStyle = lensGlow;
       ctx.fillRect(0, 0, width, height);
       ctx.restore();
     } else {
-      // Road micro-suspension feel for highway-speed engine
-      const roadVibY =
-        engineId === 'highway-speed'
-          ? Math.sin(globalProgress * Math.PI * 16) * 0.012
-          : 0;
       const rect = computeCoverDrawRect(imgW, imgH, width, height, {
         ...kb,
-        panY: kb.panY + roadVibY,
+        scale: kb.scale + punchBoost + 0.02,
+        panX: Math.max(-1, Math.min(1, kb.panX + rig.subjectDriftX * 5)),
+        panY: Math.max(-1, Math.min(1, kb.panY + rig.subjectBreathY * 14)),
       });
-      ctx.drawImage(img, rect.x, rect.y, rect.width, rect.height);
+      activeRect = rect;
+      ctx.drawImage(srcCanvas, rect.x, rect.y, rect.width, rect.height);
 
-      // Showroom LED & Chrome Specular Engine (Local CV highlight anchors)
-      if (engineId === 'showroom-led') {
-        ctx.filter = 'none';
-        const anchors = highlightMap[slideIndex] || [];
-        const pulse = 0.58 + 0.42 * Math.sin(globalProgress * Math.PI * 4.5);
-
+      // Subtle depth perimeter bokeh for Showroom LED so the truck pops off the background
+      if (engineId === 'showroom-led' && bokehLayers[slideIndex]) {
+        const bgRect = computeCoverDrawRect(imgW, imgH, width, height, {
+          ...kb,
+          scale: kb.scale + 0.06,
+          panX: Math.max(-1, Math.min(1, kb.panX * 0.55)),
+          panY: kb.panY * 0.55,
+        });
         ctx.save();
-        ctx.globalCompositeOperation = 'screen';
-        for (const anchor of anchors) {
-          const ax = rect.x + anchor.x * rect.width;
-          const ay = rect.y + anchor.y * rect.height;
-          const flareR = Math.round(Math.min(width, height) * (0.14 + 0.04 * pulse));
-
-          const flare = ctx.createRadialGradient(ax, ay, 2, ax, ay, flareR);
-          flare.addColorStop(0, `rgba(255, 255, 255, ${(0.72 * pulse * anchor.intensity).toFixed(3)})`);
-          flare.addColorStop(0.28, `rgba(186, 230, 253, ${(0.38 * pulse).toFixed(3)})`);
-          flare.addColorStop(1, 'rgba(56, 189, 248, 0)');
-          ctx.fillStyle = flare;
-          ctx.fillRect(ax - flareR, ay - flareR, flareR * 2, flareR * 2);
-
-          // Crisp horizontal anamorphic LED streak
-          const streakW = flareR * 1.9;
-          const streakGrad = ctx.createLinearGradient(ax - streakW, ay, ax + streakW, ay);
-          streakGrad.addColorStop(0, 'rgba(186, 230, 253, 0)');
-          streakGrad.addColorStop(0.5, `rgba(224, 242, 254, ${(0.45 * pulse).toFixed(3)})`);
-          streakGrad.addColorStop(1, 'rgba(186, 230, 253, 0)');
-          ctx.fillStyle = streakGrad;
-          ctx.fillRect(ax - streakW, ay - 3, streakW * 2, 6);
-        }
-
-        // Studio overhead softbox sheen sweeping across paint
-        const sweepX = -width * 0.2 + slideProgress * width * 1.4;
-        const studioSweep = ctx.createLinearGradient(
-          sweepX - width * 0.16,
-          0,
-          sweepX + width * 0.16,
-          height * 0.75
-        );
-        studioSweep.addColorStop(0, 'rgba(255,255,255,0)');
-        studioSweep.addColorStop(0.5, 'rgba(255,255,255,0.16)');
-        studioSweep.addColorStop(1, 'rgba(255,255,255,0)');
-        ctx.fillStyle = studioSweep;
-        ctx.fillRect(0, 0, width, height);
-        ctx.restore();
-      }
-
-      // Highway & Speed Engine: volumetric warm sunbeams + directional edge speed streaks
-      if (engineId === 'highway-speed') {
-        ctx.filter = 'none';
-        ctx.save();
-        ctx.globalCompositeOperation = 'screen';
-        const sunX = width * (0.72 + 0.14 * slideProgress);
-        const sunY = height * 0.16;
-        const sunGrad = ctx.createRadialGradient(
-          sunX,
-          sunY,
-          10,
-          sunX,
-          sunY,
-          Math.max(width, height) * 0.75
-        );
-        sunGrad.addColorStop(0, 'rgba(253, 224, 71, 0.32)');
-        sunGrad.addColorStop(0.4, 'rgba(251, 146, 60, 0.14)');
-        sunGrad.addColorStop(1, 'rgba(251, 146, 60, 0)');
-        ctx.fillStyle = sunGrad;
-        ctx.fillRect(0, 0, width, height);
-
-        // Directional kinetic speed lines near bottom/side asphalt edges
-        ctx.strokeStyle = 'rgba(226, 232, 240, 0.18)';
-        ctx.lineWidth = Math.max(2, Math.round(width / 640));
-        for (let i = 0; i < 6; i++) {
-          const lineY = height * (0.64 + i * 0.055);
-          const phase = (globalProgress * 3.2 + i * 0.37) % 1;
-          const xStart = width - phase * (width * 1.4);
-          const len = width * (0.14 + (i % 3) * 0.06);
-          ctx.beginPath();
-          ctx.moveTo(xStart, lineY);
-          ctx.lineTo(xStart + len, lineY);
-          ctx.stroke();
-        }
+        ctx.globalAlpha = alpha * 0.55;
+        ctx.drawImage(bokehLayers[slideIndex], bgRect.x, bgRect.y, bgRect.width, bgRect.height);
         ctx.restore();
       }
     }
 
-    ctx.filter = 'none';
+    // Dynamic Specular Paint & Glass Reflection Sweep (glides across cab paint, windshield & chrome)
+    if (rig.reflectionAlpha > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      const sweepCenterX = width * rig.reflectionSweepX;
+      const bandW = width * 0.26;
+      const paintSheen = ctx.createLinearGradient(
+        sweepCenterX - bandW,
+        height * 0.05,
+        sweepCenterX + bandW,
+        height * 0.78
+      );
+      paintSheen.addColorStop(0, 'rgba(255, 255, 255, 0)');
+      paintSheen.addColorStop(0.42, `rgba(224, 242, 254, ${(rig.reflectionAlpha * 0.45).toFixed(3)})`);
+      paintSheen.addColorStop(0.5, `rgba(255, 255, 255, ${rig.reflectionAlpha.toFixed(3)})`);
+      paintSheen.addColorStop(0.58, `rgba(186, 230, 253, ${(rig.reflectionAlpha * 0.42).toFixed(3)})`);
+      paintSheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = paintSheen;
+      ctx.fillRect(0, 0, width, height);
+      ctx.restore();
+    }
+
+    // Glossy Showroom / Wet Asphalt Subtle Floor Reflection Shimmer
+    if (rig.floorReflectionAlpha > 0) {
+      ctx.save();
+      const reflectTop = Math.round(height * 0.76);
+      const reflectH = height - reflectTop;
+      ctx.beginPath();
+      ctx.rect(0, reflectTop, width, reflectH);
+      ctx.clip();
+      ctx.globalAlpha = alpha * rig.floorReflectionAlpha;
+      ctx.translate(0, reflectTop * 2);
+      ctx.scale(1, -0.35);
+      ctx.drawImage(srcCanvas, activeRect.x, activeRect.y, activeRect.width, activeRect.height);
+      ctx.restore();
+    }
+
+    // Local CV Specular Headlight & Chrome Glints (strong in Showroom LED, subtle in Parallax/Highway)
+    const anchors = highlightMap[slideIndex] || [];
+    if (anchors.length > 0) {
+      const strengthMult = engineId === 'showroom-led' ? 1 : 0.42;
+      const pulse = 0.56 + 0.44 * Math.sin(globalProgress * Math.PI * 4.5);
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      for (const anchor of anchors) {
+        const ax = activeRect.x + anchor.x * activeRect.width;
+        const ay = activeRect.y + anchor.y * activeRect.height;
+        const flareR = Math.round(Math.min(width, height) * (0.12 + 0.04 * pulse));
+
+        const flare = ctx.createRadialGradient(ax, ay, 2, ax, ay, flareR);
+        flare.addColorStop(
+          0,
+          `rgba(255, 255, 255, ${(0.72 * pulse * anchor.intensity * strengthMult).toFixed(3)})`
+        );
+        flare.addColorStop(0.28, `rgba(186, 230, 253, ${(0.36 * pulse * strengthMult).toFixed(3)})`);
+        flare.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        ctx.fillStyle = flare;
+        ctx.fillRect(ax - flareR, ay - flareR, flareR * 2, flareR * 2);
+
+        // Crisp horizontal anamorphic chrome/LED reflection streak
+        const streakW = flareR * 1.85;
+        const streakGrad = ctx.createLinearGradient(ax - streakW, ay, ax + streakW, ay);
+        streakGrad.addColorStop(0, 'rgba(186, 230, 253, 0)');
+        streakGrad.addColorStop(0.5, `rgba(224, 242, 254, ${(0.42 * pulse * strengthMult).toFixed(3)})`);
+        streakGrad.addColorStop(1, 'rgba(186, 230, 253, 0)');
+        ctx.fillStyle = streakGrad;
+        ctx.fillRect(ax - streakW, ay - 2.5, streakW * 2, 5);
+      }
+      ctx.restore();
+    }
+
+    // Highway & Speed Engine: volumetric warm sunbeams + directional kinetic speed streaks
+    if (engineId === 'highway-speed') {
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      const sunX = width * (0.72 + 0.14 * slideProgress);
+      const sunY = height * 0.16;
+      const sunGrad = ctx.createRadialGradient(
+        sunX,
+        sunY,
+        10,
+        sunX,
+        sunY,
+        Math.max(width, height) * 0.75
+      );
+      sunGrad.addColorStop(0, 'rgba(253, 224, 71, 0.34)');
+      sunGrad.addColorStop(0.4, 'rgba(251, 146, 60, 0.15)');
+      sunGrad.addColorStop(1, 'rgba(251, 146, 60, 0)');
+      ctx.fillStyle = sunGrad;
+      ctx.fillRect(0, 0, width, height);
+
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.2)';
+      ctx.lineWidth = Math.max(2, Math.round(width / 640));
+      for (let i = 0; i < 6; i++) {
+        const lineY = height * (0.64 + i * 0.055);
+        const phase = (globalProgress * 3.2 + i * 0.37) % 1;
+        const xStart = width - phase * (width * 1.4);
+        const len = width * (0.14 + (i % 3) * 0.06);
+        ctx.beginPath();
+        ctx.moveTo(xStart, lineY);
+        ctx.lineTo(xStart + len, lineY);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     ctx.restore();
   };
 
   const drawFrameAt = (progress: number) => {
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
     ctx.fillStyle = '#040a18';
     ctx.fillRect(0, 0, width, height);
 
-    const timeline = computeSlideTimeline(loadedImages.length, progress);
-    const currentImg = loadedImages[timeline.currentIndex];
+    const timeline = computeSlideTimeline(bakedSources.length, progress);
+    const currentSrc = bakedSources[timeline.currentIndex];
 
-    drawVehicleEngineLayer(currentImg, timeline.currentIndex, timeline.slideProgress, progress, 1);
+    drawVehicleEngineLayer(currentSrc, timeline.currentIndex, timeline.slideProgress, progress, 1);
 
     if (timeline.blendNextAlpha > 0.005 && timeline.nextIndex !== timeline.currentIndex) {
-      const nextImg = loadedImages[timeline.nextIndex];
-      drawVehicleEngineLayer(nextImg, timeline.nextIndex, 0, progress, timeline.blendNextAlpha);
+      const nextSrc = bakedSources[timeline.nextIndex];
+      drawVehicleEngineLayer(nextSrc, timeline.nextIndex, 0, progress, timeline.blendNextAlpha);
     }
 
-    // Subtle cinema edge vignette
-    const vignette = ctx.createRadialGradient(
-      width / 2,
-      height / 2,
-      Math.min(width, height) * 0.44,
-      width / 2,
-      height / 2,
-      Math.max(width, height) * 0.86
-    );
-    vignette.addColorStop(0, 'rgba(0,0,0,0)');
-    vignette.addColorStop(1, 'rgba(2, 6, 23, 0.36)');
-    ctx.fillStyle = vignette;
+    // Reuse cached cinema edge vignette
+    ctx.fillStyle = cachedVignette;
     ctx.fillRect(0, 0, width, height);
 
     drawEditorialOverlay(ctx, width, height, progress, options.overlay, isVertical);
   };
 
-  drawFrameAt(0);
-  recorder.start(250);
+  let rawBlob: Blob;
+  try {
+    drawFrameAt(0);
+    recorder.start(250);
 
-  const startTime = performance.now();
-  await new Promise<void>((resolve) => {
-    let lastReportedPct = -1;
-    const tick = () => {
-      const elapsed = performance.now() - startTime;
-      const progress = Math.min(1, elapsed / durationMs);
-      drawFrameAt(progress);
+    const startTime = performance.now();
+    await new Promise<void>((resolve) => {
+      let lastReportedPct = -1;
+      let lastDrawMs = startTime;
 
-      const pct = Math.round(progress * 100);
-      if (pct !== lastReportedPct) {
-        lastReportedPct = pct;
-        options.onProgress?.(pct);
-      }
+      const tick = (nowMs: number) => {
+        const elapsed = Math.max(0, nowMs - startTime);
+        const progress = Math.min(1, elapsed / durationMs);
 
-      if (elapsed < durationMs) {
+        if (elapsed >= durationMs) {
+          drawFrameAt(1);
+          options.onProgress?.(100);
+          resolve();
+          return;
+        }
+
+        // Pace rendering strictly to 30fps to match captureStream(30) without lagging 60-144Hz monitors
+        if (shouldRenderVideoFrame(nowMs, lastDrawMs, 30)) {
+          lastDrawMs = nowMs;
+          drawFrameAt(progress);
+
+          const pct = Math.round(progress * 100);
+          if (pct !== lastReportedPct) {
+            lastReportedPct = pct;
+            options.onProgress?.(pct);
+          }
+        }
+
         window.requestAnimationFrame(tick);
-      } else {
-        drawFrameAt(1);
-        options.onProgress?.(100);
-        resolve();
-      }
-    };
-    window.requestAnimationFrame(tick);
-  });
+      };
+      window.requestAnimationFrame(tick);
+    });
 
-  if (recorder.state !== 'inactive') {
-    recorder.stop();
+    if (recorder.state !== 'inactive') {
+      recorder.stop();
+    }
+    rawBlob = await finishedBlobPromise;
+  } finally {
+    // Immediately free all MediaStream tracks, AudioContext, and GPU/RAM pixel buffers
+    combinedStream.getTracks().forEach((track) => track.stop());
+    audioSetup?.cleanup();
+    bakedSources.forEach((c) => releaseCanvasMemory(c));
+    bokehLayers.forEach((c) => releaseCanvasMemory(c));
+    releaseCanvasMemory(canvas);
   }
-  combinedStream.getTracks().forEach((track) => track.stop());
-  audioSetup?.cleanup();
-
-  const rawBlob = await finishedBlobPromise;
 
   // 1. Always fix EBML Duration metadata on .webm in-browser so duration is never Infinity
   let finalBlob =

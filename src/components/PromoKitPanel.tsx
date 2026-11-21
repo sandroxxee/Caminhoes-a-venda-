@@ -23,18 +23,19 @@ import {
   Facebook,
   Instagram,
   MessageCircle,
-  Package,
   Film,
   FileText,
   ExternalLink,
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
 } from 'lucide-react';
 
 interface PromoKitPanelProps {
   activeClip: ActiveStudioClipSummary | null;
   facebookExport: FacebookExportResult | null;
   photoDataUrl?: string;
+  embedded?: boolean;
   vehicleInfo: {
     title: string;
     priceText: string;
@@ -66,23 +67,20 @@ function triggerDownloadText(content: string, filename: string) {
 
 const CHANNEL_META: Record<
   PromoKitChannel,
-  { label: string; hint: string; accentClass: string; icon: React.ComponentType<{ className?: string }> }
+  { label: string; accentClass: string; icon: React.ComponentType<{ className?: string }> }
 > = {
   facebook: {
     label: 'Facebook',
-    hint: 'Feed · Página · Marketplace',
     accentClass: 'bg-[#1877F2] text-white',
     icon: Facebook,
   },
   instagram: {
     label: 'Instagram',
-    hint: 'Reels · Feed · Direct',
     accentClass: 'bg-gradient-to-r from-fuchsia-600 to-amber-500 text-white',
     icon: Instagram,
   },
   whatsapp: {
     label: 'WhatsApp',
-    hint: 'Grupos · Listas · Status',
     accentClass: 'bg-emerald-600 text-white',
     icon: MessageCircle,
   },
@@ -92,6 +90,7 @@ export const PromoKitPanel: React.FC<PromoKitPanelProps> = ({
   activeClip,
   facebookExport,
   photoDataUrl,
+  embedded = false,
   vehicleInfo,
   onNotify,
 }) => {
@@ -99,6 +98,7 @@ export const PromoKitPanel: React.FC<PromoKitPanelProps> = ({
   const [tone, setTone] = useState<PromoKitTone>('direto');
   const [highlight, setHighlight] = useState<string>('');
   const [videoChoice, setVideoChoice] = useState<AttachedVideoChoice>('facebook');
+  const [showCaptionOptions, setShowCaptionOptions] = useState<boolean>(false);
 
   const [aiCaptions, setAiCaptions] = useState<PromoKitCaptions | null>(null);
   const [editedTextByChannel, setEditedTextByChannel] = useState<
@@ -108,7 +108,6 @@ export const PromoKitPanel: React.FC<PromoKitPanelProps> = ({
   const [aiError, setAiError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  // Automatically prefer the freshly exported Facebook MP4 whenever a new one arrives
   useEffect(() => {
     if (facebookExport) {
       setVideoChoice('facebook');
@@ -118,12 +117,13 @@ export const PromoKitPanel: React.FC<PromoKitPanelProps> = ({
   }, [facebookExport, activeClip]);
 
   const attachedVideo = useMemo(() => {
-    const useFb = videoChoice === 'facebook' ? Boolean(facebookExport) : !activeClip && Boolean(facebookExport);
+    const useFb =
+      videoChoice === 'facebook' ? Boolean(facebookExport) : !activeClip && Boolean(facebookExport);
     if (useFb && facebookExport) {
       return {
         kind: 'facebook' as const,
         label: `MP4 Facebook ${facebookExport.format} (${facebookExport.dims})`,
-        badge: `${facebookExport.format} · ${(facebookExport.bitrateKbps / 1000).toFixed(1)} Mbps · ${facebookExport.fps} fps CFR`,
+        badge: `${facebookExport.format} · ${(facebookExport.bitrateKbps / 1000).toFixed(1)} Mbps · ${facebookExport.fps} fps`,
         url: facebookExport.videoUrl,
         filename: facebookExport.filename,
         resolutionLabel: facebookExport.dims,
@@ -135,7 +135,7 @@ export const PromoKitPanel: React.FC<PromoKitPanelProps> = ({
       const filename = `caminhao-${activeClip.resolutionLabel.replace('×', 'x')}-${activeClip.aspectRatio.replace(':', 'x')}.${activeClip.extension}`;
       return {
         kind: 'studio' as const,
-        label: `Vídeo do Estúdio ${activeClip.aspectRatio} (${activeClip.resolutionLabel})`,
+        label: `Vídeo ${activeClip.aspectRatio} (${activeClip.resolutionLabel})`,
         badge: `${activeClip.aspectRatio} · ${activeClip.duration} · .${activeClip.extension.toUpperCase()}`,
         url: activeClip.videoUrl,
         filename,
@@ -178,7 +178,7 @@ export const PromoKitPanel: React.FC<PromoKitPanelProps> = ({
         copied = true;
       }
     } catch {
-      // Fallback below for iframe / restricted clipboard contexts
+      // Fallback below
     }
 
     if (!copied) {
@@ -324,54 +324,19 @@ export const PromoKitPanel: React.FC<PromoKitPanelProps> = ({
       id="pacote-divulgacao"
       aria-label="Pacote de Divulgação"
       data-testid="promo-kit-panel"
-      className="rounded-xl bg-[#050c1d] border border-emerald-500/30 p-4 sm:p-5 space-y-4"
+      className={
+        embedded
+          ? 'space-y-3.5'
+          : 'rounded-xl bg-[#050c1d] border border-emerald-500/30 p-4 sm:p-5 space-y-4'
+      }
     >
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-blue-500/20">
-        <div className="flex items-start gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-center shrink-0 mt-0.5">
-            <Package className="w-4 h-4 text-[#4ade80]" />
-          </div>
-          <div className="space-y-0.5">
-            <h3 className="text-sm font-black text-white flex flex-wrap items-center gap-2">
-              <span>Pacote de Divulgação</span>
-              <span className="text-[10.5px] font-bold text-[#4ade80] uppercase tracking-wide">
-                Vídeo + Legenda IA · 1 Clique
-              </span>
-            </h3>
-            <p className="text-xs text-slate-400">
-              Agrupa automaticamente seu vídeo otimizado com legendas formatadas para Facebook, Instagram e WhatsApp.
-            </p>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => void handleGenerateWithAi()}
-          disabled={isGeneratingAi}
-          className="bg-gradient-to-r from-[#2563eb] to-[#1d4ed8] hover:from-[#3b82f6] hover:to-[#2563eb] disabled:opacity-60 text-white px-3.5 py-2 rounded-lg text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow transition-colors cursor-pointer shrink-0"
-        >
-          {isGeneratingAi ? (
-            <>
-              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-              <span>Gerando com IA...</span>
-            </>
-          ) : (
-            <>
-              <Sparkles className="w-3.5 h-3.5 text-[#fde047]" />
-              <span>{aiCaptions ? 'Regerar Legendas IA' : 'Gerar Legendas com IA'}</span>
-            </>
-          )}
-        </button>
-      </div>
-
-      {/* 1. Grouped Optimized Video Card */}
+      {/* Attached Media Bar + AI Caption Trigger */}
       <div
         data-testid="promo-kit-attached-video"
-        className="rounded-lg bg-[#09132b] border border-blue-500/25 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-blue-500/15"
       >
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-14 h-14 rounded-lg bg-black border border-blue-500/30 overflow-hidden flex items-center justify-center shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-11 h-11 rounded-md bg-black border border-blue-500/25 overflow-hidden flex items-center justify-center shrink-0">
             {attachedVideo ? (
               <video
                 key={attachedVideo.url}
@@ -385,37 +350,27 @@ export const PromoKitPanel: React.FC<PromoKitPanelProps> = ({
                 src={photoDataUrl}
                 alt="Prévia do veículo"
                 referrerPolicy="no-referrer"
-                className="w-full h-full object-cover opacity-75"
+                className="w-full h-full object-cover opacity-80"
               />
             ) : (
-              <Film className="w-5 h-5 text-slate-500" />
+              <Film className="w-4 h-4 text-slate-500" />
             )}
           </div>
-
-          <div className="min-w-0 space-y-0.5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#38bdf8]">
-                Mídia Agrupada
-              </span>
+          <div className="min-w-0">
+            <div className="text-xs font-extrabold text-white truncate flex items-center gap-1.5">
               {attachedVideo ? (
-                <span className="text-[10.5px] font-bold text-[#4ade80] flex items-center gap-1">
-                  <CheckCircle2 className="w-3 h-3" /> Pronto para publicar
-                </span>
+                <>
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[#4ade80] shrink-0" />
+                  <span className="truncate">{attachedVideo.label}</span>
+                </>
               ) : (
-                <span className="text-[10.5px] font-semibold text-slate-400">
-                  Aguardando vídeo
-                </span>
+                <span className="text-slate-300">Aguardando vídeo do estúdio</span>
               )}
-            </div>
-            <div className="text-xs font-extrabold text-white truncate">
-              {attachedVideo
-                ? attachedVideo.label
-                : 'Gere um vídeo no estúdio ou exporte para Facebook acima'}
             </div>
             <div className="text-[11px] text-slate-400 truncate tabular-nums">
               {attachedVideo
-                ? `${attachedVideo.badge} · ${attachedVideo.filename}`
-                : 'Assim que um vídeo for gerado ou otimizado, ele entra automaticamente neste pacote.'}
+                ? attachedVideo.badge
+                : 'Gere um vídeo ao lado para anexar automaticamente'}
             </div>
           </div>
         </div>
@@ -425,13 +380,13 @@ export const PromoKitPanel: React.FC<PromoKitPanelProps> = ({
             <div
               role="group"
               aria-label="Selecionar vídeo do pacote"
-              className="inline-flex p-0.5 rounded-lg bg-[#050c1d] border border-blue-500/25"
+              className="inline-flex p-0.5 rounded-md bg-[#050c1d] border border-blue-500/25"
             >
               <button
                 type="button"
                 onClick={() => setVideoChoice('facebook')}
                 aria-pressed={videoChoice === 'facebook'}
-                className={`px-2 py-1 rounded-md text-[10.5px] font-extrabold cursor-pointer ${
+                className={`px-2 py-1 rounded text-[10.5px] font-extrabold cursor-pointer ${
                   videoChoice === 'facebook' ? 'bg-[#1877F2] text-white' : 'text-slate-300 hover:text-white'
                 }`}
               >
@@ -441,99 +396,52 @@ export const PromoKitPanel: React.FC<PromoKitPanelProps> = ({
                 type="button"
                 onClick={() => setVideoChoice('studio')}
                 aria-pressed={videoChoice === 'studio'}
-                className={`px-2 py-1 rounded-md text-[10.5px] font-extrabold cursor-pointer ${
+                className={`px-2 py-1 rounded text-[10.5px] font-extrabold cursor-pointer ${
                   videoChoice === 'studio' ? 'bg-[#1d4ed8] text-white' : 'text-slate-300 hover:text-white'
                 }`}
               >
-                Estúdio {activeClip.aspectRatio}
+                {activeClip.aspectRatio}
               </button>
             </div>
           )}
 
-          {attachedVideo && (
-            <a
-              href={attachedVideo.url}
-              download={attachedVideo.filename}
-              className="bg-[#050c1d] hover:bg-blue-950/60 border border-blue-500/35 text-[#38bdf8] hover:text-white px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1 transition-colors"
-            >
-              <Download className="w-3.5 h-3.5" /> Vídeo MP4
-            </a>
-          )}
-        </div>
-      </div>
-
-      {/* 2. Tone & Seller Highlight Controls */}
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
-        <div className="md:col-span-7 space-y-1">
-          <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-400 block">
-            Estilo da Legenda
-          </span>
-          <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#09132b] rounded-lg border border-blue-500/20">
-            {(Object.keys(PROMO_KIT_TONES) as PromoKitTone[]).map((toneId) => (
-              <button
-                key={toneId}
-                type="button"
-                onClick={() => {
-                  setTone(toneId);
-                  setAiCaptions(null);
-                  setEditedTextByChannel({});
-                }}
-                aria-pressed={tone === toneId}
-                className={`py-1.5 px-2 rounded-md text-center transition-colors cursor-pointer ${
-                  tone === toneId
-                    ? 'bg-[#1d4ed8] text-white'
-                    : 'text-slate-300 hover:text-white hover:bg-white/5'
-                }`}
-              >
-                <div className="text-[11px] font-extrabold truncate">
-                  {PROMO_KIT_TONES[toneId].label}
-                </div>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="md:col-span-5 space-y-1">
-          <label
-            htmlFor="promo-kit-highlight"
-            className="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-400 block"
+          <button
+            type="button"
+            onClick={() => void handleGenerateWithAi()}
+            disabled={isGeneratingAi}
+            className="bg-[#1d4ed8] hover:bg-[#2563eb] disabled:opacity-60 text-white px-3 py-1.5 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
-            Destaque Extra (opcional)
-          </label>
-          <input
-            id="promo-kit-highlight"
-            type="text"
-            maxLength={180}
-            value={highlight}
-            onChange={(e) => {
-              setHighlight(e.target.value);
-              if (!aiCaptions) {
-                setEditedTextByChannel({});
-              }
-            }}
-            placeholder="Ex.: Pneus Michelin novos, único dono..."
-            className="w-full bg-[#09132b] border border-blue-500/25 rounded-lg px-2.5 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[#4ade80]"
-          />
+            {isGeneratingAi ? (
+              <>
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                <span>Gerando IA...</span>
+              </>
+            ) : (
+              <>
+                <Sparkles className="w-3.5 h-3.5 text-[#fde047]" />
+                <span>{aiCaptions ? 'Regerar IA' : 'Melhorar com IA'}</span>
+              </>
+            )}
+          </button>
         </div>
       </div>
 
-      {/* Honest AI Status / Error Banner */}
+      {/* Honest AI Status / Error */}
       {aiError && (
         <div
           role="alert"
           className="rounded-lg bg-red-950/60 border border-red-500/45 px-3 py-2 text-xs text-red-100 flex items-start gap-2"
         >
           <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-          <span>{aiError} As legendas estruturadas abaixo continuam prontas para copiar.</span>
+          <span>{aiError} As legendas prontas abaixo continuam disponíveis.</span>
         </div>
       )}
 
       {aiCaptions && (
-        <div className="rounded-lg bg-emerald-950/40 border border-emerald-500/35 px-3 py-2 text-[11px] text-emerald-200 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-emerald-300">
           <span className="font-bold flex items-center gap-1.5">
             <Sparkles className="w-3.5 h-3.5 text-[#fde047]" />
-            Legendas geradas por IA ({aiCaptions.model || 'Gemini'})
-            {aiCaptions.usedPhotoVision ? ' com análise visual da foto' : ''}
+            Legendas geradas por IA{aiCaptions.usedPhotoVision ? ' com análise da foto' : ''}
           </span>
           <button
             type="button"
@@ -541,19 +449,19 @@ export const PromoKitPanel: React.FC<PromoKitPanelProps> = ({
               setAiCaptions(null);
               setEditedTextByChannel({});
             }}
-            className="text-[11px] font-bold text-slate-300 hover:text-white underline cursor-pointer"
+            className="text-[11px] font-bold text-slate-400 hover:text-white underline cursor-pointer"
           >
-            Voltar ao modelo padrão
+            Restaurar padrão
           </button>
         </div>
       )}
 
-      {/* 3. Channel Tabs (Facebook / Instagram / WhatsApp) */}
+      {/* Channel Tabs (Facebook / Instagram / WhatsApp) */}
       <div className="space-y-2.5">
         <div
           role="tablist"
           aria-label="Rede social do Pacote de Divulgação"
-          className="grid grid-cols-3 gap-2"
+          className="grid grid-cols-3 gap-1.5 p-1 bg-[#050c1d] rounded-lg border border-blue-500/20"
         >
           {(['facebook', 'instagram', 'whatsapp'] as PromoKitChannel[]).map((ch) => {
             const meta = CHANNEL_META[ch];
@@ -566,41 +474,29 @@ export const PromoKitPanel: React.FC<PromoKitPanelProps> = ({
                 role="tab"
                 aria-selected={selected}
                 onClick={() => setActiveChannel(ch)}
-                className={`px-2 sm:px-3 py-2 rounded-lg border text-center sm:text-left transition-colors cursor-pointer flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-2 ${
-                  selected
-                    ? `${meta.accentClass} border-transparent shadow`
-                    : 'bg-[#09132b] border-blue-500/20 text-slate-300 hover:border-blue-400/50 hover:text-white'
+                className={`py-2 px-2 rounded-md text-xs font-extrabold transition-colors cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                  selected ? meta.accentClass : 'text-slate-300 hover:text-white hover:bg-white/5'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-[11.5px] sm:text-xs font-extrabold whitespace-nowrap">
-                    {meta.label}
-                  </div>
-                  <div className="hidden sm:block text-[10px] opacity-85 truncate">{meta.hint}</div>
-                </div>
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span>{meta.label}</span>
               </button>
             );
           })}
         </div>
 
-        {/* Editable Ready-to-Paste Caption Box */}
-        <div className="space-y-1.5">
+        {/* Editable Ready-to-Paste Caption */}
+        <div className="space-y-1">
           <div className="flex items-center justify-between gap-2 text-[11px]">
-            <label
-              htmlFor="promo-kit-caption-textarea"
-              className="font-extrabold text-slate-200"
-            >
-              Legenda pronta para {CHANNEL_META[activeChannel].label} (editável)
+            <label htmlFor="promo-kit-caption-textarea" className="font-bold text-slate-300">
+              Legenda {CHANNEL_META[activeChannel].label} (editável)
             </label>
-            <span className="text-slate-400 tabular-nums">
-              {currentReadyText.length} caracteres
-            </span>
+            <span className="text-slate-400 tabular-nums">{currentReadyText.length} caract.</span>
           </div>
           <textarea
             id="promo-kit-caption-textarea"
             data-testid="promo-kit-caption-textarea"
-            rows={7}
+            rows={6}
             value={currentReadyText}
             onChange={(e) =>
               setEditedTextByChannel((prev) => ({
@@ -608,11 +504,11 @@ export const PromoKitPanel: React.FC<PromoKitPanelProps> = ({
                 [activeChannel]: e.target.value,
               }))
             }
-            className="w-full bg-[#030814] border border-blue-500/30 rounded-lg p-3 text-xs text-slate-100 leading-relaxed focus:outline-none focus:border-[#4ade80]"
+            className="w-full bg-[#030814] border border-blue-500/25 rounded-lg p-3 text-xs text-slate-100 leading-relaxed focus:outline-none focus:border-[#4ade80]"
           />
         </div>
 
-        {/* Primary One-Click Copy & Paste Action Bar */}
+        {/* Focused Primary Actions */}
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -623,12 +519,12 @@ export const PromoKitPanel: React.FC<PromoKitPanelProps> = ({
                 `Legenda ${CHANNEL_META[activeChannel].label}`
               )
             }
-            className="flex-1 min-w-[190px] bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 rounded-lg text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow transition-colors cursor-pointer"
+            className="flex-1 min-w-[175px] bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 rounded-lg text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
             {copiedKey === `copy-${activeChannel}` ? (
               <>
                 <Check className="w-4 h-4" />
-                <span>Copiado! Pronto para colar</span>
+                <span>Copiado!</span>
               </>
             ) : (
               <>
@@ -642,7 +538,7 @@ export const PromoKitPanel: React.FC<PromoKitPanelProps> = ({
             <button
               type="button"
               onClick={() => void handleCopyAndDownloadKit(activeChannel)}
-              className="bg-[#1877F2] hover:bg-[#166fe5] text-white px-4 py-2.5 rounded-lg text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow transition-colors cursor-pointer"
+              className="bg-[#1877F2] hover:bg-[#166fe5] text-white px-4 py-2.5 rounded-lg text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
               {copiedKey === `kit-${activeChannel}` ? (
                 <Check className="w-4 h-4" />
@@ -658,7 +554,7 @@ export const PromoKitPanel: React.FC<PromoKitPanelProps> = ({
               href={whatsappDirectUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="bg-[#09132b] hover:bg-emerald-950/60 border border-emerald-500/40 text-[#4ade80] px-3.5 py-2.5 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors"
+              className="bg-[#050c1d] hover:bg-emerald-950/60 border border-emerald-500/40 text-[#4ade80] px-3.5 py-2.5 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors"
             >
               <ExternalLink className="w-3.5 h-3.5" />
               <span>Abrir WhatsApp</span>
@@ -667,55 +563,95 @@ export const PromoKitPanel: React.FC<PromoKitPanelProps> = ({
         </div>
       </div>
 
-      {/* 4. Fast 1-Click Copy Strip for All 3 Channels + Complete Bundle Export */}
-      <div className="pt-3 border-t border-blue-500/20 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] font-bold text-slate-400 mr-1">Cópia rápida:</span>
-          {(['facebook', 'instagram', 'whatsapp'] as PromoKitChannel[]).map((ch) => (
-            <button
-              key={`quick-${ch}`}
-              type="button"
-              onClick={() =>
-                void handleCopyText(
-                  getChannelReadyText(ch),
-                  `quick-${ch}`,
-                  `Legenda ${CHANNEL_META[ch].label}`
-                )
-              }
-              className="px-2.5 py-1.5 rounded-md bg-[#09132b] hover:bg-blue-950/70 border border-blue-500/25 text-[11px] font-bold text-slate-200 hover:text-white inline-flex items-center gap-1 transition-colors cursor-pointer"
-            >
-              {copiedKey === `quick-${ch}` ? (
-                <Check className="w-3 h-3 text-[#4ade80]" />
-              ) : (
-                <Copy className="w-3 h-3 text-[#38bdf8]" />
-              )}
-              <span>{CHANNEL_META[ch].label}</span>
-            </button>
-          ))}
-        </div>
+      {/* Collapsible Secondary Options: Tone, Highlight, Copy All & .txt */}
+      <div className="border-t border-blue-500/15 pt-2.5">
+        <button
+          type="button"
+          onClick={() => setShowCaptionOptions((prev) => !prev)}
+          aria-expanded={showCaptionOptions}
+          className="w-full flex items-center justify-between text-[11.5px] font-bold text-slate-300 hover:text-white cursor-pointer py-1"
+        >
+          <span>Tom da legenda, destaque extra e exportar todas (.txt)</span>
+          <ChevronDown
+            className={`w-3.5 h-3.5 text-slate-400 transition-transform ${
+              showCaptionOptions ? 'rotate-180' : ''
+            }`}
+          />
+        </button>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={handleCopyAllBundle}
-            className="px-2.5 py-1.5 rounded-md bg-[#09132b] hover:bg-white/10 border border-blue-500/25 text-[11px] font-bold text-slate-200 inline-flex items-center gap-1 transition-colors cursor-pointer"
-          >
-            {copiedKey === 'copy-all' ? (
-              <Check className="w-3 h-3 text-[#4ade80]" />
-            ) : (
-              <Copy className="w-3 h-3" />
-            )}
-            <span>Copiar Todas (3 Redes)</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleDownloadAllCaptionsTxt}
-            className="px-2.5 py-1.5 rounded-md bg-[#09132b] hover:bg-white/10 border border-blue-500/25 text-[11px] font-bold text-[#fde047] inline-flex items-center gap-1 transition-colors cursor-pointer"
-          >
-            <FileText className="w-3 h-3" />
-            <span>Baixar Legendas (.txt)</span>
-          </button>
-        </div>
+        {showCaptionOptions && (
+          <div className="pt-2.5 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+              <div className="sm:col-span-6 space-y-1">
+                <span className="text-[10.5px] font-bold text-slate-400 block">Tom</span>
+                <div className="grid grid-cols-3 gap-1 p-1 bg-[#050c1d] rounded-lg border border-blue-500/20">
+                  {(Object.keys(PROMO_KIT_TONES) as PromoKitTone[]).map((toneId) => (
+                    <button
+                      key={toneId}
+                      type="button"
+                      onClick={() => {
+                        setTone(toneId);
+                        setAiCaptions(null);
+                        setEditedTextByChannel({});
+                      }}
+                      aria-pressed={tone === toneId}
+                      className={`py-1.5 px-2 rounded text-[11px] font-extrabold transition-colors cursor-pointer truncate ${
+                        tone === toneId
+                          ? 'bg-[#1d4ed8] text-white'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {PROMO_KIT_TONES[toneId].label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="sm:col-span-6 space-y-1">
+                <label htmlFor="promo-kit-highlight" className="text-[10.5px] font-bold text-slate-400 block">
+                  Destaque extra (opcional)
+                </label>
+                <input
+                  id="promo-kit-highlight"
+                  type="text"
+                  maxLength={180}
+                  value={highlight}
+                  onChange={(e) => {
+                    setHighlight(e.target.value);
+                    if (!aiCaptions) {
+                      setEditedTextByChannel({});
+                    }
+                  }}
+                  placeholder="Ex.: Pneus Michelin novos, único dono..."
+                  className="w-full bg-[#050c1d] border border-blue-500/25 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[#4ade80]"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleCopyAllBundle}
+                className="px-2.5 py-1.5 rounded-md bg-[#050c1d] hover:bg-white/10 border border-blue-500/25 text-[11px] font-bold text-slate-200 inline-flex items-center gap-1 cursor-pointer"
+              >
+                {copiedKey === 'copy-all' ? (
+                  <Check className="w-3 h-3 text-[#4ade80]" />
+                ) : (
+                  <Copy className="w-3 h-3" />
+                )}
+                <span>Copiar Todas (3 Redes)</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadAllCaptionsTxt}
+                className="px-2.5 py-1.5 rounded-md bg-[#050c1d] hover:bg-white/10 border border-blue-500/25 text-[11px] font-bold text-[#fde047] inline-flex items-center gap-1 cursor-pointer"
+              >
+                <FileText className="w-3 h-3" />
+                <span>Baixar Legendas (.txt)</span>
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </section>
   );

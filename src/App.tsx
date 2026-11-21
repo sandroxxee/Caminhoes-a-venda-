@@ -4,8 +4,9 @@ import { Header } from './components/Header';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { ToastContainer } from './components/ToastContainer';
-import { Megaphone, X } from 'lucide-react';
+import { Megaphone, X, Lock, ShieldAlert, LogIn, UserPlus, ArrowLeft } from 'lucide-react';
 import { routeLoaders, scheduleIdleRoutePrefetch } from './utils/routePrefetch';
+import { checkRouteAccess } from './utils/accessControl';
 
 // Keep Home eager for fastest initial paint; lazy-load all other routes on demand
 import { Home } from './pages/Home';
@@ -77,7 +78,7 @@ const RouteLoadingFallback: React.FC = () => (
 );
 
 const RouterContent: React.FC = () => {
-  const { activeRoute, navigate, globalBanner } = useApp();
+  const { activeRoute, navigate, showToast, globalBanner, currentUser, userRole } = useApp();
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const [cookiesAccepted, setCookiesAccepted] = useState(
     () => localStorage.getItem('cv_cookie_consent') === 'true'
@@ -107,8 +108,98 @@ const RouterContent: React.FC = () => {
 
   const rawRoute = activeRoute || window.location.pathname;
   const currentPath = rawRoute.split('?')[0];
+  const routeAccess = checkRouteAccess(currentPath, currentUser, userRole);
+
+  // Automatic redirect for granularly protected routes (e.g., /painel/anuncios -> /login)
+  useEffect(() => {
+    if (!routeAccess.allowed && routeAccess.redirectTo) {
+      showToast(
+        routeAccess.redirectReason === 'unauthenticated'
+          ? 'Faça login com uma conta de Revenda para acessar o gerenciamento de anúncios.'
+          : 'Acesso restrito: apenas contas com perfil Revenda podem gerenciar anúncios.',
+        'warning'
+      );
+      navigate(routeAccess.redirectTo);
+    }
+  }, [routeAccess, navigate, showToast]);
 
   const renderPage = () => {
+    if (!routeAccess.allowed) {
+      if (routeAccess.redirectTo) {
+        return (
+          <div
+            data-testid="route-redirecting"
+            role="status"
+            className="max-w-xl mx-auto px-4 py-16 text-center space-y-3 text-slate-300"
+          >
+            <div className="w-8 h-8 mx-auto rounded-full border-3 border-blue-500/30 border-t-[#38bdf8] animate-spin" />
+            <p className="text-xs font-bold">Redirecionando para a página de login...</p>
+          </div>
+        );
+      }
+
+      return (
+        <div
+          data-testid="route-access-guard"
+          className="max-w-xl mx-auto px-4 py-16"
+        >
+          <div className="bg-[#09132b] border border-blue-500/35 rounded-3xl p-8 text-center space-y-5 shadow-2xl">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-blue-600/20 border border-blue-400/35 flex items-center justify-center">
+              {routeAccess.reason === 'unauthenticated' ? (
+                <Lock className="w-7 h-7 text-[#38bdf8]" />
+              ) : (
+                <ShieldAlert className="w-7 h-7 text-[#fde047]" />
+              )}
+            </div>
+            <div className="space-y-2">
+              <span className="inline-block text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-md bg-blue-950/80 border border-blue-500/30 text-[#38bdf8]">
+                Perfil necessário: {routeAccess.requiredRolesLabel}
+              </span>
+              <h1 className="text-xl sm:text-2xl font-black text-white">{routeAccess.title}</h1>
+              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                {routeAccess.description}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              {routeAccess.reason === 'unauthenticated' ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/login')}
+                    className="px-5 py-3 rounded-xl bg-[#1877f2] hover:bg-[#1465d1] text-white text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer shadow-lg"
+                  >
+                    <LogIn className="w-4 h-4" /> Entrar na Conta
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/cadastro')}
+                    className="px-5 py-3 rounded-xl bg-[#25d366] hover:bg-[#1fb858] text-white text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer shadow-lg"
+                  >
+                    <UserPlus className="w-4 h-4" /> Criar Conta Grátis
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => navigate('/painel')}
+                  className="px-5 py-3 rounded-xl bg-[#1877f2] hover:bg-[#1465d1] text-white text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer shadow-lg"
+                >
+                  <ArrowLeft className="w-4 h-4" /> Voltar ao Meu Painel
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => navigate('/')}
+                className="px-4 py-3 rounded-xl bg-[#050c1d] hover:bg-slate-800 border border-blue-500/30 text-slate-200 text-xs font-bold cursor-pointer"
+              >
+                Ir para o Início
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     if (currentPath === '/') return <Home />;
     if (currentPath.startsWith('/caminhoes/')) {
       const id = currentPath.split('/')[2];
