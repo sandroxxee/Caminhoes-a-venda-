@@ -322,3 +322,28 @@ export async function extractListingFromDescriptionWithAi(
     };
   }
 }
+
+export async function generatePaidAdsCampaignWithAi(
+  payload: import('../utils/paidAdsIntelligence').PaidAdsCampaignRequestPayload
+): Promise<Partial<import('../utils/paidAdsIntelligence').PaidAdsAiCampaignResult> & { error?: string }> {
+  try {
+    const response = await fetch('/api/gemini/paid-ads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      return {
+        error: data.error || 'Não foi possível gerar a inteligência de tráfego pago com a IA.',
+      };
+    }
+    return data;
+  } catch (error: any) {
+    console.error('Erro ao gerar campanha de tráfego pago com IA:', error);
+    return {
+      error: error?.message || 'Erro de conexão com o servidor de IA.',
+    };
+  }
+}
+

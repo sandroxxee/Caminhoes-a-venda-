@@ -5,11 +5,32 @@
   :root {
     --font-display: 'Outfit', system-ui, sans-serif;
     --font-body: 'Plus Jakarta Sans', system-ui, sans-serif;
+    color-scheme: light;
+    --app-bg: #ffffff;
+    --app-bg-alt: #f8fafc;
+    --app-surface: #ffffff;
+    --app-surface-muted: #f1f5f9;
+    --app-text: #0f172a;
+    --app-text-secondary: #334155;
+    --app-text-muted: #64748b;
+    --app-border: #e2e8f0;
+  }
+
+  .dark {
+    color-scheme: dark;
+    --app-bg: #040a18;
+    --app-bg-alt: #030713;
+    --app-surface: #09132b;
+    --app-surface-muted: #050c1d;
+    --app-text: #ffffff;
+    --app-text-secondary: #e2e8f0;
+    --app-text-muted: #94a3b8;
+    --app-border: rgba(59, 130, 246, 0.3);
   }
 
   body {
-    background-color: #030816;
-    color: #ffffff;
+    background-color: var(--app-bg);
+    color: var(--app-text);
     font-family: var(--font-body);
     overflow-x: hidden;
     -webkit-font-smoothing: antialiased;
@@ -23,7 +44,37 @@
   }
 }
 
+.site-container {
+  width: 100%;
+  max-width: 1920px;
+  margin-inline: auto;
+  padding-inline: 0.75rem;
+}
+
+@media (min-width: 640px) {
+  .site-container {
+    padding-inline: 1.5rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .site-container {
+    padding-inline: 2.25rem;
+  }
+}
+
+@media (min-width: 1536px) {
+  .site-container {
+    padding-inline: 3rem;
+  }
+}
+
 .text-crisp {
+  text-shadow: none;
+}
+
+.dark .text-crisp,
+.text-crisp-hero {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85), 0 0 10px rgba(3, 8, 22, 0.45);
 }
 
@@ -49,8 +100,67 @@
   contain: layout style paint;
 }
 
+/* Mobile-first listing card & row performance optimizations */
+.truck-card-perf {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 360px;
+  contain: layout style paint;
+  will-change: transform;
+}
+
+.truck-row-perf {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 132px;
+  contain: layout style paint;
+  will-change: transform;
+}
+
+.truck-card-media {
+  will-change: transform;
+}
+
+/* GPU-composited skeleton shimmer (no layout/paint thrashing) */
+@keyframes skeleton-shimmer-sweep {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+.skeleton-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.skeleton-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translate3d(-100%, 0, 0);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(15, 23, 42, 0.06) 50%,
+    transparent 100%
+  );
+  animation: skeleton-shimmer-sweep 1.35s cubic-bezier(0.2, 0, 0, 1) infinite;
+  will-change: transform;
+  pointer-events: none;
+}
+
+.dark .skeleton-shimmer::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(56, 189, 248, 0.14) 50%,
+    transparent 100%
+  );
+}
+
 /* ============================================================================
-   MODERN GPU-COMPOSITED BUTTON HOVER EFFECTS (Zero-Lag, 60fps)
+   ULTRA-SMOOTH BUTTON HOVER EFFECTS (Zero-Jitter, Zero-Repaint, 60fps)
    ============================================================================ */
 
 /* Global keyboard focus & tactile feedback */
@@ -60,73 +170,53 @@ a[role="button"] {
 }
 
 button:not(:disabled):focus-visible {
-  outline: 2px solid rgba(56, 189, 248, 0.85);
+  outline: 2px solid rgba(37, 99, 235, 0.85);
   outline-offset: 2px;
 }
 
-/* 1. Primary CTA with diagonal metallic light sheen & springy lift */
+.dark button:not(:disabled):focus-visible {
+  outline: 2px solid rgba(56, 189, 248, 0.85);
+}
+
+/* 1. Primary CTA: stationary hitbox (no edge jitter), fast opacity sheen + crisp press */
 .btn-modern-cta {
   position: relative;
   overflow: hidden;
   isolation: isolate;
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-              box-shadow 220ms ease,
-              filter 180ms ease;
+  transition: transform 120ms cubic-bezier(0.2, 0, 0, 1),
+              background-color 140ms ease-out;
 }
 
 .btn-modern-cta::after {
   content: "";
   position: absolute;
-  top: -15%;
-  left: -75%;
-  width: 55%;
-  height: 130%;
-  background: linear-gradient(
-    110deg,
-    transparent 0%,
-    rgba(255, 255, 255, 0.08) 35%,
-    rgba(255, 255, 255, 0.42) 50%,
-    rgba(255, 255, 255, 0.08) 65%,
-    transparent 100%
-  );
-  transform: translateX(0) skewX(-22deg);
+  inset: 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0) 65%);
   pointer-events: none;
   opacity: 0;
-  transition: transform 560ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
-}
-
-.btn-modern-cta:hover:not(:disabled) {
-  transform: translateY(-2px) scale(1.015);
-  filter: brightness(1.06);
+  transition: opacity 140ms ease-out;
 }
 
 .btn-modern-cta:hover:not(:disabled)::after {
   opacity: 1;
-  transform: translateX(340%) skewX(-22deg);
 }
 
 .btn-modern-cta:active:not(:disabled) {
-  transform: translateY(0) scale(0.97);
+  transform: scale(0.975);
 }
 
-.btn-modern-cta-green:hover:not(:disabled) {
-  box-shadow: 0 10px 28px rgba(34, 197, 94, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.45);
-}
-
+.btn-modern-cta-green:hover:not(:disabled),
 .btn-modern-cta-blue:hover:not(:disabled) {
-  box-shadow: 0 10px 28px rgba(56, 189, 248, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  /* Keep elevation static to avoid shadow-repaint lag on hover */
 }
 
-/* 2. Header Navigation tile with glass lift & center-expanding glowing bar */
+/* 2. Header Navigation tile: stationary hitbox + crisp center-expanding underline */
 .btn-modern-nav {
   position: relative;
   overflow: hidden;
-  border: 1px solid transparent;
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
-              background-color 180ms ease,
-              border-color 180ms ease,
-              box-shadow 220ms ease,
-              color 180ms ease;
+  border: none;
+  transition: background-color 140ms ease-out,
+              color 140ms ease-out;
 }
 
 .btn-modern-nav::after {
@@ -137,19 +227,16 @@ button:not(:disabled):focus-visible {
   bottom: 3px;
   height: 2.5px;
   border-radius: 9999px;
-  background: linear-gradient(90deg, transparent, #38bdf8, #93c5fd, #38bdf8, transparent);
-  box-shadow: 0 0 10px rgba(56, 189, 248, 0.85);
+  background: linear-gradient(90deg, transparent, #2563eb, #38bdf8, #2563eb, transparent);
   transform: scaleX(0);
   transform-origin: center;
   opacity: 0;
-  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+  transition: transform 150ms cubic-bezier(0.2, 0, 0, 1), opacity 130ms ease-out;
   pointer-events: none;
 }
 
-.btn-modern-nav:hover {
-  transform: translateY(-2px);
-  border-color: rgba(56, 189, 248, 0.4);
-  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.55), 0 0 16px rgba(56, 189, 248, 0.22);
+.dark .btn-modern-nav::after {
+  background: linear-gradient(90deg, transparent, #38bdf8, #93c5fd, #38bdf8, transparent);
 }
 
 .btn-modern-nav:hover::after {
@@ -158,61 +245,57 @@ button:not(:disabled):focus-visible {
 }
 
 .btn-modern-nav:active {
-  transform: translateY(0) scale(0.96);
+  transform: scale(0.97);
 }
 
 .btn-modern-nav-gold::after {
+  background: linear-gradient(90deg, transparent, #d97706, #f59e0b, #d97706, transparent);
+}
+
+.dark .btn-modern-nav-gold::after {
   background: linear-gradient(90deg, transparent, #facc15, #fef08a, #facc15, transparent);
-  box-shadow: 0 0 10px rgba(250, 204, 21, 0.85);
 }
 
-.btn-modern-nav-gold:hover {
-  border-color: rgba(250, 204, 21, 0.48);
-  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.55), 0 0 16px rgba(250, 204, 21, 0.24);
-}
-
-/* 3. Category 3D tile with radial spotlight glow & bottom laser underline */
+/* 3. Category 3D tile: stationary hitbox + subtle radial spotlight + bottom laser line */
 .btn-modern-cat {
   position: relative;
   overflow: hidden;
-  border: 1px solid transparent;
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-              background-color 180ms ease,
-              border-color 200ms ease,
-              box-shadow 220ms ease;
+  border: none;
+  transition: background-color 140ms ease-out;
 }
 
 .btn-modern-cat::before {
   content: "";
   position: absolute;
   inset: 0;
-  background: radial-gradient(circle at 50% 35%, rgba(56, 189, 248, 0.22) 0%, rgba(29, 78, 216, 0.08) 45%, transparent 72%);
+  background: radial-gradient(circle at 50% 38%, rgba(37, 99, 235, 0.08) 0%, rgba(59, 130, 246, 0.02) 48%, transparent 72%);
   opacity: 0;
-  transition: opacity 220ms ease;
+  transition: opacity 150ms ease-out;
   pointer-events: none;
+}
+
+.dark .btn-modern-cat::before {
+  background: radial-gradient(circle at 50% 38%, rgba(56, 189, 248, 0.16) 0%, rgba(29, 78, 216, 0.04) 48%, transparent 72%);
 }
 
 .btn-modern-cat::after {
   content: "";
   position: absolute;
-  left: 20%;
-  right: 20%;
+  left: 22%;
+  right: 22%;
   bottom: 2px;
   height: 2px;
   border-radius: 9999px;
-  background: linear-gradient(90deg, transparent, #38bdf8, #fde047, #38bdf8, transparent);
+  background: linear-gradient(90deg, transparent, #2563eb, #38bdf8, #2563eb, transparent);
   transform: scaleX(0);
   transform-origin: center;
   opacity: 0;
-  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+  transition: transform 150ms cubic-bezier(0.2, 0, 0, 1), opacity 130ms ease-out;
   pointer-events: none;
 }
 
-.btn-modern-cat:hover {
-  transform: translateY(-3px);
-  background-color: rgba(14, 32, 74, 0.65);
-  border-color: rgba(56, 189, 248, 0.42);
-  box-shadow: 0 10px 24px rgba(2, 6, 23, 0.6), 0 0 18px rgba(56, 189, 248, 0.2);
+.dark .btn-modern-cat::after {
+  background: linear-gradient(90deg, transparent, #38bdf8, #fde047, #38bdf8, transparent);
 }
 
 .btn-modern-cat:hover::before,
@@ -225,72 +308,56 @@ button:not(:disabled):focus-visible {
 }
 
 .btn-modern-cat:active {
-  transform: translateY(-1px) scale(0.96);
+  transform: scale(0.975);
 }
 
-/* 4. Secondary pill / outline action button with edge glow & sheen */
+/* 4. Secondary action button: stationary hitbox + fast surface highlight */
 .btn-modern-pill {
   position: relative;
   overflow: hidden;
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
-              background-color 180ms ease,
-              border-color 180ms ease,
-              color 180ms ease,
-              box-shadow 200ms ease;
+  transition: background-color 140ms ease-out,
+              color 140ms ease-out,
+              transform 120ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .btn-modern-pill::after {
   content: "";
   position: absolute;
-  top: 0;
-  left: -80%;
-  width: 50%;
-  height: 100%;
-  background: linear-gradient(105deg, transparent 0%, rgba(56, 189, 248, 0.24) 50%, transparent 100%);
-  transform: skewX(-20deg);
+  inset: 0;
+  background: rgba(56, 189, 248, 0.1);
   pointer-events: none;
   opacity: 0;
-  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
-}
-
-.btn-modern-pill:hover:not(:disabled) {
-  transform: translateY(-1.5px);
-  border-color: rgba(56, 189, 248, 0.75);
-  box-shadow: 0 6px 20px rgba(37, 99, 235, 0.35), 0 0 12px rgba(56, 189, 248, 0.25);
+  transition: opacity 140ms ease-out;
 }
 
 .btn-modern-pill:hover:not(:disabled)::after {
   opacity: 1;
-  transform: translateX(380%) skewX(-20deg);
 }
 
 .btn-modern-pill:active:not(:disabled) {
-  transform: translateY(0) scale(0.97);
+  transform: scale(0.975);
 }
 
-/* 5. Circular / compact icon button with elastic spring pop */
+/* 5. Circular / compact icon button: centered scale without positional jump */
 .btn-modern-icon {
-  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
-              background-color 180ms ease,
-              border-color 180ms ease,
-              box-shadow 200ms ease;
+  transition: transform 140ms cubic-bezier(0.2, 0, 0, 1),
+              background-color 140ms ease-out;
 }
 
 .btn-modern-icon:hover {
-  transform: scale(1.13) translateY(-1px);
-  box-shadow: 0 6px 16px rgba(56, 189, 248, 0.38);
+  transform: scale(1.08);
 }
 
 .btn-modern-icon:active {
-  transform: scale(0.92);
+  transform: scale(0.94);
 }
 
-/* 6. Footer & text navigation links with animated underline & gentle glide */
+/* 6. Footer & text navigation links: stationary hitbox + crisp underline reveal */
 .btn-modern-link {
   position: relative;
   display: inline-flex;
   align-items: center;
-  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), color 160ms ease;
+  transition: color 140ms ease-out;
 }
 
 .btn-modern-link::after {
@@ -301,28 +368,33 @@ button:not(:disabled):focus-visible {
   bottom: -2px;
   height: 1.5px;
   border-radius: 9999px;
-  background: linear-gradient(90deg, #38bdf8, #fde047);
+  background: linear-gradient(90deg, #1d4ed8, #38bdf8);
   transform: scaleX(0);
   transform-origin: left;
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 150ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-.btn-modern-link:hover {
-  transform: translateX(4px);
+.dark .btn-modern-link::after {
+  background: linear-gradient(90deg, #38bdf8, #fde047);
 }
 
 .btn-modern-link:hover::after {
   transform: scaleX(1);
 }
 
-/* 7. Studio-lit 3D icon optical clarity & luminous icon pedestal */
+/* 7. Studio-lit 3D icon optical clarity — static filter (never animated!), single GPU transform */
 .icon-3d-img {
-  filter: contrast(1.07) saturate(1.14) drop-shadow(0 5px 8px rgba(2, 6, 23, 0.72));
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), filter 220ms ease;
+  filter: drop-shadow(0 3px 5px rgba(15, 23, 42, 0.16));
+  transition: transform 150ms cubic-bezier(0.2, 0, 0, 1);
+  will-change: transform;
+}
+
+.dark .icon-3d-img {
+  filter: drop-shadow(0 4px 6px rgba(2, 6, 23, 0.65));
 }
 
 .group:hover .icon-3d-img {
-  filter: contrast(1.1) saturate(1.22) drop-shadow(0 8px 14px rgba(56, 189, 248, 0.42));
+  transform: scale(1.07);
 }
 
 .icon-3d-stage {
@@ -330,29 +402,27 @@ button:not(:disabled):focus-visible {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 1rem;
-  background: radial-gradient(circle at 50% 30%, rgba(56, 189, 248, 0.16), rgba(15, 23, 42, 0.55) 75%);
-  border: 1px solid rgba(96, 165, 250, 0.2);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 6px 14px rgba(2, 6, 23, 0.45);
-  transition: border-color 200ms ease, background-color 200ms ease, box-shadow 220ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  background: transparent;
+  border: none;
+  box-shadow: none;
 }
 
 .group:hover .icon-3d-stage {
-  border-color: rgba(56, 189, 248, 0.55);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 8px 20px rgba(37, 99, 235, 0.35);
-  transform: translateY(-2px);
+  background: transparent;
+  border: none;
+  box-shadow: none;
 }
 
 .nav-glass-dock {
-  background: linear-gradient(180deg, rgba(10, 24, 56, 0.86) 0%, rgba(5, 13, 34, 0.92) 100%);
-  border: 1px solid rgba(96, 165, 250, 0.24);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 24px rgba(2, 6, 23, 0.45);
+  background: transparent;
+  border: none;
+  box-shadow: none;
 }
 
 .cat-glass-tray {
-  background: linear-gradient(180deg, rgba(10, 23, 52, 0.88) 0%, rgba(5, 12, 30, 0.94) 100%);
-  border: 1px solid rgba(56, 189, 248, 0.22);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 14px 32px rgba(2, 6, 23, 0.55);
+  background: transparent;
+  border: none;
+  box-shadow: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -369,9 +439,17 @@ button:not(:disabled):focus-visible {
   .btn-modern-link,
   .btn-modern-link::after,
   .icon-3d-img,
-  .icon-3d-stage {
+  .icon-3d-stage,
+  .skeleton-shimmer::after {
     transition: none !important;
+    animation: none !important;
     transform: none !important;
+  }
+
+  .truck-card-perf,
+  .truck-row-perf,
+  .truck-card-media {
+    will-change: auto;
   }
 }
 

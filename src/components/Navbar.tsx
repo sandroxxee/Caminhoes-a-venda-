@@ -26,8 +26,11 @@ export const Navbar: React.FC = memo(() => {
   const { navigate, prefetch, activeRoute } = useApp();
 
   return (
-    <nav aria-label="Categorias" className="bg-[#050d22] border-b border-blue-500/25 py-2 shadow-md">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <nav
+      aria-label="Categorias"
+      className="bg-white border-b border-slate-200/80 dark:bg-[#050d22] dark:border-transparent py-2 shadow-xs dark:shadow-md transition-colors duration-150"
+    >
+      <div className="site-container">
         <div className="flex items-center justify-between gap-2 overflow-x-auto scrollbar-none">
           {NAV_CATEGORIES.map((cat) => {
             const Icon = cat.icon;
@@ -39,18 +42,20 @@ export const Navbar: React.FC = memo(() => {
                 onClick={() => navigate(cat.path)}
                 onPointerEnter={() => prefetch(cat.path)}
                 onFocus={() => prefetch(cat.path)}
-                className={`btn-modern-cat flex flex-col items-center justify-center min-w-[112px] py-1.5 px-2.5 rounded-xl text-white group shrink-0 cursor-pointer ${
+                className={`btn-modern-cat flex flex-col items-center justify-center min-w-[112px] py-1.5 px-2.5 rounded-xl group shrink-0 cursor-pointer ${
                   isActive
-                    ? 'bg-blue-700/35 border-blue-400/55 shadow-[0_0_16px_rgba(56,189,248,0.22)]'
-                    : 'bg-transparent'
+                    ? 'bg-blue-50 text-[#1d4ed8] dark:bg-blue-700/35 dark:text-[#fde047] dark:shadow-[0_0_16px_rgba(56,189,248,0.18)]'
+                    : 'bg-transparent text-slate-800 dark:text-white'
                 }`}
               >
-                <div className="icon-3d-stage mb-1 w-14 h-10 transform-gpu relative z-10">
-                  <Icon className="w-12 h-8.5 group-hover:scale-115 group-hover:-translate-y-0.5 transition-transform duration-200" />
+                <div className="icon-3d-stage mb-1 w-14 h-10 relative z-10">
+                  <Icon className="w-12 h-8.5" />
                 </div>
                 <span
                   className={`text-xs font-bold tracking-wide whitespace-nowrap text-crisp transition-colors duration-150 relative z-10 ${
-                    isActive ? 'text-[#fde047]' : 'text-slate-100 group-hover:text-[#fde047]'
+                    isActive
+                      ? 'text-[#1d4ed8] dark:text-[#fde047]'
+                      : 'text-slate-700 group-hover:text-[#1d4ed8] dark:text-slate-100 dark:group-hover:text-[#fde047]'
                   }`}
                 >
                   {cat.label}

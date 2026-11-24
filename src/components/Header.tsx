@@ -1,7 +1,7 @@
 import React, { useState, memo } from 'react';
 import { useApp } from '../context/AppContext';
 import type { AccessMode } from '../types';
-import { Phone, Mail, Menu, X, LogOut, UserPlus, LogIn, ShieldCheck } from 'lucide-react';
+import { Phone, Mail, Menu, X, LogOut, UserPlus, LogIn, ShieldCheck, Sun, Moon } from 'lucide-react';
 import {
   Icon3DHome,
   Icon3DAnnounce,
@@ -31,6 +31,8 @@ export const Header: React.FC = memo(() => {
     prefetch,
     activeRoute,
     siteSettings,
+    darkMode,
+    toggleTheme,
   } = useApp();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -45,55 +47,77 @@ export const Header: React.FC = memo(() => {
   const isAdmin = cleanRoute.startsWith('/admin');
 
   const navItemClass = (active: boolean, gold = false) =>
-    `btn-modern-nav ${gold ? 'btn-modern-nav-gold' : ''} relative flex flex-col items-center justify-center min-w-[74px] xl:min-w-[80px] h-[62px] px-2.5 rounded-xl text-[12px] font-bold tracking-wide cursor-pointer group shrink-0 ${
+    `btn-modern-nav ${gold ? 'btn-modern-nav-gold' : ''} relative flex flex-col items-center justify-center min-w-[74px] xl:min-w-[82px] h-[60px] px-3 rounded-xl text-[12px] font-bold tracking-wide cursor-pointer group shrink-0 ${
       active
-        ? 'bg-gradient-to-b from-[#1d4ed8]/95 to-[#1e3a8a]/95 text-white border-blue-400/50 shadow-[0_4px_20px_rgba(37,99,235,0.52),inset_0_1px_0_rgba(255,255,255,0.22)]'
+        ? 'bg-blue-50 text-[#1d4ed8] dark:bg-gradient-to-b dark:from-[#1d4ed8]/90 dark:to-[#1e3a8a]/90 dark:text-white dark:shadow-[0_4px_18px_rgba(37,99,235,0.45)]'
         : gold
-          ? 'bg-transparent hover:bg-white/8 text-[#fde047]'
-          : 'bg-transparent hover:bg-white/8 text-slate-100 hover:text-white'
+          ? 'bg-transparent text-amber-700 hover:bg-amber-50 dark:hover:bg-white/8 dark:text-[#fde047]'
+          : 'bg-transparent text-slate-700 hover:bg-slate-100 hover:text-slate-950 dark:hover:bg-white/8 dark:text-slate-100 dark:hover:text-white'
     }`;
 
   return (
-    <header className="sticky top-0 z-50 bg-[#03091a]/98 border-b border-blue-500/30 shadow-[0_8px_32px_rgba(0,0,0,0.72)] transform-gpu">
+    <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-slate-200/90 shadow-[0_4px_20px_rgba(15,23,42,0.06)] dark:bg-[#03091a] dark:border-blue-950/60 dark:shadow-[0_8px_32px_rgba(0,0,0,0.65)] transform-gpu transition-colors duration-150">
       {/* Slim Top Utility Bar */}
-      <div className="bg-[#020612] border-b border-blue-950/90 text-white text-xs py-1.5 px-4">
-        <div className="max-w-7xl mx-auto flex flex-wrap justify-between items-center gap-2">
+      <div className="bg-slate-50 border-b border-slate-200/80 text-slate-700 dark:bg-[#020612] dark:border-blue-950/60 dark:text-white text-xs py-1.5">
+        <div className="site-container flex flex-wrap justify-between items-center gap-2">
           <div className="flex items-center gap-4">
             <a
               href={`tel:${siteSettings.phone.replace(/\D/g, '')}`}
-              className="flex items-center gap-1.5 font-bold text-white hover:text-[#facc15] transition-colors"
+              className="flex items-center gap-1.5 font-bold text-slate-900 hover:text-[#1d4ed8] dark:text-white dark:hover:text-[#facc15] transition-colors"
             >
-              <Phone className="w-3.5 h-3.5 text-[#facc15] fill-[#facc15]" />
+              <Phone className="w-3.5 h-3.5 text-[#1d4ed8] fill-[#1d4ed8] dark:text-[#facc15] dark:fill-[#facc15]" />
               <span className="tabular-nums tracking-wide">{siteSettings.phone}</span>
             </a>
-            <span className="text-slate-500 hidden sm:inline">|</span>
+            <span className="text-slate-300 dark:text-slate-500 hidden sm:inline">|</span>
             <a
               href={`mailto:${siteSettings.email}`}
-              className="hidden sm:flex items-center gap-1.5 font-semibold text-slate-100 hover:text-white transition-colors"
+              className="hidden sm:flex items-center gap-1.5 font-semibold text-slate-700 hover:text-[#1d4ed8] dark:text-slate-100 dark:hover:text-white transition-colors"
             >
-              <Mail className="w-3.5 h-3.5 text-[#facc15]" />
+              <Mail className="w-3.5 h-3.5 text-[#1d4ed8] dark:text-[#facc15]" />
               <span>{siteSettings.email}</span>
             </a>
           </div>
 
-          <div className="flex items-center gap-2.5 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
             {currentUser ? (
               <span
                 data-testid="header-user-status"
-                className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md border text-[11px] font-bold ${permissions.badgeClass}`}
+                className="hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 text-[11px] font-bold text-slate-700 dark:text-slate-200"
               >
-                <ShieldCheck className="w-3 h-3" />
+                <ShieldCheck className="w-3 h-3 text-[#1d4ed8] dark:text-[#facc15]" />
                 <span className="max-w-[160px] truncate">{currentUser.nome}</span>
                 <span className="opacity-75">· {permissions.shortLabel}</span>
               </span>
             ) : (
               <span
                 data-testid="header-user-status"
-                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md border border-slate-700 bg-slate-900/80 text-slate-300 text-[11px] font-bold"
+                className="hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 text-slate-600 dark:text-slate-300 text-[11px] font-bold"
               >
                 Visitante (Deslogado)
               </span>
             )}
+
+            {/* Theme Switcher: Fundo Branco vs Navy Escuro */}
+            <button
+              type="button"
+              data-testid="theme-toggle-btn"
+              onClick={toggleTheme}
+              aria-label={darkMode ? 'Alternar para Fundo Branco' : 'Alternar para Navy Escuro'}
+              title={darkMode ? 'Alternar para Fundo Branco (Claro)' : 'Alternar para Navy Escuro'}
+              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md border text-[11px] font-bold cursor-pointer transition-colors bg-white border-slate-300 text-slate-800 hover:bg-slate-100 dark:bg-[#0b1836] dark:border-blue-500/35 dark:text-[#fde047] dark:hover:bg-[#132856]"
+            >
+              {darkMode ? (
+                <>
+                  <Sun className="w-3 h-3 text-[#fde047]" />
+                  <span>Fundo Branco</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="w-3 h-3 text-[#1d4ed8]" />
+                  <span>Navy Escuro</span>
+                </>
+              )}
+            </button>
 
             <svg viewBox="0 0 28 20" className="w-6 h-4 rounded-[2px] shadow-sm shrink-0" aria-label="Brasil">
               <rect width="28" height="20" fill="#009c3b" />
@@ -102,27 +126,27 @@ export const Header: React.FC = memo(() => {
               <path d="M10.1 9.5C12.8 8.7 15.6 9.3 17.9 10.8" stroke="#FFFFFF" strokeWidth="1" fill="none" />
             </svg>
 
-            <div className="flex items-center gap-1 bg-[#0b1836] px-2.5 py-0.5 rounded-md border border-blue-400/40">
+            <div className="flex items-center gap-1 bg-white border border-slate-300 dark:bg-[#0b1836] dark:border-transparent px-2.5 py-0.5 rounded-md">
               <select
                 data-testid="role-switcher-select"
                 value={accessMode}
                 onChange={(e) => switchRole(e.target.value as AccessMode)}
                 aria-label="Selecionar perfil de acesso"
-                className="bg-transparent text-white text-[11px] font-bold focus:outline-none cursor-pointer"
+                className="bg-transparent text-slate-900 dark:text-white text-[11px] font-bold focus:outline-none cursor-pointer"
               >
-                <option value="visitante" className="bg-[#060f24] text-slate-200">
+                <option value="visitante" className="bg-white text-slate-900 dark:bg-[#060f24] dark:text-slate-200">
                   Visitante (Deslogado)
                 </option>
-                <option value="comprador" className="bg-[#060f24] text-white">
+                <option value="comprador" className="bg-white text-slate-900 dark:bg-[#060f24] dark:text-white">
                   Comprador
                 </option>
-                <option value="vendedor" className="bg-[#060f24] text-white">
+                <option value="vendedor" className="bg-white text-slate-900 dark:bg-[#060f24] dark:text-white">
                   Vendedor
                 </option>
-                <option value="revenda" className="bg-[#060f24] text-white">
+                <option value="revenda" className="bg-white text-slate-900 dark:bg-[#060f24] dark:text-white">
                   Revenda
                 </option>
-                <option value="admin" className="bg-[#060f24] text-white">
+                <option value="admin" className="bg-white text-slate-900 dark:bg-[#060f24] dark:text-white">
                   Admin
                 </option>
               </select>
@@ -133,7 +157,7 @@ export const Header: React.FC = memo(() => {
                 type="button"
                 data-testid="header-logout-btn"
                 onClick={logout}
-                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-red-950/60 hover:bg-red-900/70 border border-red-500/35 text-red-200 text-[11px] font-bold cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 dark:border-transparent dark:bg-red-950/60 dark:hover:bg-red-900/70 dark:text-red-200 text-[11px] font-bold cursor-pointer transition-colors"
                 title="Sair da conta"
               >
                 <LogOut className="w-3 h-3" />
@@ -145,25 +169,25 @@ export const Header: React.FC = memo(() => {
       </div>
 
       {/* Main Navigation Row */}
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2.5">
-        <div className="flex items-center justify-between gap-2 sm:gap-3">
+      <div className="site-container py-2.5">
+        <div className="flex items-center justify-between gap-2 sm:gap-4">
           {/* Brand Logo */}
           <button
             type="button"
             onClick={() => navigate('/')}
             className="flex items-center gap-2 sm:gap-3 text-left group min-w-0 shrink focus:outline-none cursor-pointer"
           >
-            <div className="icon-3d-stage w-12 h-10 sm:w-20 sm:h-15 px-1 sm:px-1.5 shrink-0">
-              <BrandTruckGraphic className="w-10 h-8 sm:w-18 sm:h-13 group-hover:scale-108 transition-transform duration-200" />
+            <div className="icon-3d-stage w-12 h-10 sm:w-20 sm:h-14 px-1 sm:px-1.5 shrink-0">
+              <BrandTruckGraphic className="w-10 h-8 sm:w-18 sm:h-13" />
             </div>
             <div className="min-w-0">
-              <div className="font-display italic font-black tracking-tight leading-[0.94] text-lg sm:text-[26px] text-white text-crisp whitespace-nowrap">
+              <div className="font-display italic font-black tracking-tight leading-[0.94] text-lg sm:text-[26px] text-slate-900 dark:text-white text-crisp whitespace-nowrap">
                 CAMINHÕES
               </div>
-              <div className="font-display italic font-black tracking-tight leading-[0.95] text-lg sm:text-[26px] text-[#38bdf8] text-crisp whitespace-nowrap">
+              <div className="font-display italic font-black tracking-tight leading-[0.95] text-lg sm:text-[26px] text-[#1d4ed8] dark:text-[#38bdf8] text-crisp whitespace-nowrap">
                 À VENDA
               </div>
-              <div className="hidden sm:block text-[11px] sm:text-xs text-slate-100 font-semibold tracking-wide mt-0.5 whitespace-nowrap text-crisp">
+              <div className="hidden sm:block text-[11px] sm:text-xs text-slate-600 dark:text-slate-100 font-semibold tracking-wide mt-0.5 whitespace-nowrap text-crisp">
                 {siteSettings.brandSubtitle}
               </div>
             </div>
@@ -182,7 +206,7 @@ export const Header: React.FC = memo(() => {
                 onClick={() => navigate('/')}
                 className={navItemClass(isHome)}
               >
-                <Icon3DHome className="w-8 h-8 mb-0.5 group-hover:scale-115 group-hover:-translate-y-0.5 transition-transform duration-200" />
+                <Icon3DHome className="w-8 h-8 mb-0.5" />
                 <span className="text-crisp whitespace-nowrap">Início</span>
               </button>
 
@@ -195,7 +219,7 @@ export const Header: React.FC = memo(() => {
                   onPointerEnter={() => prefetch('/caminhoes')}
                   className={navItemClass(isCatalog)}
                 >
-                  <Icon3DCaminhoes className="w-9 h-7 mb-1 group-hover:scale-115 group-hover:-translate-y-0.5 transition-transform duration-200" />
+                  <Icon3DCaminhoes className="w-9 h-7 mb-1" />
                   <span className="text-crisp whitespace-nowrap">Estoque</span>
                 </button>
               )}
@@ -209,7 +233,7 @@ export const Header: React.FC = memo(() => {
                   onPointerEnter={() => prefetch('/parcerias/revendas')}
                   className={navItemClass(isPartners)}
                 >
-                  <Icon3DStore className="w-8 h-8 mb-0.5 group-hover:scale-115 group-hover:-translate-y-0.5 transition-transform duration-200" />
+                  <Icon3DStore className="w-8 h-8 mb-0.5" />
                   <span className="text-crisp whitespace-nowrap">Revendas</span>
                 </button>
               )}
@@ -224,7 +248,7 @@ export const Header: React.FC = memo(() => {
                   onFocus={() => prefetch('/anunciar')}
                   className={navItemClass(isPublish)}
                 >
-                  <Icon3DAnnounce className="w-8 h-8 mb-0.5 group-hover:scale-115 group-hover:-translate-y-0.5 transition-transform duration-200" />
+                  <Icon3DAnnounce className="w-8 h-8 mb-0.5" />
                   <span className="text-crisp whitespace-nowrap">Anunciar</span>
                 </button>
               )}
@@ -241,7 +265,7 @@ export const Header: React.FC = memo(() => {
                 >
                   <Icon3DFavorites
                     active={favorites.length > 0}
-                    className="w-8 h-8 mb-0.5 group-hover:scale-115 group-hover:-translate-y-0.5 transition-transform duration-200"
+                    className="w-8 h-8 mb-0.5"
                   />
                   <span className="text-crisp whitespace-nowrap">Favoritos</span>
                   {favorites.length > 0 && (
@@ -262,7 +286,7 @@ export const Header: React.FC = memo(() => {
                   onFocus={() => prefetch('/painel')}
                   className={navItemClass(isPanel)}
                 >
-                  <Icon3DUser className="w-8 h-8 mb-0.5 group-hover:scale-115 group-hover:-translate-y-0.5 transition-transform duration-200" />
+                  <Icon3DUser className="w-8 h-8 mb-0.5" />
                   <span className="text-crisp whitespace-nowrap">Painel</span>
                 </button>
               ) : (
@@ -274,7 +298,7 @@ export const Header: React.FC = memo(() => {
                   onFocus={() => prefetch('/login')}
                   className={navItemClass(isLogin)}
                 >
-                  <Icon3DUser className="w-8 h-8 mb-0.5 group-hover:scale-115 group-hover:-translate-y-0.5 transition-transform duration-200" />
+                  <Icon3DUser className="w-8 h-8 mb-0.5" />
                   <span className="text-crisp whitespace-nowrap">Entrar</span>
                 </button>
               )}
@@ -289,7 +313,7 @@ export const Header: React.FC = memo(() => {
                   onFocus={() => prefetch('/admin')}
                   className={navItemClass(isAdmin, true)}
                 >
-                  <Icon3DAdminShield className="w-8 h-8 mb-0.5 group-hover:scale-115 group-hover:-translate-y-0.5 transition-transform duration-200" />
+                  <Icon3DAdminShield className="w-8 h-8 mb-0.5" />
                   <span className="text-crisp whitespace-nowrap">Admin</span>
                 </button>
               )}
@@ -309,9 +333,9 @@ export const Header: React.FC = memo(() => {
               }`}
             >
               {permissions.canPublishListings ? (
-                <Icon3DMegaphone className="w-8 h-8 group-hover:scale-115 group-hover:-rotate-6 transition-transform duration-200" />
+                <Icon3DMegaphone className="w-8 h-8" />
               ) : permissions.isAuthenticated ? (
-                <Icon3DCaminhoes className="w-9 h-7 group-hover:scale-110 transition-transform duration-200" />
+                <Icon3DCaminhoes className="w-9 h-7" />
               ) : (
                 <UserPlus className="w-5 h-5" />
               )}
@@ -342,7 +366,7 @@ export const Header: React.FC = memo(() => {
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               aria-label={mobileMenuOpen ? 'Fechar menu' : 'Abrir menu'}
               aria-expanded={mobileMenuOpen}
-              className="btn-modern-icon p-2.5 rounded-xl bg-[#08152e] border border-blue-500/35 text-white"
+              className="btn-modern-icon p-2.5 rounded-xl bg-slate-100 text-slate-800 border border-slate-200 dark:border-transparent dark:bg-[#08152e] dark:text-white"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
@@ -353,7 +377,7 @@ export const Header: React.FC = memo(() => {
         {mobileMenuOpen && (
           <nav
             aria-label="Menu mobile"
-            className="lg:hidden mt-3 pt-3 border-t border-blue-900/60 grid grid-cols-2 gap-2.5 pb-2"
+            className="lg:hidden mt-3 pt-3 border-t border-slate-200 dark:border-blue-900/60 grid grid-cols-2 gap-2.5 pb-2"
           >
             {[
               {
@@ -396,14 +420,14 @@ export const Header: React.FC = memo(() => {
                 path: '/login',
                 active: isLogin,
                 show: !permissions.isAuthenticated,
-                icon: <LogIn className="w-5 h-5 text-[#38bdf8]" />,
+                icon: <LogIn className="w-5 h-5 text-[#1d4ed8] dark:text-[#38bdf8]" />,
               },
               {
                 label: 'Criar Conta',
                 path: '/cadastro',
                 active: cleanRoute === '/cadastro',
                 show: !permissions.isAuthenticated,
-                icon: <UserPlus className="w-5 h-5 text-[#4ade80]" />,
+                icon: <UserPlus className="w-5 h-5 text-emerald-600 dark:text-[#4ade80]" />,
               },
               {
                 label: 'Revendas',
@@ -438,8 +462,8 @@ export const Header: React.FC = memo(() => {
                   }}
                   className={`btn-modern-cat flex items-center gap-2.5 p-2.5 rounded-xl text-sm font-bold text-left group cursor-pointer ${
                     item.active
-                      ? 'bg-blue-700/45 border-blue-400/60 text-white'
-                      : 'bg-[#08152e] border-blue-500/20 text-slate-100'
+                      ? 'bg-blue-50 text-[#1d4ed8] dark:bg-blue-700/45 dark:text-white'
+                      : 'bg-slate-50 text-slate-800 hover:bg-slate-100 dark:bg-[#08152e]/80 dark:text-slate-100'
                   }`}
                 >
                   <span className="icon-3d-stage w-10 h-10 shrink-0">{item.icon}</span>
@@ -454,8 +478,8 @@ export const Header: React.FC = memo(() => {
                   navigate('/admin');
                   setMobileMenuOpen(false);
                 }}
-                className={`btn-modern-cat col-span-2 flex items-center gap-2.5 p-2.5 rounded-xl text-sm font-bold text-[#fde047] group cursor-pointer ${
-                  isAdmin ? 'bg-blue-800/60 border-[#facc15]/60' : 'bg-blue-950/80 border-amber-400/25'
+                className={`btn-modern-cat col-span-2 flex items-center gap-2.5 p-2.5 rounded-xl text-sm font-bold text-amber-700 dark:text-[#fde047] group cursor-pointer ${
+                  isAdmin ? 'bg-amber-50 dark:bg-blue-800/60' : 'bg-amber-50/60 dark:bg-blue-950/80'
                 }`}
               >
                 <span className="icon-3d-stage w-10 h-10 shrink-0">
@@ -472,7 +496,7 @@ export const Header: React.FC = memo(() => {
                   logout();
                   setMobileMenuOpen(false);
                 }}
-                className="col-span-2 flex items-center justify-center gap-2 p-2.5 rounded-xl bg-red-950/60 border border-red-500/35 text-red-200 text-xs font-extrabold cursor-pointer"
+                className="col-span-2 flex items-center justify-center gap-2 p-2.5 rounded-xl bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-200 text-xs font-extrabold cursor-pointer"
               >
                 <LogOut className="w-4 h-4" />
                 <span>Sair da Conta</span>

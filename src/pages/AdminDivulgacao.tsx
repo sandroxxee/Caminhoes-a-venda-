@@ -42,6 +42,7 @@ import { askGeminiAssistant } from '../services/geminiService';
 import { Icon3DMegaphone } from '../components/Icons3D';
 import { SmartShareModal } from '../components/SmartShareModal';
 import { ExtraMassSharePanel } from '../components/ExtraMassSharePanel';
+import { PaidAdsIntelligencePanel } from '../components/PaidAdsIntelligencePanel';
 
 function triggerDownload(content: string, filename: string, mimeType: string) {
   const blob = new Blob([content], { type: mimeType });
@@ -67,6 +68,7 @@ const CHANNEL_LABELS: Record<BroadcastChannel, string> = {
   vitrine_qr: 'Vitrine & QR Code',
   portais_externos: 'Portais & Feeds',
   cartao_og: 'Cartão Open Graph',
+  trafego_pago: 'Tráfego Pago (FB / YT / Google)',
 };
 
 const SEGMENT_LABELS: Record<AudienceSegment, string> = {
@@ -90,7 +92,9 @@ export const AdminDivulgacao: React.FC = () => {
     globalBanner,
     updateGlobalBanner,
     showToast,
+    activeRoute,
     navigate,
+    prefetch,
   } = useApp();
 
   // Catalog filter & multi-selection state
@@ -147,6 +151,7 @@ export const AdminDivulgacao: React.FC = () => {
   const [aiLoading, setAiLoading] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [shareModalTruckId, setShareModalTruckId] = useState<string | null>(null);
+  const [shareModalPhotoUrl, setShareModalPhotoUrl] = useState<string | undefined>(undefined);
 
   const generatedWaText = useMemo(
     () => buildWhatsAppBroadcastText(selectedTrucks, waHeader, waFooter, siteSettings.phone),
@@ -213,6 +218,31 @@ export const AdminDivulgacao: React.FC = () => {
     setSelectedIds([]);
     setWaIsCustomEdited(false);
   };
+
+  // Pre-select ad when arriving from the separate Central Inteligente de Publicidade screen (/admin/publicidade)
+  useEffect(() => {
+    const rawRoute = activeRoute || (typeof window !== 'undefined' ? window.location.pathname + window.location.search : '');
+    const queryStr = rawRoute.includes('?') ? rawRoute.split('?')[1] : '';
+    if (!queryStr) return;
+    const params = new URLSearchParams(queryStr);
+    const truckId = params.get('truckId');
+    const destino = params.get('destino');
+    if (!truckId) return;
+    const matched = trucks.find((t) => t.id === truckId);
+    if (!matched) return;
+
+    setSelectedIds([matched.id]);
+    setCampaignName(`Campanha — ${matched.titulo}`);
+    setWaIsCustomEdited(false);
+    showToast(`Anúncio "${matched.titulo}" carregado da Central de Publicidade.`, 'success');
+
+    const targetId =
+      destino === 'paid_ads' ? 'inteligencia-trafego-pago' : 'configuracao-campanha';
+    const timer = window.setTimeout(() => {
+      document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [activeRoute, trucks, showToast]);
 
   const handleApplyTemplate = (id: WhatsAppTemplateId) => {
     setWaTemplate(id);
@@ -364,9 +394,9 @@ export const AdminDivulgacao: React.FC = () => {
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+    <div className="site-container py-8 space-y-6">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#0b162f] p-6 rounded-3xl border border-blue-500/25">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-[#0b162f] p-6 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm dark:shadow-none">
         <div className="flex items-center gap-4">
           <div className="w-14 h-14 flex items-center justify-center shrink-0">
             <Icon3DMegaphone className="w-13 h-13" />
@@ -375,35 +405,44 @@ export const AdminDivulgacao: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate('/admin')}
-              className="text-[13px] font-bold text-[#38bdf8] hover:text-white flex items-center gap-1 mb-0.5 cursor-pointer transition-colors"
+              className="text-[13px] font-bold text-[#1877f2] dark:text-[#38bdf8] hover:underline flex items-center gap-1 mb-0.5 cursor-pointer transition-colors"
             >
               <ArrowLeft className="w-3.5 h-3.5" /> Voltar ao Admin
             </button>
-            <h1 className="text-xl sm:text-2xl font-black text-white text-crisp">
+            <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white text-crisp">
               Central de Divulgação em Massa
             </h1>
-            <p className="text-[13px] text-slate-200 font-medium max-w-xl">
+            <p className="text-[13px] text-slate-600 dark:text-slate-200 font-medium max-w-xl">
               Disparo WhatsApp, E-mail Marketing, Pacote Redes Sociais/CSV, Destaque em Lote e Aviso Global no Portal
             </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-5 shrink-0 text-right border-t md:border-t-0 md:border-l border-blue-500/25 pt-4 md:pt-0 md:pl-6">
+        <div className="grid grid-cols-3 gap-5 shrink-0 text-right border-t md:border-t-0 md:border-l border-slate-200 dark:border-blue-500/25 pt-4 md:pt-0 md:pl-6">
           <div>
-            <div className="text-[11px] font-semibold text-slate-300 whitespace-nowrap">Campanhas</div>
-            <div className="text-xl font-black text-white tabular-nums">{summary.totalCampaigns}</div>
+            <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-300 whitespace-nowrap">Campanhas</div>
+            <div className="text-xl font-black text-slate-900 dark:text-white tabular-nums">{summary.totalCampaigns}</div>
           </div>
           <div>
-            <div className="text-[11px] font-semibold text-slate-300 whitespace-nowrap">Alcance Total</div>
-            <div className="text-xl font-black text-[#4ade80] tabular-nums">
+            <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-300 whitespace-nowrap">Alcance Total</div>
+            <div className="text-xl font-black text-emerald-700 dark:text-[#4ade80] tabular-nums">
               {summary.totalReach.toLocaleString('pt-BR')}
             </div>
           </div>
           <div>
-            <div className="text-[11px] font-semibold text-slate-300 whitespace-nowrap">Selecionados</div>
-            <div className="text-xl font-black text-[#facc15] tabular-nums">{selectedTrucks.length}</div>
+            <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-300 whitespace-nowrap">Selecionados</div>
+            <div className="text-xl font-black text-amber-600 dark:text-[#facc15] tabular-nums">{selectedTrucks.length}</div>
           </div>
-          <div className="col-span-3 pt-2 border-t border-blue-500/20 flex flex-wrap justify-end gap-2">
+          <div className="col-span-3 pt-2 border-t border-slate-200 dark:border-blue-500/20 flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => navigate('/admin/publicidade')}
+              onPointerEnter={() => prefetch('/admin/publicidade')}
+              className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-[#060f24] hover:bg-slate-200 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/35 text-slate-800 dark:text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              <Megaphone className="w-3.5 h-3.5 text-[#1877f2] dark:text-[#38bdf8] shrink-0" />
+              Central de Publicidade
+            </button>
             <button
               type="button"
               data-testid="admin-open-smart-share-btn"
@@ -413,12 +452,23 @@ export const AdminDivulgacao: React.FC = () => {
                   showToast('Nenhum anúncio disponível para gerar arte social.', 'warning');
                   return;
                 }
+                setShareModalPhotoUrl(undefined);
                 setShareModalTruckId(target.id);
               }}
-              className="px-3.5 py-2 rounded-xl bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+              className="px-3.5 py-2 rounded-xl bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shadow-sm"
             >
               <Share2 className="w-3.5 h-3.5 shrink-0" />
               Kit Foto + Legenda (FB · IG · WA)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                document.getElementById('inteligencia-trafego-pago')?.scrollIntoView({ behavior: 'smooth' });
+              }}
+              className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#1877f2] to-purple-600 hover:brightness-110 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap shadow-sm"
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              Meta Ads & YouTube IA
             </button>
             <button
               type="button"
@@ -433,7 +483,7 @@ export const AdminDivulgacao: React.FC = () => {
                 }
                 navigate('/animar-video');
               }}
-              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shadow-sm"
             >
               <Sparkles className="w-3.5 h-3.5 shrink-0" />
               Pacote Vídeo + Legenda IA
@@ -447,14 +497,14 @@ export const AdminDivulgacao: React.FC = () => {
         {/* LEFT COLUMN (5 cols): Multi-select Vehicle Catalog */}
         <section
           aria-label="Seleção de veículos para divulgação"
-          className="lg:col-span-5 bg-[#0b162f] rounded-3xl border border-blue-500/25 p-5 space-y-4"
+          className="lg:col-span-5 bg-white dark:bg-[#0b162f] rounded-3xl border border-slate-200 dark:border-blue-500/25 p-5 space-y-4 shadow-sm dark:shadow-none"
         >
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h2 className="text-base font-extrabold text-white">1. Selecionar Anúncios</h2>
-              <p className="text-xs text-slate-300 tabular-nums">
+              <h2 className="text-base font-extrabold text-slate-900 dark:text-white">1. Selecionar Anúncios</h2>
+              <p className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
                 {selectedTrucks.length} de {filteredTrucks.length} selecionados · Valor total:{' '}
-                <span className="text-[#facc15] font-bold">{formatBRL(selectedTotalValue)}</span>
+                <span className="text-amber-600 dark:text-[#facc15] font-bold">{formatBRL(selectedTotalValue)}</span>
               </p>
             </div>
           </div>
@@ -469,7 +519,7 @@ export const AdminDivulgacao: React.FC = () => {
                 placeholder="Buscar modelo, marca ou cidade..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl pl-10 pr-4 py-2.5 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-[#38bdf8]"
+                className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl pl-10 pr-4 py-2.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#1877f2] dark:focus:border-[#38bdf8]"
               />
             </div>
 
@@ -478,7 +528,7 @@ export const AdminDivulgacao: React.FC = () => {
                 aria-label="Filtrar por categoria"
                 value={categoria}
                 onChange={(e) => setCategoria(e.target.value)}
-                className="bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs font-semibold text-white cursor-pointer"
+                className="bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 dark:text-white cursor-pointer"
               >
                 <option value="todos">Todas Categorias</option>
                 <option value="caminhoes">Caminhões</option>
@@ -492,7 +542,7 @@ export const AdminDivulgacao: React.FC = () => {
                 aria-label="Filtrar por estado"
                 value={estado}
                 onChange={(e) => setEstado(e.target.value)}
-                className="bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs font-semibold text-white cursor-pointer"
+                className="bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 dark:text-white cursor-pointer"
               >
                 <option value="todos">Todos Estados</option>
                 {uniqueStates.map((uf) => (
@@ -507,14 +557,14 @@ export const AdminDivulgacao: React.FC = () => {
               <button
                 type="button"
                 onClick={selectAllFiltered}
-                className="px-2.5 py-1.5 rounded-lg bg-blue-600/25 hover:bg-blue-600/40 text-[11px] font-bold text-[#93c5fd] transition cursor-pointer whitespace-nowrap"
+                className="px-2.5 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-600/25 hover:bg-blue-100 dark:hover:bg-blue-600/40 border border-blue-200 dark:border-transparent text-[11px] font-bold text-[#1877f2] dark:text-[#93c5fd] transition cursor-pointer whitespace-nowrap"
               >
                 Todos ({filteredTrucks.length})
               </button>
               <button
                 type="button"
                 onClick={selectFeaturedOnly}
-                className="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 text-[11px] font-bold text-[#fde047] transition cursor-pointer whitespace-nowrap"
+                className="px-2.5 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-500/20 hover:bg-amber-100 dark:hover:bg-amber-500/35 border border-amber-200 dark:border-transparent text-[11px] font-bold text-amber-700 dark:text-[#fde047] transition cursor-pointer whitespace-nowrap"
               >
                 Destaques
               </button>
@@ -524,7 +574,7 @@ export const AdminDivulgacao: React.FC = () => {
                 className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
                   apenasDestaque
                     ? 'bg-[#1877f2] text-white'
-                    : 'bg-[#060f24] text-slate-300 border border-blue-500/25 hover:text-white'
+                    : 'bg-slate-50 dark:bg-[#060f24] text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-blue-500/25 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 Filtrar Destaque
@@ -533,7 +583,7 @@ export const AdminDivulgacao: React.FC = () => {
                 <button
                   type="button"
                   onClick={clearSelection}
-                  className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-slate-200 transition cursor-pointer whitespace-nowrap"
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 transition cursor-pointer whitespace-nowrap"
                 >
                   Limpar
                 </button>
@@ -542,9 +592,9 @@ export const AdminDivulgacao: React.FC = () => {
           </div>
 
           {/* Scrollable Truck Multi-Select List */}
-          <div className="divide-y divide-blue-900/50 max-h-[540px] overflow-y-auto pr-1">
+          <div className="divide-y divide-slate-200 dark:divide-blue-900/50 max-h-[540px] overflow-y-auto pr-1">
             {filteredTrucks.length === 0 ? (
-              <div className="py-10 text-center text-xs text-slate-300">
+              <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-300">
                 Nenhum veículo encontrado com os filtros atuais.
               </div>
             ) : (
@@ -558,7 +608,7 @@ export const AdminDivulgacao: React.FC = () => {
                   <label
                     key={truck.id}
                     className={`flex items-center gap-3 py-3 px-2.5 rounded-xl cursor-pointer transition ${
-                      isSelected ? 'bg-blue-600/20' : 'hover:bg-white/5'
+                      isSelected ? 'bg-blue-50 dark:bg-blue-600/20' : 'hover:bg-slate-50 dark:hover:bg-white/5'
                     }`}
                   >
                     <input
@@ -567,9 +617,9 @@ export const AdminDivulgacao: React.FC = () => {
                       onChange={() => toggleSelectTruck(truck.id)}
                       className="sr-only"
                     />
-                    <span className="shrink-0 text-[#38bdf8]" aria-hidden="true">
+                    <span className="shrink-0 text-[#1877f2] dark:text-[#38bdf8]" aria-hidden="true">
                       {isSelected ? (
-                        <CheckSquare className="w-5 h-5 text-[#4ade80]" />
+                        <CheckSquare className="w-5 h-5 text-emerald-600 dark:text-[#4ade80]" />
                       ) : (
                         <Square className="w-5 h-5 text-slate-400" />
                       )}
@@ -578,11 +628,11 @@ export const AdminDivulgacao: React.FC = () => {
                       src={thumb}
                       alt={truck.titulo}
                       referrerPolicy="no-referrer"
-                      className="w-14 h-11 rounded-lg object-cover shrink-0 bg-slate-900"
+                      className="w-14 h-11 rounded-lg object-cover shrink-0 bg-slate-100 dark:bg-slate-900"
                     />
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs font-bold text-white truncate">{truck.titulo}</div>
-                      <div className="text-[11px] text-slate-300 flex items-center gap-1.5 tabular-nums">
+                      <div className="text-xs font-bold text-slate-900 dark:text-white truncate">{truck.titulo}</div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-300 flex items-center gap-1.5 tabular-nums">
                         <span>
                           {truck.ano_fabricacao}/{truck.ano_modelo}
                         </span>
@@ -593,13 +643,13 @@ export const AdminDivulgacao: React.FC = () => {
                         {truck.destaque && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <span className="text-[#facc15] font-bold">Destaque</span>
+                            <span className="text-amber-600 dark:text-[#facc15] font-bold">Destaque</span>
                           </>
                         )}
                       </div>
                     </div>
                     <div className="text-right shrink-0">
-                      <div className="text-xs font-black text-[#4ade80] tabular-nums">
+                      <div className="text-xs font-black text-emerald-700 dark:text-[#4ade80] tabular-nums">
                         {formatBRL(truck.preco)}
                       </div>
                     </div>
@@ -612,16 +662,17 @@ export const AdminDivulgacao: React.FC = () => {
 
         {/* RIGHT COLUMN (7 cols): Multi-Channel Broadcast Studio */}
         <section
+          id="configuracao-campanha"
           aria-label="Configuração e disparo da campanha"
-          className="lg:col-span-7 bg-[#0b162f] rounded-3xl border border-blue-500/25 p-5 sm:p-6 space-y-5"
+          className="scroll-mt-24 lg:col-span-7 bg-white dark:bg-[#0b162f] rounded-3xl border border-slate-200 dark:border-blue-500/25 p-5 sm:p-6 space-y-5 shadow-sm dark:shadow-none"
         >
           {/* Channel Tabs */}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-base font-extrabold text-white">2. Canal & Disparo em Massa</h2>
+            <h2 className="text-base font-extrabold text-slate-900 dark:text-white">2. Canal & Disparo em Massa</h2>
             <div
               role="tablist"
               aria-label="Canais de divulgação"
-              className="flex flex-wrap gap-1.5 bg-[#060f24] p-1 rounded-xl border border-blue-500/25"
+              className="flex flex-wrap gap-1.5 bg-slate-100 dark:bg-[#060f24] p-1 rounded-xl border border-slate-200 dark:border-blue-500/25"
             >
               {(
                 [
@@ -643,7 +694,7 @@ export const AdminDivulgacao: React.FC = () => {
                     className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
                       active
                         ? 'bg-[#1877f2] text-white shadow'
-                        : 'text-slate-300 hover:text-white hover:bg-white/5'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-white/5'
                     }`}
                   >
                     <TabIcon className="w-3.5 h-3.5" />
@@ -656,9 +707,9 @@ export const AdminDivulgacao: React.FC = () => {
 
           {/* Shared Campaign Name & Audience Segmentation (for WhatsApp, Email, Social) */}
           {activeChannel !== 'portal' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pb-4 border-b border-blue-900/60">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pb-4 border-b border-slate-200 dark:border-blue-900/60">
               <div className="space-y-1.5">
-                <label htmlFor="campaign-name" className="text-xs font-bold text-slate-200">
+                <label htmlFor="campaign-name" className="text-xs font-bold text-slate-700 dark:text-slate-200">
                   Nome da Campanha
                 </label>
                 <input
@@ -667,17 +718,17 @@ export const AdminDivulgacao: React.FC = () => {
                   value={campaignName}
                   onChange={(e) => setCampaignName(e.target.value)}
                   placeholder="Ex.: Feirão Scania & Volvo — Novembro"
-                  className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-[#38bdf8]"
+                  className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#1877f2] dark:focus:border-[#38bdf8]"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="audience-segment" className="text-xs font-bold text-slate-200 flex items-center justify-between">
+                <label htmlFor="audience-segment" className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-between">
                   <span>Público-Alvo ({recipients.length} contatos)</span>
                   <button
                     type="button"
                     onClick={handleDownloadRecipientsCsv}
-                    className="text-[11px] font-bold text-[#38bdf8] hover:underline cursor-pointer"
+                    className="text-[11px] font-bold text-[#1877f2] dark:text-[#38bdf8] hover:underline cursor-pointer"
                   >
                     Exportar CSV
                   </button>
@@ -686,7 +737,7 @@ export const AdminDivulgacao: React.FC = () => {
                   id="audience-segment"
                   value={segment}
                   onChange={(e) => setSegment(e.target.value as AudienceSegment)}
-                  className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-white cursor-pointer"
+                  className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-900 dark:text-white cursor-pointer"
                 >
                   <option value="todos">Toda a Base Ativa (Usuários + Revendas)</option>
                   <option value="compradores">Somente Compradores</option>
@@ -698,7 +749,7 @@ export const AdminDivulgacao: React.FC = () => {
 
               {segment === 'personalizada' && (
                 <div className="sm:col-span-2 space-y-1.5">
-                  <label htmlFor="custom-contacts" className="text-xs font-bold text-slate-200">
+                  <label htmlFor="custom-contacts" className="text-xs font-bold text-slate-700 dark:text-slate-200">
                     Contatos Personalizados (um por linha: Nome; WhatsApp; E-mail)
                   </label>
                   <textarea
@@ -707,7 +758,7 @@ export const AdminDivulgacao: React.FC = () => {
                     value={customContactsRaw}
                     onChange={(e) => setCustomContactsRaw(e.target.value)}
                     placeholder={'Transportadora Brasil; 11999887766; frota@transbrasil.com.br\nJoão Caminhoneiro; 41988776655'}
-                    className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl p-3 text-xs text-white placeholder:text-slate-400"
+                    className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl p-3 text-xs text-slate-900 dark:text-white placeholder:text-slate-400"
                   />
                 </div>
               )}
@@ -719,7 +770,7 @@ export const AdminDivulgacao: React.FC = () => {
             <div className="space-y-4">
               {/* Template selector */}
               <div className="space-y-1.5">
-                <span className="text-xs font-bold text-slate-200">Modelo de Mensagem</span>
+                <span className="text-xs font-bold text-slate-700 dark:text-slate-200">Modelo de Mensagem</span>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {(Object.keys(WHATSAPP_TEMPLATES) as WhatsAppTemplateId[]).map((tplId) => (
                     <button
@@ -728,8 +779,8 @@ export const AdminDivulgacao: React.FC = () => {
                       onClick={() => handleApplyTemplate(tplId)}
                       className={`px-3 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
                         waTemplate === tplId
-                          ? 'bg-emerald-600/25 border-emerald-400 text-emerald-200'
-                          : 'bg-[#060f24] border-blue-500/25 text-slate-300 hover:text-white'
+                          ? 'bg-emerald-50 dark:bg-emerald-600/25 border-emerald-500 dark:border-emerald-400 text-emerald-700 dark:text-emerald-200'
+                          : 'bg-slate-50 dark:bg-[#060f24] border-slate-200 dark:border-blue-500/25 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
                       {WHATSAPP_TEMPLATES[tplId].label}
@@ -740,7 +791,7 @@ export const AdminDivulgacao: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label htmlFor="wa-header" className="text-xs font-bold text-slate-200">
+                  <label htmlFor="wa-header" className="text-xs font-bold text-slate-700 dark:text-slate-200">
                     Chamada Inicial
                   </label>
                   <input
@@ -751,11 +802,11 @@ export const AdminDivulgacao: React.FC = () => {
                       setWaHeader(e.target.value);
                       setWaIsCustomEdited(false);
                     }}
-                    className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white"
+                    className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label htmlFor="wa-footer" className="text-xs font-bold text-slate-200">
+                  <label htmlFor="wa-footer" className="text-xs font-bold text-slate-700 dark:text-slate-200">
                     Chamada Final (CTA)
                   </label>
                   <input
@@ -766,7 +817,7 @@ export const AdminDivulgacao: React.FC = () => {
                       setWaFooter(e.target.value);
                       setWaIsCustomEdited(false);
                     }}
-                    className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white"
+                    className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                   />
                 </div>
               </div>
@@ -774,14 +825,14 @@ export const AdminDivulgacao: React.FC = () => {
               {/* Editable WhatsApp Message Preview */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <label htmlFor="wa-message-preview" className="text-xs font-bold text-slate-200">
+                  <label htmlFor="wa-message-preview" className="text-xs font-bold text-slate-700 dark:text-slate-200">
                     Prévia da Mensagem WhatsApp (editável)
                   </label>
                   <button
                     type="button"
                     onClick={handleImproveCopyWithAI}
                     disabled={aiLoading}
-                    className="text-xs font-bold text-[#c084fc] hover:text-white flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    className="text-xs font-bold text-purple-700 dark:text-[#c084fc] hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
                   >
                     {aiLoading ? (
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -799,7 +850,7 @@ export const AdminDivulgacao: React.FC = () => {
                     setWaCustomBody(e.target.value);
                     setWaIsCustomEdited(true);
                   }}
-                  className="w-full bg-[#060f24] border border-emerald-500/35 rounded-2xl p-4 text-xs text-slate-100 font-mono leading-relaxed focus:outline-none focus:border-emerald-400"
+                  className="w-full bg-slate-50 dark:bg-[#060f24] border border-emerald-300 dark:border-emerald-500/35 rounded-2xl p-4 text-xs text-slate-800 dark:text-slate-100 font-mono leading-relaxed focus:outline-none focus:border-emerald-500 dark:focus:border-emerald-400"
                 />
               </div>
 
@@ -816,39 +867,39 @@ export const AdminDivulgacao: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => handleCopy(effectiveWaText, 'wa', 'Mensagem WhatsApp')}
-                  className="bg-[#060f24] hover:bg-white/10 border border-blue-500/35 text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+                  className="bg-slate-100 dark:bg-[#060f24] hover:bg-slate-200 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/35 text-slate-800 dark:text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
                 >
-                  {copiedField === 'wa' ? <Check className="w-4 h-4 text-[#4ade80]" /> : <Copy className="w-4 h-4" />}
+                  {copiedField === 'wa' ? <Check className="w-4 h-4 text-emerald-600 dark:text-[#4ade80]" /> : <Copy className="w-4 h-4" />}
                   <span>Copiar Mensagem</span>
                 </button>
               </div>
 
               {/* Individual wa.me Dispatch Queue */}
-              <div className="pt-4 border-t border-blue-900/60 space-y-2.5">
+              <div className="pt-4 border-t border-slate-200 dark:border-blue-900/60 space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-extrabold text-white flex items-center gap-1.5">
-                    <Users className="w-4 h-4 text-[#38bdf8]" />
+                  <h3 className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <Users className="w-4 h-4 text-[#1877f2] dark:text-[#38bdf8]" />
                     <span>Fila de Envio Direto WhatsApp ({recipients.length} destinatários)</span>
                   </h3>
-                  <span className="text-[11px] text-slate-300 tabular-nums">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-300 tabular-nums">
                     {sentRecipientIds.length} abertos nesta sessão
                   </span>
                 </div>
 
                 {recipients.length === 0 ? (
-                  <p className="text-xs text-slate-300 py-3">
+                  <p className="text-xs text-slate-500 dark:text-slate-300 py-3">
                     Nenhum contato no segmento selecionado. Escolha outro segmento ou cole contatos na lista personalizada.
                   </p>
                 ) : (
-                  <div className="divide-y divide-blue-900/50 max-h-52 overflow-y-auto bg-[#060f24] rounded-2xl border border-blue-500/20 px-3">
+                  <div className="divide-y divide-slate-200 dark:divide-blue-900/50 max-h-52 overflow-y-auto bg-slate-50 dark:bg-[#060f24] rounded-2xl border border-slate-200 dark:border-blue-500/20 px-3">
                     {recipients.map((rec) => {
                       const alreadySent = sentRecipientIds.includes(rec.id);
                       const waUrl = buildWhatsAppLink(rec.whatsapp, effectiveWaText);
                       return (
                         <div key={rec.id} className="py-2.5 flex items-center justify-between gap-3">
                           <div className="min-w-0">
-                            <div className="text-xs font-bold text-white truncate">{rec.nome}</div>
-                            <div className="text-[11px] text-slate-300 tabular-nums">
+                            <div className="text-xs font-bold text-slate-900 dark:text-white truncate">{rec.nome}</div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-300 tabular-nums">
                               {rec.whatsapp || 'Sem WhatsApp'} · {rec.origem}
                             </div>
                           </div>
@@ -861,7 +912,7 @@ export const AdminDivulgacao: React.FC = () => {
                             }
                             className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 shrink-0 transition whitespace-nowrap ${
                               alreadySent
-                                ? 'bg-emerald-500/20 text-[#4ade80]'
+                                ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-[#4ade80]'
                                 : 'bg-[#16a34a] hover:bg-[#15803d] text-white'
                             }`}
                           >
@@ -881,7 +932,7 @@ export const AdminDivulgacao: React.FC = () => {
           {activeChannel === 'email' && (
             <div className="space-y-4">
               <div className="space-y-1.5">
-                <label htmlFor="email-subject" className="text-xs font-bold text-slate-200">
+                <label htmlFor="email-subject" className="text-xs font-bold text-slate-700 dark:text-slate-200">
                   Assunto do E-mail
                 </label>
                 <input
@@ -889,12 +940,12 @@ export const AdminDivulgacao: React.FC = () => {
                   type="text"
                   value={emailSubject}
                   onChange={(e) => setEmailSubject(e.target.value)}
-                  className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3.5 py-2.5 text-xs text-white"
+                  className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-white"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="email-intro" className="text-xs font-bold text-slate-200">
+                <label htmlFor="email-intro" className="text-xs font-bold text-slate-700 dark:text-slate-200">
                   Texto de Introdução
                 </label>
                 <textarea
@@ -902,12 +953,12 @@ export const AdminDivulgacao: React.FC = () => {
                   rows={2}
                   value={emailIntro}
                   onChange={(e) => setEmailIntro(e.target.value)}
-                  className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl p-3 text-xs text-white"
+                  className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl p-3 text-xs text-slate-900 dark:text-white"
                 />
               </div>
 
               {/* Clean Live Newsletter Visual Preview */}
-              <div className="rounded-2xl overflow-hidden border border-blue-500/30 bg-white text-slate-900">
+              <div className="rounded-2xl overflow-hidden border border-slate-300 dark:border-blue-500/30 bg-white text-slate-900 shadow-sm">
                 <div className="bg-[#0a1633] text-white px-5 py-4">
                   <div className="text-sm font-black tracking-wide">CAMINHÕES À VENDA</div>
                   <div className="text-xs text-slate-200 mt-1">{emailSubject}</div>
@@ -960,7 +1011,7 @@ export const AdminDivulgacao: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleDownloadEmailHtml}
-                  className="bg-[#060f24] hover:bg-white/10 border border-blue-500/35 text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+                  className="bg-slate-100 dark:bg-[#060f24] hover:bg-slate-200 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/35 text-slate-800 dark:text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
                   <span>Baixar HTML</span>
@@ -968,10 +1019,10 @@ export const AdminDivulgacao: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => handleCopy(emailHtml, 'email-html', 'Código HTML do E-mail')}
-                  className="bg-[#060f24] hover:bg-white/10 border border-blue-500/35 text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+                  className="bg-slate-100 dark:bg-[#060f24] hover:bg-slate-200 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/35 text-slate-800 dark:text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
                 >
                   {copiedField === 'email-html' ? (
-                    <Check className="w-4 h-4 text-[#4ade80]" />
+                    <Check className="w-4 h-4 text-emerald-600 dark:text-[#4ade80]" />
                   ) : (
                     <Copy className="w-4 h-4" />
                   )}
@@ -998,8 +1049,8 @@ export const AdminDivulgacao: React.FC = () => {
                     onClick={() => setSocialPreset(preset.id)}
                     className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
                       socialPreset === preset.id
-                        ? 'bg-blue-600/30 border-[#38bdf8] text-white'
-                        : 'bg-[#060f24] border-blue-500/25 text-slate-300 hover:text-white'
+                        ? 'bg-blue-50 dark:bg-blue-600/30 border-[#1877f2] dark:border-[#38bdf8] text-[#1877f2] dark:text-white'
+                        : 'bg-slate-50 dark:bg-[#060f24] border-slate-200 dark:border-blue-500/25 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     {preset.label}
@@ -1008,7 +1059,7 @@ export const AdminDivulgacao: React.FC = () => {
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="social-copy" className="text-xs font-bold text-slate-200">
+                <label htmlFor="social-copy" className="text-xs font-bold text-slate-700 dark:text-slate-200">
                   Legenda & Hashtags Geradas em Lote
                 </label>
                 <textarea
@@ -1016,7 +1067,7 @@ export const AdminDivulgacao: React.FC = () => {
                   rows={10}
                   readOnly
                   value={socialText}
-                  className="w-full bg-[#060f24] border border-blue-500/30 rounded-2xl p-4 text-xs text-slate-100 font-mono leading-relaxed"
+                  className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-2xl p-4 text-xs text-slate-800 dark:text-slate-100 font-mono leading-relaxed"
                 />
               </div>
 
@@ -1040,7 +1091,7 @@ export const AdminDivulgacao: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleRegisterSocialCampaign}
-                  className="bg-[#060f24] hover:bg-white/10 border border-blue-500/35 text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+                  className="bg-slate-100 dark:bg-[#060f24] hover:bg-slate-200 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/35 text-slate-800 dark:text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
                 >
                   <Megaphone className="w-4 h-4" />
                   <span>Registrar no Histórico</span>
@@ -1053,12 +1104,12 @@ export const AdminDivulgacao: React.FC = () => {
           {activeChannel === 'portal' && (
             <div className="space-y-6">
               {/* Bulk Actions on Selected Trucks */}
-              <div className="bg-[#060f24] p-4 rounded-2xl border border-blue-500/25 space-y-3">
+              <div className="bg-slate-50 dark:bg-[#060f24] p-4 rounded-2xl border border-slate-200 dark:border-blue-500/25 space-y-3">
                 <div>
-                  <h3 className="text-sm font-extrabold text-white">Impulsionamento em Lote no Portal</h3>
-                  <p className="text-xs text-slate-300">
+                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">Impulsionamento em Lote no Portal</h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
                     Aplique destaque na página inicial ou selo verificado simultaneamente nos{' '}
-                    <strong className="text-white tabular-nums">{selectedTrucks.length}</strong> anúncios selecionados ao lado.
+                    <strong className="text-slate-900 dark:text-white tabular-nums">{selectedTrucks.length}</strong> anúncios selecionados ao lado.
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2.5">
@@ -1075,7 +1126,7 @@ export const AdminDivulgacao: React.FC = () => {
                     type="button"
                     disabled={selectedIds.length === 0}
                     onClick={() => bulkUpdateTrucks(selectedIds, { destaque: false }, 'Remoção de destaque em lote')}
-                    className="bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+                    className="bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 disabled:opacity-40 text-slate-800 dark:text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
                   >
                     <span>Remover Destaque ({selectedIds.length})</span>
                   </button>
@@ -1095,12 +1146,12 @@ export const AdminDivulgacao: React.FC = () => {
               <form onSubmit={handleSaveGlobalBanner} className="space-y-4">
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <h3 className="text-sm font-extrabold text-white">Faixa Global de Campanha no Topo do Site</h3>
-                    <p className="text-xs text-slate-300">
+                    <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">Faixa Global de Campanha no Topo do Site</h3>
+                    <p className="text-xs text-slate-600 dark:text-slate-300">
                       Exibe um aviso promocional para todos os visitantes em todas as páginas do portal.
                     </p>
                   </div>
-                  <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-bold text-white">
+                  <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-900 dark:text-white">
                     <input
                       type="checkbox"
                       checked={bannerForm.ativo}
@@ -1134,7 +1185,7 @@ export const AdminDivulgacao: React.FC = () => {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label htmlFor="banner-title" className="text-xs font-bold text-slate-200">
+                  <label htmlFor="banner-title" className="text-xs font-bold text-slate-700 dark:text-slate-200">
                     Mensagem da Faixa Global
                   </label>
                   <input
@@ -1142,14 +1193,14 @@ export const AdminDivulgacao: React.FC = () => {
                     type="text"
                     value={bannerForm.titulo}
                     onChange={(e) => setBannerForm((prev) => ({ ...prev, titulo: e.target.value }))}
-                    className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3.5 py-2.5 text-xs text-white"
+                    className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-white"
                     required
                   />
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="space-y-1.5">
-                    <label htmlFor="banner-cta" className="text-xs font-bold text-slate-200">
+                    <label htmlFor="banner-cta" className="text-xs font-bold text-slate-700 dark:text-slate-200">
                       Texto do Botão (CTA)
                     </label>
                     <input
@@ -1157,19 +1208,19 @@ export const AdminDivulgacao: React.FC = () => {
                       type="text"
                       value={bannerForm.ctaTexto}
                       onChange={(e) => setBannerForm((prev) => ({ ...prev, ctaTexto: e.target.value }))}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                       required
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label htmlFor="banner-route" className="text-xs font-bold text-slate-200">
+                    <label htmlFor="banner-route" className="text-xs font-bold text-slate-700 dark:text-slate-200">
                       Página de Destino
                     </label>
                     <select
                       id="banner-route"
                       value={bannerForm.ctaRota}
                       onChange={(e) => setBannerForm((prev) => ({ ...prev, ctaRota: e.target.value }))}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white cursor-pointer"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white cursor-pointer"
                     >
                       <option value="/caminhoes">Catálogo de Estoque</option>
                       <option value="/caminhoes?categoria=caminhoes">Caminhões</option>
@@ -1179,7 +1230,7 @@ export const AdminDivulgacao: React.FC = () => {
                     </select>
                   </div>
                   <div className="space-y-1.5">
-                    <label htmlFor="banner-theme" className="text-xs font-bold text-slate-200">
+                    <label htmlFor="banner-theme" className="text-xs font-bold text-slate-700 dark:text-slate-200">
                       Cor da Faixa
                     </label>
                     <select
@@ -1188,7 +1239,7 @@ export const AdminDivulgacao: React.FC = () => {
                       onChange={(e) =>
                         setBannerForm((prev) => ({ ...prev, tema: e.target.value as GlobalBannerConfig['tema'] }))
                       }
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white cursor-pointer"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white cursor-pointer"
                     >
                       <option value="azul">Azul Destaque</option>
                       <option value="verde">Verde Oferta</option>
@@ -1209,6 +1260,37 @@ export const AdminDivulgacao: React.FC = () => {
           )}
         </section>
       </div>
+
+      {/* SECTION 2.5: Paid Ads Intelligence (Meta Ads FB/IG, YouTube Ads, Google Ads, TikTok) */}
+      <PaidAdsIntelligencePanel
+        selectedTrucks={selectedTrucks}
+        allTrucks={trucks}
+        campaignName={campaignName}
+        sitePhone={siteSettings.phone}
+        onNotify={(msg, type = 'info') => showToast(msg, type)}
+        onOpenVideoStudio={(photoUrl) => {
+          if (photoUrl) {
+            try {
+              sessionStorage.setItem('cv_video_studio_photo', photoUrl);
+            } catch {
+              // Ignore storage restrictions
+            }
+          }
+          navigate('/animar-video');
+        }}
+        onRegisterCampaign={({ nome, canal, destinatarios_count, mensagem }) =>
+          addCampaign({
+            nome,
+            canal,
+            segmento: segment,
+            destinatarios_count,
+            veiculos_count: selectedTrucks.length,
+            veiculo_ids: selectedIds,
+            mensagem,
+            status: 'enviada',
+          })
+        }
+      />
 
       {/* SECTION 3 (SEPARATED): Extra Sharing Channels (Telegram, LinkedIn, X, SMS, QR Showcase, Portals/XML/JSON) */}
       <ExtraMassSharePanel
@@ -1237,52 +1319,52 @@ export const AdminDivulgacao: React.FC = () => {
       {/* Campaign History Table */}
       <section
         aria-label="Histórico de campanhas de divulgação"
-        className="bg-[#0b162f] rounded-3xl border border-blue-500/25 overflow-hidden"
+        className="bg-white dark:bg-[#0b162f] rounded-3xl border border-slate-200 dark:border-blue-500/25 overflow-hidden shadow-sm dark:shadow-none"
       >
-        <div className="p-5 border-b border-blue-900/60 flex flex-wrap items-center justify-between gap-3">
+        <div className="p-5 border-b border-slate-200 dark:border-blue-900/60 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-extrabold text-white">Histórico de Campanhas ({campaigns.length})</h2>
-            <p className="text-xs text-slate-300">
+            <h2 className="text-base font-extrabold text-slate-900 dark:text-white">Histórico de Campanhas ({campaigns.length})</h2>
+            <p className="text-xs text-slate-600 dark:text-slate-300">
               Registro completo de disparos em massa, canais utilizados e veículos divulgados
             </p>
           </div>
-          <span className="text-xs font-semibold text-slate-300 tabular-nums">
+          <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
             Total promovido: {summary.totalTrucksPromoted} anúncios · {summary.totalReach.toLocaleString('pt-BR')} contatos
           </span>
         </div>
 
         {campaigns.length === 0 ? (
-          <div className="p-10 text-center text-xs text-slate-300">
+          <div className="p-10 text-center text-xs text-slate-500 dark:text-slate-300">
             Nenhuma campanha registrada ainda. Monte sua primeira divulgação acima.
           </div>
         ) : (
-          <div className="divide-y divide-blue-900/50">
+          <div className="divide-y divide-slate-200 dark:divide-blue-900/50">
             {campaigns.map((camp) => (
               <div
                 key={camp.id}
-                className="px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:bg-white/[0.03] transition"
+                className="px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-white/[0.03] transition"
               >
                 <div className="space-y-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="font-extrabold text-white">{camp.nome}</span>
-                    <span className="text-slate-500" aria-hidden="true">·</span>
-                    <span className="font-bold text-[#38bdf8]">{CHANNEL_LABELS[camp.canal]}</span>
-                    <span className="text-slate-500" aria-hidden="true">·</span>
-                    <span className="text-slate-300">{SEGMENT_LABELS[camp.segmento]}</span>
-                    <span className="text-slate-500" aria-hidden="true">·</span>
-                    <span className="font-bold text-[#4ade80]">
+                    <span className="font-extrabold text-slate-900 dark:text-white">{camp.nome}</span>
+                    <span className="text-slate-400 dark:text-slate-500" aria-hidden="true">·</span>
+                    <span className="font-bold text-[#1877f2] dark:text-[#38bdf8]">{CHANNEL_LABELS[camp.canal]}</span>
+                    <span className="text-slate-400 dark:text-slate-500" aria-hidden="true">·</span>
+                    <span className="text-slate-600 dark:text-slate-300">{SEGMENT_LABELS[camp.segmento]}</span>
+                    <span className="text-slate-400 dark:text-slate-500" aria-hidden="true">·</span>
+                    <span className="font-bold text-emerald-700 dark:text-[#4ade80]">
                       {camp.status === 'ativa' ? 'Ativa' : 'Enviada'}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-300 line-clamp-1">{camp.mensagem}</p>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-1">{camp.mensagem}</p>
                 </div>
 
                 <div className="flex items-center gap-4 shrink-0">
                   <div className="text-right text-xs tabular-nums">
-                    <div className="font-bold text-white">
+                    <div className="font-bold text-slate-900 dark:text-white">
                       {camp.veiculos_count} veículo(s) · {camp.destinatarios_count} contatos
                     </div>
-                    <div className="text-[11px] text-slate-400">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
                       {new Date(camp.created_at).toLocaleString('pt-BR')}
                     </div>
                   </div>
@@ -1290,10 +1372,10 @@ export const AdminDivulgacao: React.FC = () => {
                     type="button"
                     onClick={() => handleCopy(camp.mensagem, `hist-${camp.id}`, 'Texto da campanha')}
                     aria-label={`Copiar texto da campanha ${camp.nome}`}
-                    className="p-2 rounded-xl bg-[#060f24] hover:bg-white/10 border border-blue-500/25 text-slate-200 cursor-pointer"
+                    className="p-2 rounded-xl bg-slate-100 dark:bg-[#060f24] hover:bg-slate-200 dark:hover:bg-white/10 border border-slate-200 dark:border-blue-500/25 text-slate-700 dark:text-slate-200 cursor-pointer"
                   >
                     {copiedField === `hist-${camp.id}` ? (
-                      <Check className="w-4 h-4 text-[#4ade80]" />
+                      <Check className="w-4 h-4 text-emerald-600 dark:text-[#4ade80]" />
                     ) : (
                       <Copy className="w-4 h-4" />
                     )}
@@ -1302,7 +1384,7 @@ export const AdminDivulgacao: React.FC = () => {
                     type="button"
                     onClick={() => deleteCampaign(camp.id)}
                     aria-label={`Excluir campanha ${camp.nome}`}
-                    className="p-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/25 cursor-pointer"
+                    className="p-2 rounded-xl bg-red-50 dark:bg-red-500/10 hover:bg-red-100 dark:hover:bg-red-500/20 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-500/25 cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -1320,7 +1402,11 @@ export const AdminDivulgacao: React.FC = () => {
           <SmartShareModal
             truck={modalTruck}
             siteSettings={siteSettings}
-            onClose={() => setShareModalTruckId(null)}
+            initialPhotoUrl={shareModalPhotoUrl}
+            onClose={() => {
+              setShareModalTruckId(null);
+              setShareModalPhotoUrl(undefined);
+            }}
             onNotify={(msg, type = 'info') => showToast(msg, type)}
             onOpenVideoStudio={(photoUrl) => {
               try {
@@ -1329,6 +1415,7 @@ export const AdminDivulgacao: React.FC = () => {
                 // Ignore storage restrictions
               }
               setShareModalTruckId(null);
+              setShareModalPhotoUrl(undefined);
               navigate('/animar-video');
             }}
           />

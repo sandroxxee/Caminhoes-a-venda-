@@ -267,27 +267,27 @@ export const FacebookVideoExportPanel: React.FC<FacebookVideoExportPanelProps> =
       className={
         embedded
           ? 'space-y-3.5'
-          : 'rounded-xl bg-[#050c1d] border border-blue-500/25 p-4 sm:p-5 space-y-4'
+          : 'rounded-xl bg-white dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/25 shadow-sm dark:shadow-none p-4 sm:p-5 space-y-4'
       }
     >
       {/* Compact Source Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-blue-500/15 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-blue-500/15 text-xs">
         <div className="flex items-center gap-2 min-w-0">
-          <FileVideo className="w-4 h-4 text-[#60a5fa] shrink-0" />
+          <FileVideo className="w-4 h-4 text-[#1877F2] dark:text-[#60a5fa] shrink-0" />
           {uploadedFile ? (
-            <span className="text-slate-200 font-semibold truncate">
-              Arquivo: <strong className="text-white">{uploadedFile.name}</strong> (
+            <span className="text-slate-700 dark:text-slate-200 font-semibold truncate">
+              Arquivo: <strong className="text-slate-900 dark:text-white">{uploadedFile.name}</strong> (
               {(uploadedFile.size / (1024 * 1024)).toFixed(1)} MB)
             </span>
           ) : activeClip ? (
-            <span className="text-slate-200 font-semibold truncate tabular-nums">
+            <span className="text-slate-700 dark:text-slate-200 font-semibold truncate tabular-nums">
               Vídeo ativo:{' '}
-              <strong className="text-white">
+              <strong className="text-slate-900 dark:text-white">
                 {activeClip.resolutionLabel} · {activeClip.aspectRatio} · {activeClip.duration}
               </strong>
             </span>
           ) : (
-            <span className="text-slate-400">
+            <span className="text-slate-500 dark:text-slate-400">
               Gere um vídeo no estúdio ou carregue um arquivo local para converter.
             </span>
           )}
@@ -298,7 +298,7 @@ export const FacebookVideoExportPanel: React.FC<FacebookVideoExportPanelProps> =
             <button
               type="button"
               onClick={() => setUploadedFile(null)}
-              className="text-[11px] font-bold text-slate-400 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+              className="text-[11px] font-bold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white inline-flex items-center gap-1 cursor-pointer"
             >
               <X className="w-3 h-3" /> Usar estúdio
             </button>
@@ -314,7 +314,7 @@ export const FacebookVideoExportPanel: React.FC<FacebookVideoExportPanelProps> =
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="text-[11px] font-extrabold text-[#38bdf8] hover:text-white inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            className="text-[11px] font-extrabold text-blue-700 dark:text-[#38bdf8] hover:text-blue-900 dark:hover:text-white inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
           >
             <Upload className="w-3.5 h-3.5" />
             Carregar arquivo
@@ -325,8 +325,8 @@ export const FacebookVideoExportPanel: React.FC<FacebookVideoExportPanelProps> =
       {/* Format 4:5 / 1:1 + Enquadramento (Clean 2-Column Controls) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-1.5">
-          <span className="text-[11px] font-bold text-slate-400 block">Formato Facebook</span>
-          <div className="grid grid-cols-2 gap-1.5 p-1 bg-[#050c1d] rounded-lg border border-blue-500/20">
+          <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block">Formato Facebook</span>
+          <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 dark:bg-[#050c1d] rounded-lg border border-slate-200 dark:border-blue-500/20">
             {(['4:5', '1:1'] as FacebookExportFormat[]).map((fmt) => {
               const p = FACEBOOK_EXPORT_PROFILES[fmt];
               const selected = format === fmt;
@@ -339,7 +339,7 @@ export const FacebookVideoExportPanel: React.FC<FacebookVideoExportPanelProps> =
                   className={`py-2 px-2.5 rounded-md text-left transition-colors cursor-pointer ${
                     selected
                       ? 'bg-[#1877F2] text-white'
-                      : 'text-slate-300 hover:text-white hover:bg-white/5'
+                      : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-white/5'
                   }`}
                 >
                   <div className="text-xs font-black tabular-nums">
@@ -355,8 +355,8 @@ export const FacebookVideoExportPanel: React.FC<FacebookVideoExportPanelProps> =
         </div>
 
         <div className="space-y-1.5">
-          <span className="text-[11px] font-bold text-slate-400 block">Enquadramento</span>
-          <div className="grid grid-cols-2 gap-1.5 p-1 bg-[#050c1d] rounded-lg border border-blue-500/20">
+          <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block">Enquadramento</span>
+          <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 dark:bg-[#050c1d] rounded-lg border border-slate-200 dark:border-blue-500/20">
             <button
               type="button"
               onClick={() => setCropMode('blur-fit')}
@@ -364,7 +364,7 @@ export const FacebookVideoExportPanel: React.FC<FacebookVideoExportPanelProps> =
               className={`py-2 px-2.5 rounded-md text-left transition-colors cursor-pointer ${
                 cropMode === 'blur-fit'
                   ? 'bg-emerald-600 text-white'
-                  : 'text-slate-300 hover:text-white hover:bg-white/5'
+                  : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-white/5'
               }`}
             >
               <div className="text-xs font-extrabold flex items-center gap-1">
@@ -380,7 +380,7 @@ export const FacebookVideoExportPanel: React.FC<FacebookVideoExportPanelProps> =
               className={`py-2 px-2.5 rounded-md text-left transition-colors cursor-pointer ${
                 cropMode === 'smart-crop'
                   ? 'bg-emerald-600 text-white'
-                  : 'text-slate-300 hover:text-white hover:bg-white/5'
+                  : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-white/5'
               }`}
             >
               <div className="text-xs font-extrabold flex items-center gap-1">
@@ -393,16 +393,16 @@ export const FacebookVideoExportPanel: React.FC<FacebookVideoExportPanelProps> =
       </div>
 
       {/* Collapsible MP4 Metadata & Technical Specs */}
-      <div className="border-t border-blue-500/15 pt-2.5">
+      <div className="border-t border-slate-200 dark:border-blue-500/15 pt-2.5">
         <button
           type="button"
           onClick={() => setShowMetaOptions((prev) => !prev)}
           aria-expanded={showMetaOptions}
-          className="w-full flex items-center justify-between text-[11.5px] font-bold text-slate-300 hover:text-white cursor-pointer py-1"
+          className="w-full flex items-center justify-between text-[11.5px] font-bold text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer py-1"
         >
           <span>Metadados MP4 e especificações técnicas (automático)</span>
           <ChevronDown
-            className={`w-3.5 h-3.5 text-slate-400 transition-transform ${
+            className={`w-3.5 h-3.5 text-slate-500 dark:text-slate-400 transition-transform ${
               showMetaOptions ? 'rotate-180' : ''
             }`}
           />
@@ -414,7 +414,7 @@ export const FacebookVideoExportPanel: React.FC<FacebookVideoExportPanelProps> =
               <div>
                 <label
                   htmlFor="fb-export-title"
-                  className="text-[10.5px] font-bold text-slate-400 block mb-1"
+                  className="text-[10.5px] font-bold text-slate-600 dark:text-slate-400 block mb-1"
                 >
                   Título gravado no MP4
                 </label>
@@ -428,14 +428,14 @@ export const FacebookVideoExportPanel: React.FC<FacebookVideoExportPanelProps> =
                     setMetaTitle(e.target.value);
                   }}
                   placeholder="Ex.: Mercedes-Benz Actros 2651 2023"
-                  className="w-full bg-[#050c1d] border border-blue-500/25 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[#60a5fa]"
+                  className="w-full bg-slate-50 dark:bg-[#050c1d] border border-slate-300 dark:border-blue-500/25 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-600 dark:focus:border-[#60a5fa]"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="fb-export-comment"
-                  className="text-[10.5px] font-bold text-slate-400 block mb-1"
+                  className="text-[10.5px] font-bold text-slate-600 dark:text-slate-400 block mb-1"
                 >
                   Descrição / Contato no MP4
                 </label>
@@ -449,15 +449,15 @@ export const FacebookVideoExportPanel: React.FC<FacebookVideoExportPanelProps> =
                     setMetaComment(e.target.value);
                   }}
                   placeholder="Preço, ano, cidade e WhatsApp"
-                  className="w-full bg-[#050c1d] border border-blue-500/25 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[#60a5fa]"
+                  className="w-full bg-slate-50 dark:bg-[#050c1d] border border-slate-300 dark:border-blue-500/25 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-600 dark:focus:border-[#60a5fa]"
                 />
               </div>
             </div>
 
-            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-slate-400">
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-slate-600 dark:text-slate-400">
               {checklist.map((item) => (
                 <li key={item} className="flex items-start gap-1.5 leading-snug">
-                  <CheckCircle2 className="w-3 h-3 text-[#4ade80] shrink-0 mt-0.5" />
+                  <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-[#4ade80] shrink-0 mt-0.5" />
                   <span>{item}</span>
                 </li>
               ))}
@@ -470,9 +470,9 @@ export const FacebookVideoExportPanel: React.FC<FacebookVideoExportPanelProps> =
       {errorMsg && (
         <div
           role="alert"
-          className="rounded-lg bg-red-950/60 border border-red-500/45 px-3 py-2 text-xs text-red-100 flex items-start gap-2"
+          className="rounded-lg bg-red-50 dark:bg-red-950/60 border border-red-300 dark:border-red-500/45 px-3 py-2 text-xs text-red-800 dark:text-red-100 flex items-start gap-2"
         >
-          <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+          <AlertTriangle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
           <span>{errorMsg}</span>
         </div>
       )}
@@ -505,10 +505,10 @@ export const FacebookVideoExportPanel: React.FC<FacebookVideoExportPanelProps> =
       {exportResult && (
         <div
           data-testid="facebook-export-result"
-          className="rounded-lg bg-[#030814] border border-emerald-500/35 p-3.5 space-y-3"
+          className="rounded-lg bg-emerald-50/70 dark:bg-[#030814] border border-emerald-300 dark:border-emerald-500/35 p-3.5 space-y-3"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#4ade80]">
+            <div className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-700 dark:text-[#4ade80]">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>MP4 Facebook Pronto ({exportResult.format})</span>
             </div>
@@ -525,7 +525,7 @@ export const FacebookVideoExportPanel: React.FC<FacebookVideoExportPanelProps> =
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
             <div className="sm:col-span-4 flex justify-center">
               <div
-                className={`w-full max-w-[180px] rounded-md overflow-hidden bg-black border border-white/15 ${
+                className={`w-full max-w-[180px] rounded-md overflow-hidden bg-black border border-slate-300 dark:border-white/15 ${
                   exportResult.format === '4:5' ? 'aspect-[4/5]' : 'aspect-square'
                 }`}
               >
@@ -542,19 +542,19 @@ export const FacebookVideoExportPanel: React.FC<FacebookVideoExportPanelProps> =
             </div>
 
             <div className="sm:col-span-8 space-y-2 text-xs">
-              <div className="font-bold text-white truncate" title={exportResult.filename}>
+              <div className="font-bold text-slate-900 dark:text-white truncate" title={exportResult.filename}>
                 {exportResult.filename}
               </div>
-              <div className="text-[11.5px] text-slate-300 tabular-nums leading-relaxed">
-                <strong className="text-white">{exportResult.dims}</strong> ({exportResult.dar}) ·{' '}
-                <strong className="text-[#4ade80]">
+              <div className="text-[11.5px] text-slate-700 dark:text-slate-300 tabular-nums leading-relaxed">
+                <strong className="text-slate-900 dark:text-white">{exportResult.dims}</strong> ({exportResult.dar}) ·{' '}
+                <strong className="text-emerald-700 dark:text-[#4ade80]">
                   {(exportResult.bitrateKbps / 1000).toFixed(1)} Mbps
                 </strong>{' '}
                 · {exportResult.fps} fps CFR · {exportResult.codec.toUpperCase()} {exportResult.brand}{' '}
                 · {(exportResult.sizeBytes / (1024 * 1024)).toFixed(2)} MB
                 {exportResult.durationSec > 0 ? ` · ${exportResult.durationSec}s` : ''}
               </div>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-slate-600 dark:text-slate-400">
                 Metadados BT.709 · +faststart · SAR 1:1 aplicados e vídeo já vinculado ao Pacote de Divulgação.
               </p>
             </div>

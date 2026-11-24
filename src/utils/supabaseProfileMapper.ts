@@ -347,7 +347,7 @@ function extractImagesFromRow(
  */
 export function mapSupabaseRowToTruckItem(
   row: Record<string, unknown>,
-  ownerProfile: UserProfile,
+  ownerProfile?: UserProfile | null,
   index = 0,
   extraImages?: readonly Record<string, unknown>[]
 ): TruckItem {
@@ -397,7 +397,7 @@ export function mapSupabaseRowToTruckItem(
   const whatsapp = pickString(
     row,
     ['whatsapp', 'telefone', 'phone', 'contato_whatsapp'],
-    ownerProfile.telefone || '5511999990000'
+    ownerProfile?.telefone || '5511999990000'
   ).replace(/[^\d+()\s-]/g, '');
 
   const descricao = pickString(
@@ -418,7 +418,9 @@ export function mapSupabaseRowToTruckItem(
 
   return {
     id,
-    user_id: ownerProfile.id,
+    user_id:
+      ownerProfile?.id ||
+      pickString(row, ['user_id', 'vendedor_id', 'owner_id', 'seller_id', 'profile_id'], 'sb-public-seller'),
     titulo,
     marca,
     modelo,
@@ -438,7 +440,7 @@ export function mapSupabaseRowToTruckItem(
     cor: pickString(row, ['cor', 'color'], '') || undefined,
     descricao,
     whatsapp: whatsapp || '5511999990000',
-    telefone: pickString(row, ['telefone', 'phone'], ownerProfile.telefone) || undefined,
+    telefone: pickString(row, ['telefone', 'phone'], ownerProfile?.telefone || '') || undefined,
     video_url: videoUrl,
     status: normalizeStatusPublicacao(statusPubRaw),
     status_publicacao: normalizeStatusPublicacao(statusPubRaw),

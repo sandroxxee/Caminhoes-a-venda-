@@ -1,20 +1,30 @@
 import React, { memo } from 'react';
 import { TruckItem } from '../types';
 import { useFavorites, useNavigateActions } from '../context/AppContext';
-import { Calendar, Star, Heart } from 'lucide-react';
+import { Calendar, Star, Heart, BookmarkCheck, GitCompareArrows, Check } from 'lucide-react';
 import { OptimizedImage } from './OptimizedImage';
+import { getEffectiveNegotiationStatus } from '../utils/truckEdit';
 
 interface TruckCardProps {
   truck: TruckItem;
+  isCompared?: boolean;
+  compareDisabled?: boolean;
+  onToggleCompare?: (truckId: string) => void;
 }
 
 const numberFormatter = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
 
-export const TruckCard: React.FC<TruckCardProps> = memo(({ truck }) => {
+export const TruckCard: React.FC<TruckCardProps> = memo(({
+  truck,
+  isCompared = false,
+  compareDisabled = false,
+  onToggleCompare,
+}) => {
   const { favoriteSet, toggleFavorite } = useFavorites();
   const { navigate, prefetch } = useNavigateActions();
   const isFavorite = favoriteSet.has(truck.id);
   const detailPath = `/caminhoes/${truck.id}`;
+  const negotiationStatus = getEffectiveNegotiationStatus(truck);
 
   const principalImg =
     truck.imagens?.find(img => img.principal)?.image_url ||
@@ -27,24 +37,46 @@ export const TruckCard: React.FC<TruckCardProps> = memo(({ truck }) => {
     <div
       onClick={() => navigate(detailPath)}
       onPointerEnter={() => prefetch(detailPath)}
-      className="card-perf bg-gradient-to-b from-[#0a1633] via-[#071126] to-[#050c1d] rounded-2xl border border-blue-500/35 shadow-[0_6px_20px_rgba(0,0,0,0.55)] hover:shadow-[0_12px_32px_rgba(24,119,242,0.38)] hover:border-[#38bdf8] hover:-translate-y-1 transition-[transform,border-color,box-shadow] duration-200 overflow-hidden flex flex-col group cursor-pointer relative"
+      className={`truck-card-perf bg-white dark:bg-gradient-to-b dark:from-[#0a1633] dark:via-[#071126] dark:to-[#050c1d] rounded-2xl border shadow-[0_2px_12px_rgba(15,23,42,0.06)] dark:shadow-[0_6px_20px_rgba(0,0,0,0.55)] hover:border-[#1d4ed8] hover:shadow-[0_12px_28px_rgba(29,78,216,0.12)] dark:hover:border-[#38bdf8] transition-all duration-150 overflow-hidden flex flex-col group cursor-pointer relative ${
+        isCompared
+          ? 'border-[#1d4ed8] ring-2 ring-[#1d4ed8]/30 dark:border-[#38bdf8] dark:ring-[#38bdf8]/40'
+          : 'border-slate-200/95 dark:border-blue-500/35'
+      }`}
     >
       {/* Image Container */}
-      <div className="relative aspect-[16/11] overflow-hidden bg-[#040917]">
+      <div className="relative aspect-[16/11] overflow-hidden bg-slate-100 dark:bg-[#040917]">
         <OptimizedImage
           src={principalImg}
           alt={truck.titulo}
           variant="card"
           wrapperClassName="w-full h-full"
-          className="w-full h-full object-cover transform-gpu group-hover:scale-105 transition-transform duration-200"
+          className="truck-card-media w-full h-full object-cover transform-gpu group-hover:scale-105 transition-transform duration-200"
         />
 
-        {/* Top Left Blue & Gold Star "Destaque" Badge */}
-        <div className="absolute top-2.5 left-2.5 z-10">
-          <span className="bg-gradient-to-r from-[#1d4ed8] to-[#2563eb] border border-blue-400/50 text-white text-[11px] font-bold px-2.5 py-0.5 rounded-md shadow-md flex items-center gap-1">
-            <Star className="w-3 h-3 text-[#facc15] fill-[#facc15]" />
-            <span>Destaque</span>
-          </span>
+        {/* Top Left Badges: Destaque + Negotiation Status */}
+        <div className="absolute top-2.5 left-2.5 z-10 flex flex-wrap items-center gap-1.5">
+          {truck.destaque && (
+            <span className="bg-gradient-to-r from-[#1d4ed8] to-[#2563eb] border border-blue-400/50 text-white text-[11px] font-bold px-2.5 py-0.5 rounded-md shadow-md flex items-center gap-1">
+              <Star className="w-3 h-3 text-[#facc15] fill-[#facc15]" />
+              <span>Destaque</span>
+            </span>
+          )}
+          {negotiationStatus === 'reservado' && (
+            <span className="bg-amber-500 border border-amber-300 text-slate-950 text-[11px] font-black px-2.5 py-0.5 rounded-md shadow-md flex items-center gap-1">
+              <BookmarkCheck className="w-3 h-3" />
+              <span>Reservado</span>
+            </span>
+          )}
+          {negotiationStatus === 'vendido' && (
+            <span className="bg-red-600 border border-red-400 text-white text-[11px] font-black px-2.5 py-0.5 rounded-md shadow-md">
+              Vendido
+            </span>
+          )}
+          {negotiationStatus === 'em_negociacao' && (
+            <span className="bg-sky-500 border border-sky-300 text-slate-950 text-[11px] font-black px-2.5 py-0.5 rounded-md shadow-md">
+              Em Negociação
+            </span>
+          )}
         </div>
 
         {/* Top Right Circular Heart Button */}
@@ -55,32 +87,31 @@ export const TruckCard: React.FC<TruckCardProps> = memo(({ truck }) => {
             toggleFavorite(truck.id);
           }}
           aria-label={isFavorite ? `Remover ${truck.titulo} dos favoritos` : `Favoritar ${truck.titulo}`}
-          className="btn-modern-icon absolute top-2.5 right-2.5 z-10 w-8 h-8 rounded-full bg-[#09152e]/92 border border-blue-400/40 hover:bg-[#11244d] hover:border-[#38bdf8] flex items-center justify-center shadow-md text-white cursor-pointer"
+          className="btn-modern-icon absolute top-2.5 right-2.5 z-10 w-8 h-8 rounded-full bg-white/95 hover:bg-white text-slate-700 border border-slate-200/80 dark:border-transparent dark:bg-[#09152e]/88 dark:hover:bg-[#11244d] flex items-center justify-center shadow-md dark:text-white cursor-pointer"
           title="Favoritar"
         >
-          <Heart className={`w-4 h-4 ${isFavorite ? 'text-red-500 fill-red-500' : 'text-slate-200'}`} />
+          <Heart className={`w-4 h-4 ${isFavorite ? 'text-red-500 fill-red-500' : 'text-slate-600 dark:text-slate-200'}`} />
         </button>
 
-        {/* Bottom Subtle Gradient Overlay */}
-        <div className="absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#060f25] to-transparent pointer-events-none" />
+        {/* Bottom Subtle Gradient Overlay (dark theme only so white card remains razor sharp) */}
+        <div className="hidden dark:block absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#060f25] to-transparent pointer-events-none" />
       </div>
 
-      {/* Card Body matching Reference Image */}
-      <div className="px-4 pt-2.5 pb-4 flex-1 flex flex-col justify-between space-y-1.5">
+      {/* Card Body */}
+      <div className="px-4 pt-3 pb-4 flex-1 flex flex-col justify-between space-y-1.5">
         <div>
-          <h3 className="text-[16px] font-extrabold text-white truncate text-crisp group-hover:text-[#fde047] transition-colors">
+          <h3 className="text-[16px] font-extrabold text-slate-900 dark:text-white truncate text-crisp group-hover:text-[#1d4ed8] dark:group-hover:text-[#fde047] transition-colors">
             {truck.titulo}
           </h3>
 
           {/* Year & Axle Metadata Row */}
-          <div className="flex items-center gap-3 text-[13px] text-slate-100 font-bold mt-1">
+          <div className="flex items-center gap-3 text-[13px] text-slate-600 dark:text-slate-100 font-bold mt-1">
             <div className="flex items-center gap-1">
-              <Calendar className="w-3.5 h-3.5 text-[#38bdf8]" />
+              <Calendar className="w-3.5 h-3.5 text-[#1d4ed8] dark:text-[#38bdf8]" />
               <span className="tabular-nums">{truck.ano_fabricacao}</span>
             </div>
             <div className="flex items-center gap-1">
-              {/* Custom Axle Icon */}
-              <svg viewBox="0 0 20 14" className="w-4 h-3.5 text-[#38bdf8]" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <svg viewBox="0 0 20 14" className="w-4 h-3.5 text-[#1d4ed8] dark:text-[#38bdf8]" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <rect x="1" y="2" width="3" height="10" rx="1" fill="currentColor" />
                 <rect x="16" y="2" width="3" height="10" rx="1" fill="currentColor" />
                 <line x1="4" y1="7" x2="16" y2="7" stroke="currentColor" strokeWidth="2" />
@@ -91,11 +122,37 @@ export const TruckCard: React.FC<TruckCardProps> = memo(({ truck }) => {
           </div>
         </div>
 
-        {/* Bold Yellow Price */}
-        <div className="pt-1">
-          <div className="text-[22px] font-black text-[#fde047] tracking-tight tabular-nums text-crisp">
+        {/* High-contrast Price + Optional Compare Toggle */}
+        <div className="pt-1.5 flex items-end justify-between gap-2">
+          <div className="text-[22px] font-black text-slate-950 dark:text-[#fde047] tracking-tight tabular-nums text-crisp">
             R$ {formatNumber(truck.preco)}
           </div>
+
+          {onToggleCompare && (
+            <button
+              type="button"
+              data-testid={`compare-btn-${truck.id}`}
+              disabled={!isCompared && compareDisabled}
+              aria-pressed={isCompared}
+              aria-label={
+                isCompared
+                  ? `Remover ${truck.titulo} da comparação`
+                  : `Comparar ${truck.titulo}`
+              }
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleCompare(truck.id);
+              }}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold transition-colors cursor-pointer shrink-0 disabled:opacity-45 disabled:cursor-not-allowed ${
+                isCompared
+                  ? 'bg-[#1d4ed8] text-white dark:bg-[#38bdf8] dark:text-slate-950 shadow-sm'
+                  : 'bg-slate-100 text-slate-700 hover:bg-blue-50 hover:text-[#1d4ed8] dark:bg-[#0b1836] dark:text-slate-100 dark:hover:bg-[#132856] dark:hover:text-[#38bdf8]'
+              }`}
+            >
+              {isCompared ? <Check className="w-3 h-3" /> : <GitCompareArrows className="w-3 h-3" />}
+              <span>{isCompared ? 'Comparando' : 'Comparar'}</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

@@ -390,15 +390,15 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
       aria-labelledby="smart-share-title"
       className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto"
     >
-      <div className="bg-[#071024] border border-blue-500/30 rounded-2xl w-full max-w-6xl max-h-[94vh] flex flex-col overflow-hidden shadow-2xl text-white">
+      <div className="bg-white dark:bg-[#071024] border border-slate-200 dark:border-blue-500/30 rounded-2xl w-full max-w-6xl max-h-[94vh] flex flex-col overflow-hidden shadow-2xl text-slate-900 dark:text-white">
         {/* Modal Header */}
-        <div className="flex items-center justify-between gap-4 px-5 sm:px-6 py-4 bg-[#0b162f] border-b border-blue-500/20 shrink-0">
+        <div className="flex items-center justify-between gap-4 px-5 sm:px-6 py-4 bg-slate-50 dark:bg-[#0b162f] border-b border-slate-200 dark:border-blue-500/20 shrink-0">
           <div className="min-w-0">
-            <h2 id="smart-share-title" className="text-base sm:text-lg font-black text-white flex items-center gap-2 truncate">
-              <Share2 className="w-5 h-5 text-[#38bdf8] shrink-0" />
+            <h2 id="smart-share-title" className="text-base sm:text-lg font-black text-slate-900 dark:text-white flex items-center gap-2 truncate">
+              <Share2 className="w-5 h-5 text-[#1877f2] dark:text-[#38bdf8] shrink-0" />
               <span className="truncate">Central Inteligente de Compartilhamento</span>
             </h2>
-            <p className="text-xs text-slate-300 truncate mt-0.5">
+            <p className="text-xs text-slate-600 dark:text-slate-300 truncate mt-0.5">
               {truck.titulo} · {formatSharePriceBRL(truck.preco)} · Arte pronta + legenda para Facebook, Instagram e WhatsApp
             </p>
           </div>
@@ -406,7 +406,7 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Fechar central de compartilhamento"
-            className="p-2 rounded-xl bg-white/5 hover:bg-white/15 text-slate-300 hover:text-white cursor-pointer transition-colors shrink-0"
+            className="p-2 rounded-xl bg-slate-200/70 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/15 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer transition-colors shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -417,11 +417,11 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
           {/* LEFT COLUMN (5 cols): Photo loader & Live High-Res Visual Card */}
           <section
             aria-label="Foto e arte visual para redes sociais"
-            className="lg:col-span-5 space-y-4 bg-[#0b162f] border border-blue-500/20 rounded-2xl p-4 sm:p-5"
+            className="lg:col-span-5 space-y-4 bg-slate-50 dark:bg-[#0b162f] border border-slate-200 dark:border-blue-500/20 rounded-2xl p-4 sm:p-5"
           >
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
-                <ImageIcon className="w-4 h-4 text-[#38bdf8]" />
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                <ImageIcon className="w-4 h-4 text-[#1877f2] dark:text-[#38bdf8]" />
                 Arte Visual com Foto (1080p)
               </h3>
               <button
@@ -442,8 +442,8 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
               />
             </div>
 
-            {/* Canvas Preview */}
-            <div className="bg-[#040a18] rounded-xl border border-blue-500/20 p-3 flex items-center justify-center relative">
+            {/* Canvas Preview (dark cinema stage) */}
+            <div className="bg-[#040a18] rounded-xl border border-slate-300 dark:border-blue-500/20 p-3 flex items-center justify-center relative">
               <canvas
                 ref={canvasRef}
                 data-testid="smart-share-canvas"
@@ -464,7 +464,7 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
 
             {/* Photo Picker Strip */}
             <div className="space-y-1.5">
-              <div className="text-[11px] font-bold text-slate-300">
+              <div className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
                 Fotos disponíveis ({allPhotos.length}) — clique para trocar no card
               </div>
               <div className="flex items-center gap-2 overflow-x-auto pb-1">
@@ -478,7 +478,7 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
                       aria-label={`Selecionar foto ${idx + 1} para a arte`}
                       className={`w-16 h-12 rounded-lg overflow-hidden shrink-0 border-2 cursor-pointer transition ${
                         active
-                          ? 'border-[#38bdf8] opacity-100'
+                          ? 'border-[#1877f2] dark:border-[#38bdf8] opacity-100'
                           : 'border-transparent opacity-65 hover:opacity-100'
                       }`}
                     >
@@ -517,9 +517,9 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
             </div>
 
             {/* Aspect Ratio & Style Controls */}
-            <div className="space-y-3 pt-2 border-t border-blue-500/15">
+            <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-blue-500/15">
               <div className="space-y-1.5">
-                <span className="text-[11px] font-bold text-slate-300 block">Proporção do Card</span>
+                <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block">Proporção do Card</span>
                 <div className="grid grid-cols-3 gap-1.5">
                   {(Object.keys(SHARE_CARD_ASPECTS) as ShareCardAspect[]).map((key) => {
                     const info = SHARE_CARD_ASPECTS[key];
@@ -532,8 +532,8 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
                         onClick={() => setAspect(key)}
                         className={`px-2 py-2 rounded-lg text-xs font-bold border transition cursor-pointer ${
                           active
-                            ? 'bg-[#1d4ed8] border-blue-400 text-white'
-                            : 'bg-[#071024] border-blue-500/25 text-slate-300 hover:text-white'
+                            ? 'bg-[#1d4ed8] border-blue-500 dark:border-blue-400 text-white'
+                            : 'bg-white dark:bg-[#071024] border-slate-200 dark:border-blue-500/25 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                         }`}
                       >
                         <span className="block">{info.label}</span>
@@ -547,7 +547,7 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
               </div>
 
               <div className="space-y-1.5">
-                <span className="text-[11px] font-bold text-slate-300 block">Estilo da Arte</span>
+                <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block">Estilo da Arte</span>
                 <div className="grid grid-cols-3 gap-1.5">
                   {CARD_STYLES.map((st) => (
                     <button
@@ -557,8 +557,8 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
                       onClick={() => setCardStyle(st.id)}
                       className={`px-2 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
                         cardStyle === st.id
-                          ? 'bg-sky-500/20 border-[#38bdf8] text-white'
-                          : 'bg-[#071024] border-blue-500/25 text-slate-300 hover:text-white'
+                          ? 'bg-blue-50 dark:bg-sky-500/20 border-[#1877f2] dark:border-[#38bdf8] text-[#1877f2] dark:text-white'
+                          : 'bg-white dark:bg-[#071024] border-slate-200 dark:border-blue-500/25 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
                       {st.label}
@@ -567,13 +567,13 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 text-xs text-slate-200 pt-1">
+              <div className="grid grid-cols-2 gap-2 text-xs text-slate-700 dark:text-slate-200 pt-1">
                 <label className="inline-flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={showPrice}
                     onChange={(e) => setShowPrice(e.target.checked)}
-                    className="accent-[#38bdf8]"
+                    className="accent-[#1877f2] dark:accent-[#38bdf8]"
                   />
                   Mostrar preço
                 </label>
@@ -582,7 +582,7 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
                     type="checkbox"
                     checked={showWhatsapp}
                     onChange={(e) => setShowWhatsapp(e.target.checked)}
-                    className="accent-[#38bdf8]"
+                    className="accent-[#1877f2] dark:accent-[#38bdf8]"
                   />
                   Mostrar WhatsApp
                 </label>
@@ -591,7 +591,7 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
                     type="checkbox"
                     checked={showQuickCaptionOnCard}
                     onChange={(e) => setShowQuickCaptionOnCard(e.target.checked)}
-                    className="accent-[#38bdf8]"
+                    className="accent-[#1877f2] dark:accent-[#38bdf8]"
                   />
                   Descrição na foto
                 </label>
@@ -600,7 +600,7 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
                     type="checkbox"
                     checked={showBadge}
                     onChange={(e) => setShowBadge(e.target.checked)}
-                    className="accent-[#38bdf8]"
+                    className="accent-[#1877f2] dark:accent-[#38bdf8]"
                   />
                   Selo no topo
                 </label>
@@ -608,7 +608,7 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
 
               {showBadge && (
                 <div>
-                  <label htmlFor="share-badge-input" className="block text-[11px] font-bold text-slate-300 mb-1">
+                  <label htmlFor="share-badge-input" className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                     Texto do selo na arte
                   </label>
                   <input
@@ -618,7 +618,7 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
                     value={badgeText}
                     onChange={(e) => setBadgeText(e.target.value)}
                     placeholder="Ex: REVISADO, ABAIXO DA FIPE..."
-                    className="w-full bg-[#071024] border border-blue-500/30 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[#38bdf8]"
+                    className="w-full bg-white dark:bg-[#071024] border border-slate-200 dark:border-blue-500/30 rounded-lg px-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#1877f2] dark:focus:border-[#38bdf8]"
                   />
                 </div>
               )}
@@ -627,7 +627,7 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenVideoStudio(selectedPhoto)}
-                  className="w-full px-3.5 py-2 rounded-xl bg-[#071024] hover:bg-white/10 border border-blue-500/30 text-sky-300 hover:text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  className="w-full px-3.5 py-2 rounded-xl bg-white dark:bg-[#071024] hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/30 text-[#1877f2] dark:text-sky-300 hover:text-slate-900 dark:hover:text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <Film className="w-4 h-4 shrink-0" />
                   Animar esta foto em Vídeo MP4 (Reels / Facebook)
@@ -639,15 +639,15 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
           {/* RIGHT COLUMN (7 cols): AI & Channel Copy Generator */}
           <section
             aria-label="Legendas inteligentes para Facebook, Instagram e WhatsApp"
-            className="lg:col-span-7 space-y-4 bg-[#0b162f] border border-blue-500/20 rounded-2xl p-4 sm:p-5"
+            className="lg:col-span-7 space-y-4 bg-slate-50 dark:bg-[#0b162f] border border-slate-200 dark:border-blue-500/20 rounded-2xl p-4 sm:p-5"
           >
             {/* Channel Tabs */}
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-extrabold text-white">
+                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
                   Canal de Publicação e Inteligência de Texto
                 </h3>
-                <span className="text-xs text-slate-400">
+                <span className="text-xs text-slate-500 dark:text-slate-400">
                   {CHANNEL_TABS.find((c) => c.id === channel)?.hint}
                 </span>
               </div>
@@ -655,7 +655,7 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
               <div
                 role="tablist"
                 aria-label="Escolher rede social para compartilhar"
-                className="grid grid-cols-3 gap-1.5 p-1 bg-[#071024] border border-blue-500/25 rounded-xl"
+                className="grid grid-cols-3 gap-1.5 p-1 bg-slate-200/70 dark:bg-[#071024] border border-slate-200 dark:border-blue-500/25 rounded-xl"
               >
                 {CHANNEL_TABS.map((tab) => {
                   const active = channel === tab.id;
@@ -669,11 +669,11 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
                       className={`py-2 px-3 rounded-lg text-xs font-extrabold transition-colors cursor-pointer ${
                         active
                           ? tab.id === 'whatsapp'
-                            ? 'bg-emerald-600 text-white'
+                            ? 'bg-emerald-600 text-white shadow'
                             : tab.id === 'facebook'
-                              ? 'bg-[#1877f2] text-white'
-                              : 'bg-sky-600 text-white'
-                          : 'text-slate-300 hover:text-white hover:bg-white/5'
+                              ? 'bg-[#1877f2] text-white shadow'
+                              : 'bg-sky-600 text-white shadow'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-white/5'
                       }`}
                     >
                       {tab.label}
@@ -686,14 +686,14 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
             {/* Tone Selector + Highlight Input */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <label htmlFor="share-tone-select" className="block text-xs font-bold text-slate-300">
+                <label htmlFor="share-tone-select" className="block text-xs font-bold text-slate-700 dark:text-slate-300">
                   Estilo da Descrição
                 </label>
                 <select
                   id="share-tone-select"
                   value={tone}
                   onChange={(e) => setTone(e.target.value as ShareTone)}
-                  className="w-full bg-[#071024] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white font-semibold focus:outline-none focus:border-[#38bdf8]"
+                  className="w-full bg-white dark:bg-[#071024] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white font-semibold focus:outline-none focus:border-[#1877f2] dark:focus:border-[#38bdf8]"
                 >
                   {(Object.keys(SHARE_TONE_LABELS) as ShareTone[]).map((t) => (
                     <option key={t} value={t}>
@@ -704,7 +704,7 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="share-highlight-input" className="block text-xs font-bold text-slate-300">
+                <label htmlFor="share-highlight-input" className="block text-xs font-bold text-slate-700 dark:text-slate-300">
                   Diferencial opcional (vai na legenda)
                 </label>
                 <input
@@ -713,19 +713,19 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
                   value={customHighlight}
                   onChange={(e) => setCustomHighlight(e.target.value)}
                   placeholder="Ex: Pneus novos, único dono, aceito troca..."
-                  className="w-full bg-[#071024] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-[#38bdf8]"
+                  className="w-full bg-white dark:bg-[#071024] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#1877f2] dark:focus:border-[#38bdf8]"
                 />
               </div>
             </div>
 
             {/* AI Multimodal Refinement Bar */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-[#071024] border border-blue-500/25">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-white dark:bg-[#071024] border border-slate-200 dark:border-blue-500/25">
               <div className="space-y-0.5">
-                <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-[#fde047]" />
+                <div className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-amber-500 dark:text-[#fde047]" />
                   Reescrever com IA analisando a foto selecionada
                 </div>
-                <p className="text-[11px] text-slate-300">
+                <p className="text-[11px] text-slate-600 dark:text-slate-300">
                   {aiBadgeNote ||
                     'A IA lê detalhes visuais da foto (cabine, carroceria, cor e conservação) e personaliza a legenda para o canal.'}
                 </p>
@@ -751,7 +751,7 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
             {aiError && (
               <div
                 role="alert"
-                className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 text-xs text-amber-200 flex items-start gap-2"
+                className="p-3 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/35 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2"
               >
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>
@@ -763,7 +763,7 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
             {/* Quick Photo Caption Box */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <label htmlFor="quick-photo-caption" className="text-xs font-extrabold text-white">
+                <label htmlFor="quick-photo-caption" className="text-xs font-extrabold text-slate-900 dark:text-white">
                   Descrição Rápida para Foto (Status / Álbum / Carrossel)
                 </label>
                 <button
@@ -771,11 +771,11 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
                   onClick={() =>
                     void handleCopyText(quickPhotoText, 'quick', 'Descrição rápida da foto')
                   }
-                  className="text-xs font-bold text-[#38bdf8] hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                  className="text-xs font-bold text-[#1877f2] dark:text-[#38bdf8] hover:underline inline-flex items-center gap-1 cursor-pointer"
                 >
                   {copiedKey === 'quick' ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-emerald-400" /> Copiado
+                      <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> Copiado
                     </>
                   ) : (
                     <>
@@ -789,28 +789,28 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
                 rows={2}
                 value={quickPhotoText}
                 onChange={(e) => setQuickPhotoText(e.target.value)}
-                className="w-full bg-[#071024] border border-blue-500/30 rounded-xl p-3 text-xs text-slate-100 leading-relaxed focus:outline-none focus:border-[#38bdf8]"
+                className="w-full bg-white dark:bg-[#071024] border border-slate-200 dark:border-blue-500/30 rounded-xl p-3 text-xs text-slate-800 dark:text-slate-100 leading-relaxed focus:outline-none focus:border-[#1877f2] dark:focus:border-[#38bdf8]"
               />
             </div>
 
             {/* Full Channel Caption Box */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <label htmlFor="full-social-caption" className="text-xs font-extrabold text-white">
+                <label htmlFor="full-social-caption" className="text-xs font-extrabold text-slate-900 dark:text-white">
                   Legenda Completa para {CHANNEL_TABS.find((c) => c.id === channel)?.label}
                 </label>
                 <div className="flex items-center gap-3">
-                  <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                  <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
                     {postText.length} caracteres
                   </span>
                   <button
                     type="button"
                     onClick={() => void handleCopyText(postText, 'full', 'Legenda completa')}
-                    className="text-xs font-bold text-[#38bdf8] hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                    className="text-xs font-bold text-[#1877f2] dark:text-[#38bdf8] hover:underline inline-flex items-center gap-1 cursor-pointer"
                   >
                     {copiedKey === 'full' ? (
                       <>
-                        <Check className="w-3.5 h-3.5 text-emerald-400" /> Copiado
+                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> Copiado
                       </>
                     ) : (
                       <>
@@ -825,12 +825,12 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
                 rows={8}
                 value={postText}
                 onChange={(e) => setPostText(e.target.value)}
-                className="w-full bg-[#071024] border border-blue-500/30 rounded-xl p-3.5 text-xs text-slate-100 leading-relaxed font-sans focus:outline-none focus:border-[#38bdf8]"
+                className="w-full bg-white dark:bg-[#071024] border border-slate-200 dark:border-blue-500/30 rounded-xl p-3.5 text-xs text-slate-800 dark:text-slate-100 leading-relaxed font-sans focus:outline-none focus:border-[#1877f2] dark:focus:border-[#38bdf8]"
               />
             </div>
 
             {/* Direct Channel Share Buttons */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-blue-500/15">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-slate-200 dark:border-blue-500/15">
               <a
                 href={whatsappDirectHref}
                 target="_blank"
@@ -870,11 +870,11 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
               <button
                 type="button"
                 onClick={() => void handleCopyText(listingUrl, 'link', 'Link do anúncio')}
-                className="px-4 py-2.5 rounded-xl bg-[#071024] hover:bg-white/10 border border-blue-500/30 text-slate-100 text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                className="px-4 py-2.5 rounded-xl bg-white dark:bg-[#071024] hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/30 text-slate-800 dark:text-slate-100 text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
                 {copiedKey === 'link' ? (
                   <>
-                    <Check className="w-4 h-4 text-emerald-400 shrink-0" /> Link Copiado
+                    <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" /> Link Copiado
                   </>
                 ) : (
                   <>

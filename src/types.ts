@@ -152,7 +152,8 @@ export type BroadcastChannel =
   | 'sms'
   | 'vitrine_qr'
   | 'portais_externos'
-  | 'cartao_og';
+  | 'cartao_og'
+  | 'trafego_pago';
 export type AudienceSegment = 'todos' | 'compradores' | 'vendedores' | 'revendas' | 'personalizada';
 
 export interface BroadcastCampaign {

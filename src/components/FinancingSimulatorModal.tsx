@@ -135,20 +135,20 @@ export const FinancingSimulatorModal: React.FC<FinancingSimulatorModalProps> = (
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl bg-[#0b162f] border border-blue-500/30 rounded-3xl p-5 sm:p-6 space-y-5 my-auto"
+        className="w-full max-w-4xl bg-white dark:bg-[#0b162f] border border-slate-200 dark:border-blue-500/30 rounded-3xl p-5 sm:p-6 space-y-5 my-auto shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div className="flex items-start justify-between gap-3 pb-4 border-b border-blue-900/60">
+        <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-200 dark:border-blue-900/60">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-600/20 border border-blue-500/35 flex items-center justify-center shrink-0">
-              <Calculator className="w-5 h-5 text-[#38bdf8]" />
+            <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-600/20 border border-blue-200 dark:border-blue-500/35 flex items-center justify-center shrink-0">
+              <Calculator className="w-5 h-5 text-[#1877f2] dark:text-[#38bdf8]" />
             </div>
             <div>
-              <h2 className="text-base sm:text-lg font-extrabold text-white">
+              <h2 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
                 Simulador de Financiamento Pesado
               </h2>
-              <p className="text-xs text-slate-300">
+              <p className="text-xs text-slate-600 dark:text-slate-300">
                 CDC Caminhões, BNDES FINAME e Consórcio com cálculo exato PRICE / SAC
               </p>
             </div>
@@ -157,7 +157,7 @@ export const FinancingSimulatorModal: React.FC<FinancingSimulatorModalProps> = (
             type="button"
             aria-label="Fechar simulador de financiamento"
             onClick={onClose}
-            className="p-2 rounded-xl bg-[#060f24] hover:bg-white/10 border border-blue-500/25 text-slate-200 cursor-pointer"
+            className="p-2 rounded-xl bg-slate-100 dark:bg-[#060f24] hover:bg-slate-200 dark:hover:bg-white/10 border border-slate-200 dark:border-blue-500/25 text-slate-700 dark:text-slate-200 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -170,14 +170,14 @@ export const FinancingSimulatorModal: React.FC<FinancingSimulatorModalProps> = (
             {/* Vehicle Selector */}
             {trucks.length > 0 && (
               <div className="space-y-1.5">
-                <label htmlFor="fin-truck-select" className="text-xs font-bold text-slate-200 block">
+                <label htmlFor="fin-truck-select" className="text-xs font-bold text-slate-700 dark:text-slate-200 block">
                   Veículo Base (opcional)
                 </label>
                 <select
                   id="fin-truck-select"
                   value={selectedTruckId}
                   onChange={(e) => handleSelectTruck(e.target.value)}
-                  className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-white cursor-pointer"
+                  className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-900 dark:text-white cursor-pointer"
                 >
                   {trucks.map((t) => (
                     <option key={t.id} value={t.id}>
@@ -191,8 +191,8 @@ export const FinancingSimulatorModal: React.FC<FinancingSimulatorModalProps> = (
 
             {/* Modality Selector */}
             <div className="space-y-1.5">
-              <span className="text-xs font-bold text-slate-200 block">Linha de Crédito</span>
-              <div className="grid grid-cols-3 gap-1.5 bg-[#060f24] p-1 rounded-xl border border-blue-500/25">
+              <span className="text-xs font-bold text-slate-700 dark:text-slate-200 block">Linha de Crédito</span>
+              <div className="grid grid-cols-3 gap-1.5 bg-slate-100 dark:bg-[#060f24] p-1 rounded-xl border border-slate-200 dark:border-blue-500/25">
                 {(Object.keys(FINANCING_MODALITIES) as FinancingModalityId[]).map((modId) => {
                   const item = FINANCING_MODALITIES[modId];
                   const selected = modality === modId;
@@ -206,7 +206,7 @@ export const FinancingSimulatorModal: React.FC<FinancingSimulatorModalProps> = (
                       className={`py-2 px-2.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap truncate ${
                         selected
                           ? 'bg-[#1877f2] text-white shadow'
-                          : 'text-slate-300 hover:text-white hover:bg-white/5'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-white/5'
                       }`}
                     >
                       {item.shortLabel}
@@ -214,13 +214,13 @@ export const FinancingSimulatorModal: React.FC<FinancingSimulatorModalProps> = (
                   );
                 })}
               </div>
-              <p className="text-[11px] text-slate-400">{activeModalityMeta.description}</p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">{activeModalityMeta.description}</p>
             </div>
 
             {/* Price & Down Payment */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <label htmlFor="fin-price" className="text-xs font-bold text-slate-200 block">
+                <label htmlFor="fin-price" className="text-xs font-bold text-slate-700 dark:text-slate-200 block">
                   Valor do Veículo (R$)
                 </label>
                 <input
@@ -231,16 +231,16 @@ export const FinancingSimulatorModal: React.FC<FinancingSimulatorModalProps> = (
                   step={1000}
                   value={vehiclePrice}
                   onChange={(e) => setVehiclePrice(Math.max(0, Number(e.target.value) || 0))}
-                  className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3.5 py-2.5 text-sm font-bold text-white tabular-nums focus:outline-none focus:border-[#38bdf8]"
+                  className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3.5 py-2.5 text-sm font-bold text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-[#1877f2] dark:focus:border-[#38bdf8]"
                 />
               </div>
 
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
-                  <label htmlFor="fin-down" className="font-bold text-slate-200">
+                  <label htmlFor="fin-down" className="font-bold text-slate-700 dark:text-slate-200">
                     Entrada (R$)
                   </label>
-                  <span className="text-[11px] text-[#38bdf8] font-bold tabular-nums">
+                  <span className="text-[11px] text-[#1877f2] dark:text-[#38bdf8] font-bold tabular-nums">
                     {result.downPaymentPct.toFixed(0)}%
                   </span>
                 </div>
@@ -253,7 +253,7 @@ export const FinancingSimulatorModal: React.FC<FinancingSimulatorModalProps> = (
                   step={1000}
                   value={downPayment}
                   onChange={(e) => setDownPayment(Math.max(0, Number(e.target.value) || 0))}
-                  className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3.5 py-2.5 text-sm font-bold text-white tabular-nums focus:outline-none focus:border-[#38bdf8]"
+                  className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3.5 py-2.5 text-sm font-bold text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-[#1877f2] dark:focus:border-[#38bdf8]"
                 />
                 <div className="flex items-center gap-1.5">
                   {[10, 20, 30, 50].map((pct) => (
@@ -261,7 +261,7 @@ export const FinancingSimulatorModal: React.FC<FinancingSimulatorModalProps> = (
                       key={pct}
                       type="button"
                       onClick={() => setDownPayment(Math.round((vehiclePrice * pct) / 100))}
-                      className="flex-1 py-1 rounded-lg bg-[#060f24] hover:bg-blue-600/25 border border-blue-500/25 text-[11px] font-bold text-slate-200 cursor-pointer tabular-nums"
+                      className="flex-1 py-1 rounded-lg bg-slate-100 dark:bg-[#060f24] hover:bg-blue-50 dark:hover:bg-blue-600/25 border border-slate-200 dark:border-blue-500/25 text-[11px] font-bold text-slate-700 dark:text-slate-200 cursor-pointer tabular-nums"
                     >
                       {pct}%
                     </button>
@@ -272,8 +272,8 @@ export const FinancingSimulatorModal: React.FC<FinancingSimulatorModalProps> = (
 
             {/* Term Months + Rate + System */}
             <div className="space-y-2">
-              <span className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5 text-[#38bdf8]" />
+              <span className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-[#1877f2] dark:text-[#38bdf8]" />
                 Prazo em Meses
               </span>
               <div className="flex flex-wrap gap-1.5">
@@ -286,8 +286,8 @@ export const FinancingSimulatorModal: React.FC<FinancingSimulatorModalProps> = (
                     onClick={() => setTermMonths(months)}
                     className={`px-3.5 py-2 rounded-xl text-xs font-extrabold border transition cursor-pointer tabular-nums ${
                       termMonths === months
-                        ? 'bg-emerald-600/25 border-emerald-400 text-emerald-200'
-                        : 'bg-[#060f24] border-blue-500/25 text-slate-300 hover:text-white'
+                        ? 'bg-emerald-50 dark:bg-emerald-600/25 border-emerald-500 dark:border-emerald-400 text-emerald-700 dark:text-emerald-200'
+                        : 'bg-slate-50 dark:bg-[#060f24] border-slate-200 dark:border-blue-500/25 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     {months}x
@@ -300,9 +300,9 @@ export const FinancingSimulatorModal: React.FC<FinancingSimulatorModalProps> = (
               <div className="space-y-1.5">
                 <label
                   htmlFor="fin-rate"
-                  className="text-xs font-bold text-slate-200 flex items-center gap-1"
+                  className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1"
                 >
-                  <Percent className="w-3.5 h-3.5 text-[#facc15]" />
+                  <Percent className="w-3.5 h-3.5 text-amber-600 dark:text-[#facc15]" />
                   <span>
                     {modality === 'consorcio' ? 'Taxa Adm. Equivalente (% a.m.)' : 'Taxa de Juros (% a.m.)'}
                   </span>
@@ -315,14 +315,14 @@ export const FinancingSimulatorModal: React.FC<FinancingSimulatorModalProps> = (
                   step={0.05}
                   value={monthlyRatePct}
                   onChange={(e) => setMonthlyRatePct(Math.max(0, Number(e.target.value) || 0))}
-                  className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3.5 py-2 text-xs font-bold text-white tabular-nums"
+                  className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-900 dark:text-white tabular-nums"
                 />
               </div>
 
               {modality !== 'consorcio' && (
                 <div className="space-y-1.5">
-                  <span className="text-xs font-bold text-slate-200 block">Sistema de Amortização</span>
-                  <div className="grid grid-cols-2 gap-1 bg-[#060f24] p-1 rounded-xl border border-blue-500/25">
+                  <span className="text-xs font-bold text-slate-700 dark:text-slate-200 block">Sistema de Amortização</span>
+                  <div className="grid grid-cols-2 gap-1 bg-slate-100 dark:bg-[#060f24] p-1 rounded-xl border border-slate-200 dark:border-blue-500/25">
                     <button
                       type="button"
                       data-testid="fin-system-price"
@@ -330,8 +330,8 @@ export const FinancingSimulatorModal: React.FC<FinancingSimulatorModalProps> = (
                       onClick={() => setSystem('price')}
                       className={`py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
                         system === 'price'
-                          ? 'bg-[#1877f2] text-white'
-                          : 'text-slate-300 hover:text-white'
+                          ? 'bg-[#1877f2] text-white shadow'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
                       PRICE (Fixas)
@@ -343,8 +343,8 @@ export const FinancingSimulatorModal: React.FC<FinancingSimulatorModalProps> = (
                       onClick={() => setSystem('sac')}
                       className={`py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
                         system === 'sac'
-                          ? 'bg-[#1877f2] text-white'
-                          : 'text-slate-300 hover:text-white'
+                          ? 'bg-[#1877f2] text-white shadow'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
                       SAC (Decresc.)
@@ -355,7 +355,7 @@ export const FinancingSimulatorModal: React.FC<FinancingSimulatorModalProps> = (
             </div>
 
             {modality !== 'consorcio' && (
-              <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+              <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={includeIofTac}
@@ -368,82 +368,82 @@ export const FinancingSimulatorModal: React.FC<FinancingSimulatorModalProps> = (
           </div>
 
           {/* RIGHT: Live Summary & Schedule (5 cols) */}
-          <div className="lg:col-span-5 bg-[#060f24] border border-blue-500/25 rounded-2xl p-5 space-y-4">
-            <div className="space-y-1 pb-3 border-b border-blue-900/60">
-              <div className="text-[11px] font-bold text-slate-400">
+          <div className="lg:col-span-5 bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/25 rounded-2xl p-5 space-y-4">
+            <div className="space-y-1 pb-3 border-b border-slate-200 dark:border-blue-900/60">
+              <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
                 {system === 'sac' && modality !== 'consorcio'
                   ? `1ª PARCELA ESTIMADA (${result.termMonths}X · SAC)`
                   : `PARCELA MENSAL ESTIMADA (${result.termMonths}X)`}
               </div>
               <div
                 data-testid="fin-installment-result"
-                className="text-3xl font-black text-[#4ade80] tabular-nums"
+                className="text-3xl font-black text-emerald-700 dark:text-[#4ade80] tabular-nums"
               >
                 {formatBRL(result.firstInstallment)}
               </div>
               {system === 'sac' && modality !== 'consorcio' && (
-                <div className="text-xs text-slate-300 tabular-nums">
-                  Última parcela: <strong className="text-white">{formatBRL(result.lastInstallment)}</strong>
+                <div className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+                  Última parcela: <strong className="text-slate-900 dark:text-white">{formatBRL(result.lastInstallment)}</strong>
                 </div>
               )}
             </div>
 
             <div className="space-y-2 text-xs tabular-nums">
               <div className="flex items-center justify-between">
-                <span className="text-slate-400">Valor financiado</span>
-                <span className="font-bold text-white">{formatBRL(result.financedAmount)}</span>
+                <span className="text-slate-500 dark:text-slate-400">Valor financiado</span>
+                <span className="font-bold text-slate-900 dark:text-white">{formatBRL(result.financedAmount)}</span>
               </div>
               {result.iofAndFees > 0 && (
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-400">IOF + TAC inclusos</span>
-                  <span className="font-semibold text-slate-200">{formatBRL(result.iofAndFees)}</span>
+                  <span className="text-slate-500 dark:text-slate-400">IOF + TAC inclusos</span>
+                  <span className="font-semibold text-slate-700 dark:text-slate-200">{formatBRL(result.iofAndFees)}</span>
                 </div>
               )}
               <div className="flex items-center justify-between">
-                <span className="text-slate-400">
+                <span className="text-slate-500 dark:text-slate-400">
                   {modality === 'consorcio' ? 'Total taxa adm.' : 'Total de juros'}
                 </span>
-                <span className="font-bold text-[#facc15]">{formatBRL(result.totalInterest)}</span>
+                <span className="font-bold text-amber-600 dark:text-[#facc15]">{formatBRL(result.totalInterest)}</span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-400">CET anual aproximado</span>
-                <span className="font-bold text-[#38bdf8]">
+                <span className="text-slate-500 dark:text-slate-400">CET anual aproximado</span>
+                <span className="font-bold text-[#1877f2] dark:text-[#38bdf8]">
                   {result.annualCetApproxPct.toFixed(1).replace('.', ',')}% a.a.
                 </span>
               </div>
-              <div className="flex items-center justify-between pt-2 border-t border-blue-900/60">
-                <span className="font-bold text-slate-200">Total final (entrada + parcelas)</span>
-                <span className="font-black text-white">{formatBRL(result.grandTotalCost)}</span>
+              <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-blue-900/60">
+                <span className="font-bold text-slate-800 dark:text-slate-200">Total final (entrada + parcelas)</span>
+                <span className="font-black text-slate-900 dark:text-white">{formatBRL(result.grandTotalCost)}</span>
               </div>
             </div>
 
             {/* Compact Schedule Milestones */}
             {result.sampleRows.length > 0 && (
-              <div className="pt-2 border-t border-blue-900/60 space-y-2">
-                <div className="text-[11px] font-bold text-slate-300">Evolução das Parcelas</div>
+              <div className="pt-2 border-t border-slate-200 dark:border-blue-900/60 space-y-2">
+                <div className="text-[11px] font-bold text-slate-700 dark:text-slate-300">Evolução das Parcelas</div>
                 <div className="space-y-1 text-[11px] tabular-nums">
                   {result.sampleRows.map((row) => (
                     <div
                       key={row.installment}
-                      className="flex items-center justify-between text-slate-300 py-1 border-b border-blue-900/30 last:border-b-0"
+                      className="flex items-center justify-between text-slate-700 dark:text-slate-300 py-1 border-b border-slate-200 dark:border-blue-900/30 last:border-b-0"
                     >
                       <span>Parcela {row.installment}</span>
-                      <span className="font-bold text-white">{formatBRL(row.payment)}</span>
-                      <span className="text-slate-400">Saldo {formatBRL(row.remainingBalance)}</span>
+                      <span className="font-bold text-slate-900 dark:text-white">{formatBRL(row.payment)}</span>
+                      <span className="text-slate-500 dark:text-slate-400">Saldo {formatBRL(row.remainingBalance)}</span>
                     </div>
                   ))}
                 </div>
               </div>
             )}
 
-            <p className="text-[10.5px] text-slate-400 leading-relaxed">
+            <p className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-relaxed">
               Valores ilustrativos para negociação comercial; sujeitos à análise de crédito e condições da instituição financeira.
             </p>
           </div>
         </div>
 
         {/* Action Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-blue-900/60">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-blue-900/60">
           <div className="flex flex-wrap items-center gap-2.5">
             <a
               href={whatsappHref}
@@ -457,9 +457,9 @@ export const FinancingSimulatorModal: React.FC<FinancingSimulatorModalProps> = (
             <button
               type="button"
               onClick={() => void handleCopySummary()}
-              className="bg-[#060f24] hover:bg-white/10 border border-blue-500/35 text-white px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+              className="bg-slate-100 dark:bg-[#060f24] hover:bg-slate-200 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/35 text-slate-800 dark:text-white px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
             >
-              {copied ? <Check className="w-4 h-4 text-[#4ade80]" /> : <Copy className="w-4 h-4" />}
+              {copied ? <Check className="w-4 h-4 text-emerald-600 dark:text-[#4ade80]" /> : <Copy className="w-4 h-4" />}
               <span>{copied ? 'Copiado!' : 'Copiar Resumo'}</span>
             </button>
           </div>

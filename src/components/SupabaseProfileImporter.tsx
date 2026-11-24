@@ -184,32 +184,32 @@ export const SupabaseProfileImporter: React.FC = () => {
     <section
       aria-label="Importar Perfil e Anúncios do Supabase para Testes"
       data-testid="supabase-profile-importer"
-      className="bg-[#09132b] border border-blue-500/30 rounded-2xl p-5 sm:p-6 space-y-5 shadow-lg"
+      className="bg-white dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/30 rounded-2xl p-5 sm:p-6 space-y-5 shadow-sm dark:shadow-lg"
     >
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-blue-500/20">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-blue-500/20">
         <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-400/35 flex items-center justify-center shrink-0">
-            <Database className="w-5 h-5 text-[#4ade80]" />
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-300 dark:border-emerald-400/35 flex items-center justify-center shrink-0">
+            <Database className="w-5 h-5 text-emerald-700 dark:text-[#4ade80]" />
           </div>
           <div className="space-y-0.5">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-base sm:text-lg font-black text-white">
+              <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
                 Puxar Perfil &amp; Anúncios do Supabase
               </h2>
               {loadingStatus ? (
-                <span className="text-[11px] font-bold text-slate-400">Verificando...</span>
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">Verificando...</span>
               ) : isConfigured ? (
-                <span className="text-[11px] font-extrabold text-[#4ade80] bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-md inline-flex items-center gap-1">
+                <span className="text-[11px] font-extrabold text-emerald-800 dark:text-[#4ade80] bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-300 dark:border-emerald-500/30 px-2 py-0.5 rounded-md inline-flex items-center gap-1">
                   <CheckCircle2 className="w-3 h-3" /> Conectado ({status?.host})
                 </span>
               ) : (
-                <span className="text-[11px] font-extrabold text-[#fde047] bg-amber-500/15 border border-amber-400/30 px-2 py-0.5 rounded-md">
+                <span className="text-[11px] font-extrabold text-amber-800 dark:text-[#fde047] bg-amber-50 dark:bg-amber-500/15 border border-amber-300 dark:border-amber-400/30 px-2 py-0.5 rounded-md">
                   Aguardando Secrets
                 </span>
               )}
             </div>
-            <p className="text-xs text-slate-300">
+            <p className="text-xs text-slate-600 dark:text-slate-300">
               Importa um perfil real do seu Supabase junto com os anúncios e fotos vinculados para testar painel, PDFs, vídeos e divulgação sem alterar seu banco.
             </p>
           </div>
@@ -219,7 +219,7 @@ export const SupabaseProfileImporter: React.FC = () => {
           type="button"
           onClick={() => void loadStatus()}
           disabled={loadingStatus}
-          className="px-3 py-2 rounded-lg bg-[#050c1d] hover:bg-blue-950/60 border border-blue-500/30 text-xs font-bold text-[#38bdf8] inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+          className="px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#050c1d] hover:bg-blue-50 dark:hover:bg-blue-950/60 border border-slate-300 dark:border-blue-500/30 text-xs font-bold text-blue-700 dark:text-[#38bdf8] inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loadingStatus ? 'animate-spin' : ''}`} />
           Testar Conexão
@@ -230,16 +230,16 @@ export const SupabaseProfileImporter: React.FC = () => {
       {supabaseTestSession && (
         <div
           data-testid="supabase-active-session"
-          className="rounded-xl bg-emerald-950/40 border border-emerald-500/40 p-4 flex flex-col md:flex-row md:items-center justify-between gap-3"
+          className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-500/40 p-4 flex flex-col md:flex-row md:items-center justify-between gap-3"
         >
           <div className="space-y-1 text-xs">
-            <div className="font-extrabold text-[#4ade80] flex items-center gap-1.5">
+            <div className="font-extrabold text-emerald-800 dark:text-[#4ade80] flex items-center gap-1.5">
               <UserCheck className="w-4 h-4 shrink-0" />
               <span>
                 Perfil de Teste Ativo: {supabaseTestSession.profile.nome} ({supabaseTestSession.profile.email})
               </span>
             </div>
-            <p className="text-slate-200">
+            <p className="text-slate-700 dark:text-slate-200">
               {supabaseTestSession.importedCount} anúncio(s) importado(s) do Supabase
               {lastPullMeta?.listingsTable ? ` (tabela ${lastPullMeta.listingsTable})` : ''} · pronto para testar no Painel, Estúdio Vídeo IA e Divulgação.
             </p>
@@ -267,7 +267,7 @@ export const SupabaseProfileImporter: React.FC = () => {
                 setLastPulledTrucks([]);
                 setLastPullMeta(null);
               }}
-              className="px-3 py-1.5 rounded-lg bg-[#050c1d] hover:bg-red-950/60 border border-red-400/35 text-red-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#050c1d] hover:bg-red-50 dark:hover:bg-red-950/60 border border-red-300 dark:border-red-400/35 text-red-700 dark:text-red-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" /> Restaurar Originais
             </button>
@@ -279,43 +279,43 @@ export const SupabaseProfileImporter: React.FC = () => {
       {!loadingStatus && !isConfigured && (
         <div
           data-testid="supabase-setup-guide"
-          className="rounded-xl bg-[#050c1d] border border-amber-400/35 p-4 space-y-3"
+          className="rounded-xl bg-amber-50/70 dark:bg-[#050c1d] border border-amber-300 dark:border-amber-400/35 p-4 space-y-3"
         >
           <div className="flex items-start gap-2.5">
-            <AlertTriangle className="w-4 h-4 text-[#fde047] shrink-0 mt-0.5" />
+            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-[#fde047] shrink-0 mt-0.5" />
             <div className="space-y-1 text-xs">
-              <p className="font-extrabold text-white">
+              <p className="font-extrabold text-slate-900 dark:text-white">
                 Conecte seu projeto Supabase com segurança via Settings &gt; Secrets
               </p>
-              <p className="text-slate-300 leading-relaxed">
+              <p className="text-slate-700 dark:text-slate-300 leading-relaxed">
                 Por segurança, as chaves do Supabase ficam apenas no servidor (nunca digitadas no navegador). Adicione estas variáveis em{' '}
-                <strong className="text-white">Settings &gt; Secrets</strong> e clique em{' '}
-                <strong className="text-[#38bdf8]">Testar Conexão</strong>:
+                <strong className="text-slate-900 dark:text-white">Settings &gt; Secrets</strong> e clique em{' '}
+                <strong className="text-blue-700 dark:text-[#38bdf8]">Testar Conexão</strong>:
               </p>
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-            <div className="rounded-lg bg-[#09132b] border border-blue-500/20 px-3 py-2">
-              <code className="text-[#4ade80] font-bold">SUPABASE_URL</code>
-              <p className="text-[11px] text-slate-400 mt-0.5">
+            <div className="rounded-lg bg-white dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/20 px-3 py-2">
+              <code className="text-emerald-700 dark:text-[#4ade80] font-bold">SUPABASE_URL</code>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
                 URL HTTPS do projeto (ex.: https://seuprojeto.supabase.co)
               </p>
             </div>
-            <div className="rounded-lg bg-[#09132b] border border-blue-500/20 px-3 py-2">
-              <code className="text-[#4ade80] font-bold">SUPABASE_SERVICE_ROLE_KEY</code>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                Ou <code className="text-[#38bdf8]">SUPABASE_ANON_KEY</code> (leitura das tabelas de perfis e anúncios)
+            <div className="rounded-lg bg-white dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/20 px-3 py-2">
+              <code className="text-emerald-700 dark:text-[#4ade80] font-bold">SUPABASE_SERVICE_ROLE_KEY</code>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                Ou <code className="text-blue-700 dark:text-[#38bdf8]">SUPABASE_ANON_KEY</code> (leitura das tabelas de perfis e anúncios)
               </p>
             </div>
           </div>
 
-          <p className="text-[11px] text-slate-400">
-            Detecção automática de tabelas: <code className="text-slate-200">profiles / perfis / usuarios</code>,{' '}
-            <code className="text-slate-200">anuncios / caminhoes / trucks / veiculos</code> e{' '}
-            <code className="text-slate-200">anuncio_imagens / truck_images</code>. Opcionalmente, fixe os nomes via{' '}
-            <code className="text-slate-200">SUPABASE_PROFILES_TABLE</code> e{' '}
-            <code className="text-slate-200">SUPABASE_LISTINGS_TABLE</code>.
+          <p className="text-[11px] text-slate-600 dark:text-slate-400">
+            Detecção automática de tabelas: <code className="text-slate-800 dark:text-slate-200 font-semibold">profiles / perfis / usuarios</code>,{' '}
+            <code className="text-slate-800 dark:text-slate-200 font-semibold">anuncios / caminhoes / trucks / veiculos</code> e{' '}
+            <code className="text-slate-800 dark:text-slate-200 font-semibold">anuncio_imagens / truck_images</code>. Opcionalmente, fixe os nomes via{' '}
+            <code className="text-slate-800 dark:text-slate-200 font-semibold">SUPABASE_PROFILES_TABLE</code> e{' '}
+            <code className="text-slate-800 dark:text-slate-200 font-semibold">SUPABASE_LISTINGS_TABLE</code>.
           </p>
         </div>
       )}
@@ -323,27 +323,27 @@ export const SupabaseProfileImporter: React.FC = () => {
       {/* Detected Tables Summary (when connected) */}
       {isConfigured && status?.detectedTables && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-          <div className="rounded-lg bg-[#050c1d] border border-blue-500/20 px-3 py-2">
-            <span className="text-[10.5px] font-bold uppercase text-slate-400 block">Tabela de Perfis</span>
-            <strong className="text-white">
+          <div className="rounded-lg bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/20 px-3 py-2">
+            <span className="text-[10.5px] font-bold uppercase text-slate-500 dark:text-slate-400 block">Tabela de Perfis</span>
+            <strong className="text-slate-900 dark:text-white">
               {status.detectedTables.profiles || 'Não detectada'}
               {typeof status.detectedTables.profilesCount === 'number'
                 ? ` (${status.detectedTables.profilesCount})`
                 : ''}
             </strong>
           </div>
-          <div className="rounded-lg bg-[#050c1d] border border-blue-500/20 px-3 py-2">
-            <span className="text-[10.5px] font-bold uppercase text-slate-400 block">Tabela de Anúncios</span>
-            <strong className="text-white">
+          <div className="rounded-lg bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/20 px-3 py-2">
+            <span className="text-[10.5px] font-bold uppercase text-slate-500 dark:text-slate-400 block">Tabela de Anúncios</span>
+            <strong className="text-slate-900 dark:text-white">
               {status.detectedTables.listings || 'Não detectada'}
               {typeof status.detectedTables.listingsCount === 'number'
                 ? ` (${status.detectedTables.listingsCount})`
                 : ''}
             </strong>
           </div>
-          <div className="rounded-lg bg-[#050c1d] border border-blue-500/20 px-3 py-2">
-            <span className="text-[10.5px] font-bold uppercase text-slate-400 block">Tabela de Imagens</span>
-            <strong className="text-white">
+          <div className="rounded-lg bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/20 px-3 py-2">
+            <span className="text-[10.5px] font-bold uppercase text-slate-500 dark:text-slate-400 block">Tabela de Imagens</span>
+            <strong className="text-slate-900 dark:text-white">
               {status.detectedTables.images || 'Coluna inline / fallback'}
             </strong>
           </div>
@@ -360,7 +360,7 @@ export const SupabaseProfileImporter: React.FC = () => {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Digite e-mail ou ID do perfil (ou deixe vazio para puxar o 1º perfil)..."
-              className="w-full bg-[#050c1d] border border-blue-500/30 rounded-lg pl-9 pr-3 py-2.5 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-[#38bdf8]"
+              className="w-full bg-slate-50 dark:bg-[#050c1d] border border-slate-300 dark:border-blue-500/30 rounded-lg pl-9 pr-3 py-2.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-blue-600 dark:focus:border-[#38bdf8]"
             />
           </div>
 
@@ -368,7 +368,7 @@ export const SupabaseProfileImporter: React.FC = () => {
             type="button"
             disabled={!isConfigured || loadingProfiles}
             onClick={() => void handleListProfiles()}
-            className="px-4 py-2.5 rounded-lg bg-[#0b1836] hover:bg-[#10244d] disabled:opacity-50 disabled:cursor-not-allowed border border-blue-500/35 text-xs font-extrabold text-[#38bdf8] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+            className="px-4 py-2.5 rounded-lg bg-blue-50 dark:bg-[#0b1836] hover:bg-blue-100 dark:hover:bg-[#10244d] disabled:opacity-50 disabled:cursor-not-allowed border border-blue-300 dark:border-blue-500/35 text-xs font-extrabold text-blue-700 dark:text-[#38bdf8] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
           >
             <Search className="w-3.5 h-3.5" />
             {loadingProfiles ? 'Buscando...' : 'Listar Perfis'}
@@ -387,12 +387,12 @@ export const SupabaseProfileImporter: React.FC = () => {
 
         {/* Mode & Advanced Table Names */}
         <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-          <label className="inline-flex items-center gap-2 text-slate-200 cursor-pointer select-none">
+          <label className="inline-flex items-center gap-2 text-slate-700 dark:text-slate-200 cursor-pointer select-none">
             <input
               type="checkbox"
               checked={replaceCatalog}
               onChange={(e) => setReplaceCatalog(e.target.checked)}
-              className="rounded border-blue-500/40 bg-[#050c1d] accent-emerald-500"
+              className="rounded border-slate-300 dark:border-blue-500/40 bg-white dark:bg-[#050c1d] accent-emerald-600 dark:accent-emerald-500"
             />
             <span>Isolar catálogo temporariamente (mostrar somente os anúncios deste perfil)</span>
           </label>
@@ -400,7 +400,7 @@ export const SupabaseProfileImporter: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowAdvanced((v) => !v)}
-            className="text-[11px] font-bold text-[#38bdf8] hover:text-white inline-flex items-center gap-1 cursor-pointer"
+            className="text-[11px] font-bold text-blue-700 dark:text-[#38bdf8] hover:text-blue-900 dark:hover:text-white inline-flex items-center gap-1 cursor-pointer"
           >
             <SlidersHorizontal className="w-3 h-3" />
             Nomes de tabelas personalizados
@@ -409,9 +409,9 @@ export const SupabaseProfileImporter: React.FC = () => {
         </div>
 
         {showAdvanced && (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 p-3 rounded-lg bg-[#050c1d] border border-blue-500/20">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 p-3 rounded-lg bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/20">
             <div>
-              <label htmlFor="sb-profiles-table" className="text-[10.5px] font-bold text-slate-400 block mb-1">
+              <label htmlFor="sb-profiles-table" className="text-[10.5px] font-bold text-slate-600 dark:text-slate-400 block mb-1">
                 Tabela de Perfis
               </label>
               <input
@@ -420,11 +420,11 @@ export const SupabaseProfileImporter: React.FC = () => {
                 value={customProfilesTable}
                 onChange={(e) => setCustomProfilesTable(e.target.value)}
                 placeholder="auto (profiles / perfis)"
-                className="w-full bg-[#09132b] border border-blue-500/25 rounded-md px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500"
+                className="w-full bg-white dark:bg-[#09132b] border border-slate-300 dark:border-blue-500/25 rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500"
               />
             </div>
             <div>
-              <label htmlFor="sb-listings-table" className="text-[10.5px] font-bold text-slate-400 block mb-1">
+              <label htmlFor="sb-listings-table" className="text-[10.5px] font-bold text-slate-600 dark:text-slate-400 block mb-1">
                 Tabela de Anúncios
               </label>
               <input
@@ -433,11 +433,11 @@ export const SupabaseProfileImporter: React.FC = () => {
                 value={customListingsTable}
                 onChange={(e) => setCustomListingsTable(e.target.value)}
                 placeholder="auto (anuncios / caminhoes)"
-                className="w-full bg-[#09132b] border border-blue-500/25 rounded-md px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500"
+                className="w-full bg-white dark:bg-[#09132b] border border-slate-300 dark:border-blue-500/25 rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500"
               />
             </div>
             <div>
-              <label htmlFor="sb-images-table" className="text-[10.5px] font-bold text-slate-400 block mb-1">
+              <label htmlFor="sb-images-table" className="text-[10.5px] font-bold text-slate-600 dark:text-slate-400 block mb-1">
                 Tabela de Imagens (opcional)
               </label>
               <input
@@ -446,7 +446,7 @@ export const SupabaseProfileImporter: React.FC = () => {
                 value={customImagesTable}
                 onChange={(e) => setCustomImagesTable(e.target.value)}
                 placeholder="auto (anuncio_imagens)"
-                className="w-full bg-[#09132b] border border-blue-500/25 rounded-md px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500"
+                className="w-full bg-white dark:bg-[#09132b] border border-slate-300 dark:border-blue-500/25 rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500"
               />
             </div>
           </div>
@@ -457,9 +457,9 @@ export const SupabaseProfileImporter: React.FC = () => {
       {errorMsg && (
         <div
           role="alert"
-          className="rounded-lg bg-red-950/60 border border-red-500/45 px-3.5 py-2.5 text-xs text-red-100 flex items-start gap-2"
+          className="rounded-lg bg-red-50 dark:bg-red-950/60 border border-red-300 dark:border-red-500/45 px-3.5 py-2.5 text-xs text-red-800 dark:text-red-100 flex items-start gap-2"
         >
-          <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+          <AlertTriangle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
           <span>{errorMsg}</span>
         </div>
       )}
@@ -467,19 +467,19 @@ export const SupabaseProfileImporter: React.FC = () => {
       {/* Profile Picker List */}
       {profiles.length > 0 && (
         <div className="space-y-2">
-          <div className="text-xs font-extrabold text-slate-200">
-            Perfis encontrados em <code className="text-[#38bdf8]">{profilesTableUsed}</code> ({profiles.length}):
+          <div className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
+            Perfis encontrados em <code className="text-blue-700 dark:text-[#38bdf8]">{profilesTableUsed}</code> ({profiles.length}):
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-72 overflow-y-auto pr-1">
             {profiles.map((prof) => (
               <div
                 key={prof.id}
-                className="rounded-lg bg-[#050c1d] border border-blue-500/25 p-3 flex items-center justify-between gap-3"
+                className="rounded-lg bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/25 p-3 flex items-center justify-between gap-3"
               >
                 <div className="min-w-0 space-y-0.5">
-                  <div className="text-xs font-extrabold text-white truncate">{prof.nome}</div>
-                  <div className="text-[11px] text-slate-300 truncate">{prof.email}</div>
-                  <div className="text-[10.5px] text-slate-400 truncate">
+                  <div className="text-xs font-extrabold text-slate-900 dark:text-white truncate">{prof.nome}</div>
+                  <div className="text-[11px] text-slate-600 dark:text-slate-300 truncate">{prof.email}</div>
+                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
                     {prof.role} · {prof.telefone}
                   </div>
                 </div>
@@ -499,8 +499,8 @@ export const SupabaseProfileImporter: React.FC = () => {
 
       {/* Imported Listings Quick Preview */}
       {lastPulledTrucks.length > 0 && (
-        <div className="space-y-2 pt-2 border-t border-blue-500/20">
-          <div className="text-xs font-extrabold text-slate-200">
+        <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-blue-500/20">
+          <div className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
             Anúncios carregados para teste ({lastPulledTrucks.length}):
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
@@ -509,26 +509,26 @@ export const SupabaseProfileImporter: React.FC = () => {
                 key={item.id}
                 type="button"
                 onClick={() => navigate(`/caminhoes/${item.id}`)}
-                className="rounded-lg bg-[#050c1d] hover:border-[#38bdf8]/70 border border-blue-500/25 p-2.5 flex items-center gap-2.5 text-left transition-colors cursor-pointer group"
+                className="rounded-lg bg-slate-50 dark:bg-[#050c1d] hover:border-blue-500 dark:hover:border-[#38bdf8]/70 border border-slate-200 dark:border-blue-500/25 p-2.5 flex items-center gap-2.5 text-left transition-colors cursor-pointer group"
               >
                 <img
                   src={item.imagens[0]?.image_url}
                   alt={item.titulo}
                   referrerPolicy="no-referrer"
-                  className="w-14 h-11 rounded object-cover bg-slate-900 shrink-0"
+                  className="w-14 h-11 rounded object-cover bg-slate-200 dark:bg-slate-900 shrink-0"
                 />
                 <div className="min-w-0 flex-1">
-                  <div className="text-xs font-extrabold text-white truncate group-hover:text-[#fde047]">
+                  <div className="text-xs font-extrabold text-slate-900 dark:text-white truncate group-hover:text-blue-700 dark:group-hover:text-[#fde047]">
                     {item.titulo}
                   </div>
-                  <div className="text-[11px] font-bold text-[#4ade80] tabular-nums">
+                  <div className="text-[11px] font-bold text-emerald-700 dark:text-[#4ade80] tabular-nums">
                     R$ {item.preco.toLocaleString('pt-BR')}
                   </div>
-                  <div className="text-[10.5px] text-slate-400 truncate">
+                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
                     {item.ano_modelo} · {item.cidade}/{item.estado}
                   </div>
                 </div>
-                <ExternalLink className="w-3.5 h-3.5 text-slate-400 group-hover:text-white shrink-0" />
+                <ExternalLink className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-white shrink-0" />
               </button>
             ))}
           </div>
@@ -536,11 +536,11 @@ export const SupabaseProfileImporter: React.FC = () => {
       )}
 
       {/* Supabase SQL Schema + RLS Security Setup (1-Click Copy/Download) */}
-      <div className="pt-3 border-t border-blue-500/20 space-y-3">
+      <div className="pt-3 border-t border-slate-200 dark:border-blue-500/20 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs">
-            <ShieldCheck className="w-4 h-4 text-[#4ade80] shrink-0" />
-            <span className="font-extrabold text-white">
+            <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-[#4ade80] shrink-0" />
+            <span className="font-extrabold text-slate-900 dark:text-white">
               Configuração de Tabelas, Redes Sociais &amp; Segurança RLS no Supabase
             </span>
           </div>
@@ -548,7 +548,7 @@ export const SupabaseProfileImporter: React.FC = () => {
             type="button"
             data-testid="toggle-supabase-sql-btn"
             onClick={() => void handleToggleSchemaSql()}
-            className="px-3 py-1.5 rounded-lg bg-[#050c1d] hover:bg-blue-950/60 border border-emerald-500/35 text-xs font-bold text-[#4ade80] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+            className="px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-[#050c1d] hover:bg-emerald-100 dark:hover:bg-blue-950/60 border border-emerald-300 dark:border-emerald-500/35 text-xs font-bold text-emerald-800 dark:text-[#4ade80] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
           >
             <Database className="w-3.5 h-3.5" />
             {showSchemaSql ? 'Ocultar Script SQL + RLS' : 'Ver Script SQL + Políticas RLS'}
@@ -558,11 +558,11 @@ export const SupabaseProfileImporter: React.FC = () => {
         {showSchemaSql && (
           <div
             data-testid="supabase-sql-panel"
-            className="rounded-xl bg-[#050c1d] border border-emerald-500/30 p-4 space-y-3"
+            className="rounded-xl bg-slate-50 dark:bg-[#050c1d] border border-emerald-300 dark:border-emerald-500/30 p-4 space-y-3"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-[11px] text-slate-300">
-                Cole este script no <strong className="text-white">SQL Editor do Supabase</strong> para criar as colunas de WhatsApp, Facebook, Instagram e Página da Empresa com <strong className="text-[#4ade80]">RLS ativo</strong>, proteção contra auto-promoção para Admin e visão pública segura.
+              <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                Cole este script no <strong className="text-slate-900 dark:text-white">SQL Editor do Supabase</strong> para criar as colunas de WhatsApp, Facebook, Instagram e Página da Empresa com <strong className="text-emerald-700 dark:text-[#4ade80]">RLS ativo</strong>, proteção contra auto-promoção para Admin e visão pública segura.
               </p>
               <div className="flex items-center gap-2 shrink-0">
                 <button
@@ -577,7 +577,7 @@ export const SupabaseProfileImporter: React.FC = () => {
                   type="button"
                   onClick={handleDownloadSql}
                   disabled={!schemaSql}
-                  className="px-3 py-1.5 rounded-lg bg-[#0b1836] hover:bg-blue-950 border border-blue-500/35 text-[#38bdf8] text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#0b1836] hover:bg-blue-50 dark:hover:bg-blue-950 border border-blue-300 dark:border-blue-500/35 text-blue-700 dark:text-[#38bdf8] text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Download className="w-3 h-3" /> Baixar .sql
                 </button>
@@ -585,9 +585,9 @@ export const SupabaseProfileImporter: React.FC = () => {
             </div>
 
             {loadingSql ? (
-              <div className="text-xs text-slate-400 py-4 text-center">Carregando script SQL...</div>
+              <div className="text-xs text-slate-500 dark:text-slate-400 py-4 text-center">Carregando script SQL...</div>
             ) : (
-              <pre className="max-h-64 overflow-auto rounded-lg bg-[#020612] border border-blue-500/20 p-3 text-[11px] text-emerald-200 font-mono leading-relaxed whitespace-pre">
+              <pre className="max-h-64 overflow-auto rounded-lg bg-slate-900 dark:bg-[#020612] border border-slate-700 dark:border-blue-500/20 p-3 text-[11px] text-emerald-200 font-mono leading-relaxed whitespace-pre">
                 {schemaSql}
               </pre>
             )}

@@ -30,8 +30,14 @@ export const AdminDashboard: React.FC = () => {
       path: '/admin/pendentes',
     },
     {
-      title: 'Divulgação em Massa',
-      desc: `${campaigns.length} campanhas • WhatsApp, E-mail, CSV e Banner Global`,
+      title: 'Central de Publicidade',
+      desc: `${metrics.publishedCount} anúncios reais • selecionar veículo, mídia e iniciar campanhas`,
+      icon: Icon3DSparklesAI,
+      path: '/admin/publicidade',
+    },
+    {
+      title: 'Divulgação & Tráfego Pago',
+      desc: `${campaigns.length} campanhas • Meta Ads (FB/IG), YouTube, Google Ads e WhatsApp`,
       icon: Icon3DMegaphone,
       path: '/admin/divulgacao',
     },
@@ -110,9 +116,9 @@ export const AdminDashboard: React.FC = () => {
   ];
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+    <div className="site-container py-8 space-y-8">
       {/* Admin Header */}
-      <div className="bg-gradient-to-r from-[#0a1633] via-[#0f2454] to-[#0a1633] text-white p-8 rounded-3xl shadow-xl flex flex-col md:flex-row justify-between items-start md:items-center gap-6 border border-blue-500/35">
+      <div className="bg-gradient-to-r from-[#0f172a] via-[#1e3a8a] to-[#0f172a] dark:from-[#0a1633] dark:via-[#0f2454] dark:to-[#0a1633] text-white p-8 rounded-3xl shadow-xl flex flex-col md:flex-row justify-between items-start md:items-center gap-6 border border-blue-500/35">
         <div className="space-y-2">
           <span className="bg-red-600 text-white text-xs font-black px-3 py-1 rounded-full uppercase tracking-wider flex items-center gap-1.5 w-fit">
             <Shield className="w-3.5 h-3.5" /> Console Administrativo
@@ -125,7 +131,7 @@ export const AdminDashboard: React.FC = () => {
         <button
           type="button"
           onClick={() => navigate('/')}
-          className="btn-modern-pill bg-white/15 hover:bg-white/25 border border-white/20 text-white px-5 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 cursor-pointer"
+          className="btn-modern-pill bg-white/15 hover:bg-white/25 text-white px-5 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 cursor-pointer"
         >
           <Home className="w-4 h-4" /> Ver Site Público
         </button>
@@ -133,42 +139,42 @@ export const AdminDashboard: React.FC = () => {
 
       {/* Quick KPI stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-5">
-        <div className="bg-[#0b162f] p-6 rounded-3xl border border-blue-500/25 shadow-sm space-y-2">
-          <span className="text-[13px] text-slate-200 font-bold">Pendentes Moderação</span>
-          <div className="text-3xl font-black text-[#facc15] tabular-nums">{metrics.pendingCount}</div>
+        <div className="bg-white dark:bg-[#0b162f] p-6 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm space-y-2">
+          <span className="text-[13px] text-slate-600 dark:text-slate-200 font-bold">Pendentes Moderação</span>
+          <div className="text-3xl font-black text-amber-600 dark:text-[#facc15] tabular-nums">{metrics.pendingCount}</div>
           <button
             type="button"
             onClick={() => navigate('/admin/pendentes')}
             onPointerEnter={() => prefetch('/admin/pendentes')}
-            className="btn-modern-link text-[13px] font-bold text-[#38bdf8] hover:text-white gap-1 pt-1 cursor-pointer"
+            className="btn-modern-link text-[13px] font-bold text-[#1877f2] hover:text-blue-800 dark:text-[#38bdf8] dark:hover:text-white gap-1 pt-1 cursor-pointer"
           >
             Revisar fila <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
 
-        <div className="bg-[#0b162f] p-6 rounded-3xl border border-blue-500/25 shadow-sm space-y-2">
-          <span className="text-[13px] text-slate-200 font-bold">Anúncios Publicados</span>
-          <div className="text-3xl font-black text-[#4ade80] tabular-nums">{metrics.publishedCount}</div>
-          <div className="text-xs text-slate-200 font-medium">Ativos no ar</div>
+        <div className="bg-white dark:bg-[#0b162f] p-6 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm space-y-2">
+          <span className="text-[13px] text-slate-600 dark:text-slate-200 font-bold">Anúncios Publicados</span>
+          <div className="text-3xl font-black text-emerald-600 dark:text-[#4ade80] tabular-nums">{metrics.publishedCount}</div>
+          <div className="text-xs text-slate-500 dark:text-slate-300 font-medium">Ativos no ar</div>
         </div>
 
-        <div className="bg-[#0b162f] p-6 rounded-3xl border border-blue-500/25 shadow-sm space-y-2">
-          <span className="text-[13px] text-slate-200 font-bold">Veículos Vendidos</span>
-          <div className="text-3xl font-black text-[#60a5fa] tabular-nums">{metrics.soldCount}</div>
-          <div className="text-xs text-slate-200 font-medium">Negócios fechados</div>
+        <div className="bg-white dark:bg-[#0b162f] p-6 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm space-y-2">
+          <span className="text-[13px] text-slate-600 dark:text-slate-200 font-bold">Veículos Vendidos</span>
+          <div className="text-3xl font-black text-blue-600 dark:text-[#60a5fa] tabular-nums">{metrics.soldCount}</div>
+          <div className="text-xs text-slate-500 dark:text-slate-300 font-medium">Negócios fechados</div>
         </div>
 
-        <div className="bg-[#0b162f] p-6 rounded-3xl border border-blue-500/25 shadow-sm space-y-2">
-          <span className="text-[13px] text-slate-200 font-bold">Revendas Parceiras</span>
-          <div className="text-3xl font-black text-[#c084fc] tabular-nums">{metrics.activePartnersCount}</div>
-          <div className="text-xs text-slate-200 font-medium">Lojas cadastradas</div>
+        <div className="bg-white dark:bg-[#0b162f] p-6 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm space-y-2">
+          <span className="text-[13px] text-slate-600 dark:text-slate-200 font-bold">Revendas Parceiras</span>
+          <div className="text-3xl font-black text-purple-600 dark:text-[#c084fc] tabular-nums">{metrics.activePartnersCount}</div>
+          <div className="text-xs text-slate-500 dark:text-slate-300 font-medium">Lojas cadastradas</div>
         </div>
       </div>
 
       {/* Admin Menu Grid with Borderless Floating 3D Sticker Icons */}
       <div className="space-y-4">
-        <h2 className="text-xl font-black text-white text-crisp">Ferramentas Administrativas</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        <h2 className="text-xl font-black text-slate-900 dark:text-white text-crisp">Ferramentas Administrativas</h2>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-5">
           {adminMenu.map((item, idx) => {
             const Icon = item.icon;
             return (
@@ -178,20 +184,20 @@ export const AdminDashboard: React.FC = () => {
                 onClick={() => navigate(item.path)}
                 onPointerEnter={() => prefetch(item.path)}
                 onFocus={() => prefetch(item.path)}
-                className="btn-modern-cat text-left bg-[#0b162f] p-6 rounded-3xl border border-blue-500/25 shadow-sm cursor-pointer flex items-center justify-between gap-3 group"
+                className="btn-modern-cat text-left bg-white dark:bg-[#0b162f] hover:bg-slate-50 dark:hover:bg-[#102044] p-6 rounded-3xl border border-slate-200 dark:border-blue-500/20 shadow-sm cursor-pointer flex items-center justify-between gap-3 group"
               >
                 <div className="flex items-center gap-4 relative z-10">
                   <div className="icon-3d-stage w-15 h-15 shrink-0">
-                    <Icon className="w-12 h-12 group-hover:scale-115 group-hover:-translate-y-0.5 transition-transform duration-200" />
+                    <Icon className="w-12 h-12" />
                   </div>
                   <div className="space-y-1">
-                    <h3 className="text-[15px] font-extrabold text-white text-crisp group-hover:text-[#fde047] transition-colors duration-150">
+                    <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white text-crisp group-hover:text-[#1877f2] dark:group-hover:text-[#fde047] transition-colors duration-150">
                       {item.title}
                     </h3>
-                    <p className="text-[13px] text-slate-200 font-medium leading-snug">{item.desc}</p>
+                    <p className="text-[13px] text-slate-600 dark:text-slate-300 font-medium leading-snug">{item.desc}</p>
                   </div>
                 </div>
-                <ArrowRight className="w-5 h-5 text-slate-200 group-hover:text-[#fde047] group-hover:translate-x-1 transition-transform duration-200 shrink-0 relative z-10" />
+                <ArrowRight className="w-5 h-5 text-slate-400 dark:text-slate-300 group-hover:text-[#1877f2] dark:group-hover:text-[#fde047] group-hover:translate-x-1 transition-transform duration-200 shrink-0 relative z-10" />
               </button>
             );
           })}

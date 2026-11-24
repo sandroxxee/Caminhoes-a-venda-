@@ -173,6 +173,66 @@ test('buildTruckSearchIndex and filterAndSortTrucks filter and sort accurately',
   );
 });
 
+test('filterAndSortTrucks filters by traction, transmission, year bounds, and revendaId', () => {
+  const trucks = [
+    makeTruck({
+      id: 't-a',
+      ano_fabricacao: 2019,
+      tracao: '6x4',
+      cambio: 'PowerShift Automático',
+      revenda_id: 'rev-1',
+    }),
+    makeTruck({
+      id: 't-b',
+      ano_fabricacao: 2023,
+      tracao: '6x2',
+      cambio: 'Manual',
+      revenda_id: 'rev-2',
+    }),
+    makeTruck({
+      id: 't-c',
+      ano_fabricacao: 2021,
+      tracao: '4x2',
+      cambio: 'Automatizado',
+      revenda_id: 'rev-1',
+    }),
+  ];
+  const index = buildTruckSearchIndex(trucks);
+  const baseOpts = {
+    searchTerm: '',
+    selectedCategory: 'todos',
+    selectedBrand: 'todos',
+    selectedState: 'todos',
+    minPrice: '',
+    maxPrice: '',
+    minYear: '',
+    maxYear: '',
+    abaixoFipeOnly: false,
+    verificadoOnly: false,
+    sortBy: 'relevancia',
+  };
+
+  assert.deepEqual(
+    filterAndSortTrucks(trucks, index, { ...baseOpts, selectedTraction: '6x4' }).map((t) => t.id),
+    ['t-a']
+  );
+
+  assert.deepEqual(
+    filterAndSortTrucks(trucks, index, { ...baseOpts, selectedTransmission: 'Automático' }).map((t) => t.id),
+    ['t-a']
+  );
+
+  assert.deepEqual(
+    filterAndSortTrucks(trucks, index, { ...baseOpts, minYear: '2020', maxYear: '2022' }).map((t) => t.id),
+    ['t-c']
+  );
+
+  assert.deepEqual(
+    filterAndSortTrucks(trucks, index, { ...baseOpts, selectedRevendaId: 'rev-1' }).map((t) => t.id),
+    ['t-a', 't-c']
+  );
+});
+
 test('resolveRoutePrefetchKey maps internal routes with query params to canonical chunk keys', () => {
   assert.equal(resolveRoutePrefetchKey('/'), null);
   assert.equal(resolveRoutePrefetchKey('/caminhoes?categoria=caminhoes'), 'listings');

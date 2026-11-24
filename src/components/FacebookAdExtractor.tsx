@@ -275,26 +275,26 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
       data-testid="facebook-ad-extractor"
       className={`${
         isModal
-          ? 'bg-[#09132b] border border-blue-500/35 rounded-3xl w-full max-w-4xl max-h-[90vh] overflow-y-auto shadow-2xl'
-          : 'bg-[#060f24] border border-[#1877f2]/40 rounded-2xl'
+          ? 'bg-white dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/35 rounded-3xl w-full max-w-4xl max-h-[90vh] overflow-y-auto shadow-2xl'
+          : 'bg-white dark:bg-[#060f24] border border-blue-200 dark:border-[#1877f2]/40 rounded-2xl shadow-sm dark:shadow-none'
       } p-5 sm:p-6 space-y-5`}
     >
       {/* Header */}
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#1877f2]/20 border border-[#1877f2]/45 flex items-center justify-center shrink-0">
-            <Facebook className="w-5 h-5 text-[#60a5fa]" />
+          <div className="w-10 h-10 rounded-xl bg-[#1877f2]/10 dark:bg-[#1877f2]/20 border border-[#1877f2]/30 dark:border-[#1877f2]/45 flex items-center justify-center shrink-0">
+            <Facebook className="w-5 h-5 text-[#1877f2] dark:text-[#60a5fa]" />
           </div>
           <div className="space-y-0.5">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-base sm:text-lg font-black text-white">
+              <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
                 Extrair Anúncios do Facebook
               </h2>
-              <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-[#1877f2]/20 border border-[#1877f2]/40 text-blue-200">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-blue-50 dark:bg-[#1877f2]/20 border border-blue-200 dark:border-[#1877f2]/40 text-blue-700 dark:text-blue-200">
                 Marketplace · Grupos · Páginas
               </span>
             </div>
-            <p className="text-xs text-slate-300">
+            <p className="text-xs text-slate-600 dark:text-slate-300">
               Extraia veículos de links públicos, textos copiados (1 ou vários em lote) ou prints do Facebook e preencha ou importe em 1 clique.
             </p>
           </div>
@@ -306,7 +306,7 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
             data-testid="fb-extractor-close"
             onClick={onClose}
             aria-label="Fechar extrator do Facebook"
-            className="p-2 rounded-xl bg-[#0b1836] hover:bg-white/10 text-slate-300 hover:text-white transition cursor-pointer shrink-0"
+            className="p-2 rounded-xl bg-slate-100 dark:bg-[#0b1836] hover:bg-slate-200 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -317,7 +317,7 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
       <div
         role="tablist"
         aria-label="Modo de extração do Facebook"
-        className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-[#040a18] p-1.5 rounded-2xl border border-blue-500/20"
+        className="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-slate-100 dark:bg-[#040a18] p-1.5 rounded-2xl border border-slate-200 dark:border-blue-500/20"
       >
         <button
           type="button"
@@ -331,7 +331,7 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
           className={`px-3 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition cursor-pointer ${
             activeTab === 'url'
               ? 'bg-[#1877f2] text-white shadow'
-              : 'text-slate-300 hover:text-white hover:bg-white/5'
+              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-white/5'
           }`}
         >
           <Link2 className="w-4 h-4 shrink-0" />
@@ -350,7 +350,7 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
           className={`px-3 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition cursor-pointer ${
             activeTab === 'text'
               ? 'bg-[#1877f2] text-white shadow'
-              : 'text-slate-300 hover:text-white hover:bg-white/5'
+              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-white/5'
           }`}
         >
           <ClipboardPaste className="w-4 h-4 shrink-0" />
@@ -369,7 +369,7 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
           className={`px-3 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition cursor-pointer ${
             activeTab === 'screenshot'
               ? 'bg-[#1877f2] text-white shadow'
-              : 'text-slate-300 hover:text-white hover:bg-white/5'
+              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-white/5'
           }`}
         >
           <Camera className="w-4 h-4 shrink-0" />
@@ -393,7 +393,7 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
                 }
               }}
               placeholder="https://www.facebook.com/marketplace/item/123456789... ou link de grupo/página"
-              className="flex-1 bg-[#0b162f] border border-blue-500/35 rounded-xl px-4 py-2.5 text-xs sm:text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-[#38bdf8]"
+              className="flex-1 bg-slate-50 dark:bg-[#0b162f] border border-slate-300 dark:border-blue-500/35 rounded-xl px-4 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-blue-600 dark:focus:border-[#38bdf8]"
             />
             <button
               type="button"
@@ -411,17 +411,17 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300">
             <label className="inline-flex items-center gap-2 cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={useAiForUrl}
                 onChange={(e) => setUseAiForUrl(e.target.checked)}
-                className="rounded border-blue-500/40 bg-[#0b162f] accent-[#1877f2]"
+                className="rounded border-slate-300 dark:border-blue-500/40 bg-white dark:bg-[#0b162f] accent-[#1877f2]"
               />
               <span>Refinar campos e descrição com IA quando disponível</span>
             </label>
-            <span className="text-slate-400">
+            <span className="text-slate-500 dark:text-slate-400">
               Aceita apenas domínios oficiais: facebook.com, fb.com, fb.watch
             </span>
           </div>
@@ -432,7 +432,7 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
       {activeTab === 'text' && (
         <div className="space-y-3" data-testid="fb-panel-text">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs text-slate-300">
+            <p className="text-xs text-slate-600 dark:text-slate-300">
               Copie direto do Facebook Marketplace ou Grupo (pode incluir &quot;Curtir&quot;, &quot;Comentar&quot;, &quot;Compartilhar&quot;) — nós limpamos o ruído e separamos até <strong>10 anúncios</strong> por vez.
             </p>
             <button
@@ -442,7 +442,7 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
                 setRawText(SAMPLE_FACEBOOK_BATCH);
                 resetFeedback();
               }}
-              className="text-[11px] font-extrabold text-[#38bdf8] hover:text-blue-200 underline underline-offset-2 cursor-pointer"
+              className="text-[11px] font-extrabold text-blue-700 dark:text-[#38bdf8] hover:text-blue-900 dark:hover:text-blue-200 underline underline-offset-2 cursor-pointer"
             >
               Carregar exemplo real (2 anúncios)
             </button>
@@ -454,7 +454,7 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
             value={rawText}
             onChange={(e) => setRawText(e.target.value)}
             placeholder={`Cole 1 ou vários posts do Facebook aqui (separe múltiplos anúncios com "---" ou copie direto do feed)...\n\nEx:\nScania R450 Highline 6x2 2021/2022\nR$ 685.000 · Curitiba/PR · 290.000 km\nWhatsApp (41) 99988-7766`}
-            className="w-full bg-[#0b162f] border border-blue-500/35 rounded-xl p-3.5 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-[#38bdf8]"
+            className="w-full bg-slate-50 dark:bg-[#0b162f] border border-slate-300 dark:border-blue-500/35 rounded-xl p-3.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-blue-600 dark:focus:border-[#38bdf8]"
           />
 
           <div className="flex flex-wrap items-center gap-2.5">
@@ -478,9 +478,9 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
               data-testid="fb-btn-extract-text-ai"
               disabled={isLoading}
               onClick={() => void handleExtractText(true)}
-              className="px-4 py-2.5 rounded-xl bg-[#0b162f] hover:bg-white/10 disabled:opacity-50 border border-purple-400/45 text-purple-200 text-xs font-extrabold inline-flex items-center gap-2 transition cursor-pointer"
+              className="px-4 py-2.5 rounded-xl bg-purple-50 dark:bg-[#0b162f] hover:bg-purple-100 dark:hover:bg-white/10 disabled:opacity-50 border border-purple-300 dark:border-purple-400/45 text-purple-800 dark:text-purple-200 text-xs font-extrabold inline-flex items-center gap-2 transition cursor-pointer"
             >
-              <Sparkles className="w-4 h-4 text-purple-300" />
+              <Sparkles className="w-4 h-4 text-purple-600 dark:text-purple-300" />
               <span>Extrair e Limpar com IA</span>
             </button>
 
@@ -491,7 +491,7 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
                   setRawText('');
                   resetFeedback();
                 }}
-                className="px-3 py-2.5 rounded-xl text-xs font-bold text-slate-400 hover:text-white cursor-pointer"
+                className="px-3 py-2.5 rounded-xl text-xs font-bold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
               >
                 Limpar texto
               </button>
@@ -517,28 +517,28 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
 
           <div
             onClick={() => fileInputRef.current?.click()}
-            className="border-2 border-dashed border-blue-500/35 hover:border-[#38bdf8]/70 rounded-2xl p-5 bg-[#0b162f]/70 transition cursor-pointer text-center space-y-2"
+            className="border-2 border-dashed border-slate-300 dark:border-blue-500/35 hover:border-blue-500 dark:hover:border-[#38bdf8]/70 rounded-2xl p-5 bg-slate-50 dark:bg-[#0b162f]/70 transition cursor-pointer text-center space-y-2"
           >
             {screenshotDataUrl ? (
               <div className="space-y-3">
                 <img
                   src={screenshotDataUrl}
                   alt="Prévia do print do anúncio do Facebook"
-                  className="max-h-56 mx-auto rounded-xl border border-blue-500/30 object-contain"
+                  className="max-h-56 mx-auto rounded-xl border border-slate-200 dark:border-blue-500/30 object-contain"
                 />
-                <div className="text-xs font-bold text-[#4ade80]">
+                <div className="text-xs font-bold text-emerald-700 dark:text-[#4ade80]">
                   Print carregado! Clique novamente para trocar ou pressione Ctrl+V para substituir.
                 </div>
               </div>
             ) : (
               <>
-                <div className="w-11 h-11 rounded-2xl bg-[#1877f2]/15 border border-[#1877f2]/35 flex items-center justify-center mx-auto">
-                  <Upload className="w-5 h-5 text-[#60a5fa]" />
+                <div className="w-11 h-11 rounded-2xl bg-[#1877f2]/10 dark:bg-[#1877f2]/15 border border-[#1877f2]/30 dark:border-[#1877f2]/35 flex items-center justify-center mx-auto">
+                  <Upload className="w-5 h-5 text-[#1877f2] dark:text-[#60a5fa]" />
                 </div>
-                <div className="text-xs sm:text-sm font-extrabold text-white">
+                <div className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white">
                   Clique para enviar o print do anúncio ou pressione Ctrl+V aqui
                 </div>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   Ideal para anúncios privados do Facebook Marketplace ou grupos fechados (PNG, JPG ou WebP até 6 MB).
                 </p>
               </>
@@ -550,7 +550,7 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
             value={screenshotNotes}
             onChange={(e) => setScreenshotNotes(e.target.value)}
             placeholder="Observação opcional (ex: WhatsApp do vendedor ou cidade que não apareceu no print)"
-            className="w-full bg-[#0b162f] border border-blue-500/30 rounded-xl px-3.5 py-2 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-[#38bdf8]"
+            className="w-full bg-slate-50 dark:bg-[#0b162f] border border-slate-300 dark:border-blue-500/30 rounded-xl px-3.5 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-blue-600 dark:focus:border-[#38bdf8]"
           />
 
           <div className="flex flex-wrap items-center gap-2.5">
@@ -573,7 +573,7 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
               <button
                 type="button"
                 onClick={() => setScreenshotDataUrl(null)}
-                className="px-3 py-2 rounded-xl text-xs font-bold text-slate-400 hover:text-white cursor-pointer"
+                className="px-3 py-2 rounded-xl text-xs font-bold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
               >
                 Remover print
               </button>
@@ -587,9 +587,9 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
         <div
           role="alert"
           data-testid="fb-extractor-error"
-          className="p-3.5 rounded-xl bg-red-950/50 border border-red-500/40 text-red-200 text-xs flex items-start gap-2.5"
+          className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-300 dark:border-red-500/40 text-red-800 dark:text-red-200 text-xs flex items-start gap-2.5"
         >
-          <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+          <AlertTriangle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
           <span>{errorMsg}</span>
         </div>
       )}
@@ -598,17 +598,17 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
       {warningMsg && (
         <div
           data-testid="fb-extractor-warning"
-          className="p-4 rounded-xl bg-amber-950/40 border border-amber-400/40 text-amber-100 text-xs space-y-2.5"
+          className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-400/40 text-amber-900 dark:text-amber-100 text-xs space-y-2.5"
         >
           <div className="flex items-start gap-2.5">
-            <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-300 shrink-0 mt-0.5" />
             <div className="space-y-1">
-              <div className="font-extrabold text-amber-200">
+              <div className="font-extrabold text-amber-900 dark:text-amber-200">
                 {isLoginWall
                   ? 'Facebook bloqueou leitura direta deste link'
                   : 'Aviso da extração'}
               </div>
-              <p className="text-amber-100/90 leading-relaxed">{warningMsg}</p>
+              <p className="text-amber-800 dark:text-amber-100/90 leading-relaxed">{warningMsg}</p>
             </div>
           </div>
 
@@ -620,7 +620,7 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
                   setActiveTab('text');
                   resetFeedback();
                 }}
-                className="px-3 py-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/40 text-amber-100 text-[11px] font-extrabold cursor-pointer"
+                className="px-3 py-1.5 rounded-lg bg-amber-100 dark:bg-amber-400/20 hover:bg-amber-200 dark:hover:bg-amber-400/30 border border-amber-300 dark:border-amber-300/40 text-amber-900 dark:text-amber-100 text-[11px] font-extrabold cursor-pointer"
               >
                 Ir para Colar Texto / Lote
               </button>
@@ -630,7 +630,7 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
                   setActiveTab('screenshot');
                   resetFeedback();
                 }}
-                className="px-3 py-1.5 rounded-lg bg-[#0b162f] hover:bg-white/10 border border-blue-500/35 text-blue-200 text-[11px] font-extrabold cursor-pointer"
+                className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#0b162f] hover:bg-blue-50 dark:hover:bg-white/10 border border-blue-300 dark:border-blue-500/35 text-blue-700 dark:text-blue-200 text-[11px] font-extrabold cursor-pointer"
               >
                 Enviar Print do Anúncio (IA)
               </button>
@@ -641,11 +641,11 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
 
       {/* Extracted Results */}
       {extractedAds.length > 0 && (
-        <div data-testid="fb-extracted-results" className="space-y-3.5 pt-2 border-t border-blue-500/20">
+        <div data-testid="fb-extracted-results" className="space-y-3.5 pt-2 border-t border-slate-200 dark:border-blue-500/20">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Layers className="w-4 h-4 text-[#4ade80]" />
-              <h3 className="text-sm font-black text-white">
+              <Layers className="w-4 h-4 text-emerald-700 dark:text-[#4ade80]" />
+              <h3 className="text-sm font-black text-slate-900 dark:text-white">
                 {extractedAds.length === 1
                   ? '1 anúncio extraído do Facebook'
                   : `${extractedAds.length} anúncios extraídos do Facebook`}
@@ -670,23 +670,23 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
               const isImported = importedIds.includes(ad.id);
               const badgeColor =
                 ad.completeness === 'alta'
-                  ? 'bg-emerald-500/15 border-emerald-400/40 text-[#4ade80]'
+                  ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-300 dark:border-emerald-400/40 text-emerald-800 dark:text-[#4ade80]'
                   : ad.completeness === 'media'
-                  ? 'bg-amber-500/15 border-amber-400/40 text-amber-200'
-                  : 'bg-slate-500/20 border-slate-400/35 text-slate-300';
+                  ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-300 dark:border-amber-400/40 text-amber-800 dark:text-amber-200'
+                  : 'bg-slate-100 dark:bg-slate-500/20 border-slate-300 dark:border-slate-400/35 text-slate-700 dark:text-slate-300';
 
               return (
                 <article
                   key={ad.id}
                   data-testid={`fb-extracted-card-${index}`}
-                  className="rounded-2xl bg-[#0b162f] border border-blue-500/30 p-4 space-y-3"
+                  className="rounded-2xl bg-slate-50 dark:bg-[#0b162f] border border-slate-200 dark:border-blue-500/30 p-4 space-y-3"
                 >
                   <div className="flex flex-col sm:flex-row gap-3.5">
                     {ad.imagens.length > 0 && (
                       <img
                         src={ad.imagens[0]}
                         alt={ad.titulo}
-                        className="w-full sm:w-28 h-24 rounded-xl object-cover border border-blue-500/25 shrink-0"
+                        className="w-full sm:w-28 h-24 rounded-xl object-cover border border-slate-200 dark:border-blue-500/25 shrink-0"
                       />
                     )}
 
@@ -701,16 +701,16 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
                                 ? 'Extração Parcial'
                                 : 'Extração Básica'}
                             </span>
-                            <span className="text-[10px] font-bold text-slate-400">
+                            <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
                               {ad.filledFieldKeys.length} campo(s)
                             </span>
                             {ad.aiEnhanced && (
-                              <span className="text-[10px] font-extrabold text-purple-200 bg-purple-500/20 border border-purple-400/35 px-2 py-0.5 rounded">
+                              <span className="text-[10px] font-extrabold text-purple-800 dark:text-purple-200 bg-purple-50 dark:bg-purple-500/20 border border-purple-300 dark:border-purple-400/35 px-2 py-0.5 rounded">
                                 IA
                               </span>
                             )}
                           </div>
-                          <h4 className="text-sm sm:text-base font-black text-white truncate">
+                          <h4 className="text-sm sm:text-base font-black text-slate-900 dark:text-white truncate">
                             {ad.titulo}
                           </h4>
                         </div>
@@ -719,7 +719,7 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
                           type="button"
                           onClick={() => handleRemoveExtracted(ad.id)}
                           aria-label="Remover anúncio extraído"
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-red-300 hover:bg-red-500/10 cursor-pointer shrink-0"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 dark:hover:text-red-300 hover:bg-red-50 dark:hover:bg-red-500/10 cursor-pointer shrink-0"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -728,16 +728,16 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
                       {/* Key metrics row */}
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
                         {ad.fields.preco ? (
-                          <span className="font-black text-[#4ade80] text-sm">
+                          <span className="font-black text-emerald-700 dark:text-[#4ade80] text-sm">
                             {formatBRL(ad.fields.preco)}
                           </span>
                         ) : (
-                          <span className="text-amber-300 font-bold">Preço a revisar</span>
+                          <span className="text-amber-700 dark:text-amber-300 font-bold">Preço a revisar</span>
                         )}
 
                         {(ad.fields.anoFabricacao || ad.fields.anoModelo) && (
-                          <span className="inline-flex items-center gap-1 text-slate-200 font-semibold">
-                            <Calendar className="w-3.5 h-3.5 text-[#38bdf8]" />
+                          <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-200 font-semibold">
+                            <Calendar className="w-3.5 h-3.5 text-blue-600 dark:text-[#38bdf8]" />
                             {ad.fields.anoFabricacao || ad.fields.anoModelo}
                             {ad.fields.anoModelo && ad.fields.anoModelo !== ad.fields.anoFabricacao
                               ? `/${ad.fields.anoModelo}`
@@ -746,21 +746,21 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
                         )}
 
                         {ad.fields.quilometragem !== undefined && (
-                          <span className="inline-flex items-center gap-1 text-slate-200 font-semibold">
-                            <Gauge className="w-3.5 h-3.5 text-[#38bdf8]" />
+                          <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-200 font-semibold">
+                            <Gauge className="w-3.5 h-3.5 text-blue-600 dark:text-[#38bdf8]" />
                             {ad.fields.quilometragem.toLocaleString('pt-BR')} km
                           </span>
                         )}
 
                         {(ad.fields.cidade || ad.fields.estado) && (
-                          <span className="inline-flex items-center gap-1 text-slate-200 font-semibold">
-                            <MapPin className="w-3.5 h-3.5 text-[#38bdf8]" />
+                          <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-200 font-semibold">
+                            <MapPin className="w-3.5 h-3.5 text-blue-600 dark:text-[#38bdf8]" />
                             {[ad.fields.cidade, ad.fields.estado].filter(Boolean).join('/')}
                           </span>
                         )}
 
                         {ad.fields.whatsapp && (
-                          <span className="inline-flex items-center gap-1 text-[#4ade80] font-semibold">
+                          <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-[#4ade80] font-semibold">
                             <Phone className="w-3.5 h-3.5" />
                             {ad.fields.whatsapp}
                           </span>
@@ -768,31 +768,31 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
                       </div>
 
                       {/* Tech spec tags */}
-                      <div className="flex flex-wrap gap-1.5 text-[11px] text-slate-300">
+                      <div className="flex flex-wrap gap-1.5 text-[11px] text-slate-700 dark:text-slate-300">
                         {ad.fields.carroceria && (
-                          <span className="px-2 py-0.5 rounded bg-[#050c1d] border border-blue-500/20">
+                          <span className="px-2 py-0.5 rounded bg-white dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/20">
                             {ad.fields.carroceria}
                           </span>
                         )}
                         {ad.fields.tracao && (
-                          <span className="px-2 py-0.5 rounded bg-[#050c1d] border border-blue-500/20">
+                          <span className="px-2 py-0.5 rounded bg-white dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/20">
                             Tração {ad.fields.tracao}
                           </span>
                         )}
                         {ad.fields.cambio && (
-                          <span className="px-2 py-0.5 rounded bg-[#050c1d] border border-blue-500/20">
+                          <span className="px-2 py-0.5 rounded bg-white dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/20">
                             Câmbio {ad.fields.cambio}
                           </span>
                         )}
                         {ad.fields.combustivel && (
-                          <span className="px-2 py-0.5 rounded bg-[#050c1d] border border-blue-500/20">
+                          <span className="px-2 py-0.5 rounded bg-white dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/20">
                             {ad.fields.combustivel}
                           </span>
                         )}
                       </div>
 
                       {ad.descricaoLimpa && (
-                        <p className="text-xs text-slate-300 line-clamp-2 leading-relaxed">
+                        <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 leading-relaxed">
                           {ad.descricaoLimpa}
                         </p>
                       )}
@@ -800,7 +800,7 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
                   </div>
 
                   {/* Card Actions */}
-                  <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-blue-900/60">
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-blue-900/60">
                     {onFillForm && (
                       <button
                         type="button"
@@ -816,7 +816,7 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
                     {isImported ? (
                       <span
                         data-testid={`fb-imported-badge-${index}`}
-                        className="px-3.5 py-2 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-[#4ade80] text-xs font-extrabold inline-flex items-center gap-1.5"
+                        className="px-3.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-300 dark:border-emerald-400/40 text-emerald-800 dark:text-[#4ade80] text-xs font-extrabold inline-flex items-center gap-1.5"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         <span>Importado no Catálogo</span>
@@ -826,7 +826,7 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
                         type="button"
                         data-testid={`fb-btn-import-single-${index}`}
                         onClick={() => handleImportSingleAd(ad)}
-                        className="px-3.5 py-2 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/45 text-[#4ade80] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition"
+                        className="px-3.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-600/25 hover:bg-emerald-100 dark:hover:bg-emerald-600/40 border border-emerald-300 dark:border-emerald-400/45 text-emerald-800 dark:text-[#4ade80] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition"
                       >
                         <PlusCircle className="w-3.5 h-3.5" />
                         <span>Importar Direto</span>
@@ -846,7 +846,7 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
                   onClose?.();
                   navigate('/caminhoes');
                 }}
-                className="px-4 py-2 rounded-xl bg-[#0b1836] hover:bg-blue-950/70 border border-blue-500/35 text-[#38bdf8] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-[#0b1836] hover:bg-blue-50 dark:hover:bg-blue-950/70 border border-blue-200 dark:border-blue-500/35 text-blue-700 dark:text-[#38bdf8] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <span>Ver Anúncios no Catálogo</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -864,7 +864,7 @@ export const FacebookAdExtractor: React.FC<FacebookAdExtractorProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label="Extrair Anúncios do Facebook"
-        className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+        className="fixed inset-0 z-50 bg-slate-950/70 dark:bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose?.();
         }}

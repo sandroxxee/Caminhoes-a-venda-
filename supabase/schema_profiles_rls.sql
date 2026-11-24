@@ -112,17 +112,159 @@ where ativo = true
 
 grant select on public.public_seller_profiles to anon, authenticated;
 
--- 5. Políticas RLS recomendadas para tabela de anúncios (caso exista)
-do $$
-begin
-  if exists (
-    select 1 from information_schema.tables
-    where table_schema = 'public' and table_name = 'anuncios'
-  ) then
-    execute 'alter table public.anuncios enable row level security';
-    execute 'drop policy if exists "anuncios_public_read_approved" on public.anuncios';
-    execute 'create policy "anuncios_public_read_approved" on public.anuncios for select using (status_publicacao = ''aprovado'' or auth.uid() = user_id)';
-    execute 'drop policy if exists "anuncios_owner_manage" on public.anuncios';
-    execute 'create policy "anuncios_owner_manage" on public.anuncios for all to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id)';
-  end if;
-end $$;
+-- 5. Tabela completa de Anúncios de Veículos Pesados (pronta para ligar no Go-Live)
+create table if not exists public.anuncios (
+  id text primary key,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  revenda_id text,
+  titulo text not null check (char_length(titulo) between 3 and 180),
+  perfil text not null default 'caminhoes',
+  marca text not null,
+  modelo text not null,
+  ano_fabricacao integer not null check (ano_fabricacao between 1950 and 2035),
+  ano_modelo integer not null check (ano_modelo between 1950 and 2035),
+  preco numeric(14,2) not null check (preco >= 0),
+  preco_fipe numeric(14,2),
+  quilometragem integer not null default 0 check (quilometragem >= 0),
+  combustivel text default 'Diesel S10',
+  cambio text default 'Automático',
+  tracao text default '6x2',
+  carroceria text,
+  cor text,
+  cidade text not null,
+  estado char(2) not null,
+  descricao text not null default '',
+  whatsapp text not null,
+  status_publicacao text not null default 'pendente' check (status_publicacao in ('pendente', 'aprovado', 'reprovado')),
+  motivo_reprovacao text,
+  status_negociacao text not null default 'disponivel' check (status_negociacao in ('disponivel', 'reservado', 'em_negociacao', 'vendido')),
+  vendido boolean not null default false,
+  reservado boolean not null default false,
+  destaque boolean not null default false,
+  verificado boolean not null default false,
+  abaixo_fipe boolean not null default false,
+  views integer not null default 0,
+  cliques_whatsapp integer not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_anuncios_public_busca
+  on public.anuncios (status_publicacao, vendido, perfil, estado, preco);
+create index if not exists idx_anuncios_user_id on public.anuncios (user_id);
+create index if not exists idx_anuncios_revenda_id on public.anuncios (revenda_id);
+
+alter table public.anuncios enable row level security;
+
+drop policy if exists "anuncios_public_read_approved" on public.anuncios;
+create policy "anuncios_public_read_approved"
+on public.anuncios
+for select
+using (status_publicacao = 'aprovado' or auth.uid() = user_id);
+
+drop policy if exists "anuncios_owner_manage" on public.anuncios;
+create policy "anuncios_owner_manage"
+on public.anuncios
+for all
+to authenticated
+using (auth.uid() = user_id)
+with check (auth.uid() = user_id);
+
+-- 6. Imagens dos Anúncios (Storage URLs / CDN)
+create table if not exists public.anuncio_imagens (
+  id text primary key,
+  anuncio_id text not null references public.anuncios(id) on delete cascade,
+  image_url text not null,
+  principal boolean not null default false,
+  ordem integer not null default 1,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_anuncio_imagens_anuncio_id on public.anuncio_imagens (anuncio_id, ordem);
+
+alter table public.anuncio_imagens enable row level security;
+
+drop policy if exists "anuncio_imagens_public_read" on public.anuncio_imagens;
+create policy "anuncio_imagens_public_read"
+on public.anuncio_imagens
+for select
+using (
+  exists (
+    select 1 from public.anuncios a
+    where a.id = anuncio_imagens.anuncio_id
+      and (a.status_publicacao = 'aprovado' or a.user_id = auth.uid())
+  )
+);
+
+drop policy if exists "anuncio_imagens_owner_manage" on public.anuncio_imagens;
+create policy "anuncio_imagens_owner_manage"
+on public.anuncio_imagens
+for all
+to authenticated
+using (
+  exists (
+    select 1 from public.anuncios a
+    where a.id = anuncio_imagens.anuncio_id and a.user_id = auth.uid()
+  )
+)
+with check (
+  exists (
+    select 1 from public.anuncios a
+    where a.id = anuncio_imagens.anuncio_id and a.user_id = auth.uid()
+  )
+);
+
+-- 7. Favoritos, Buscas Salvas e Chat Interno (RLS privado por usuário)
+create table if not exists public.favoritos (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  anuncio_id text not null references public.anuncios(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  unique (user_id, anuncio_id)
+);
+
+alter table public.favoritos enable row level security;
+drop policy if exists "favoritos_own_all" on public.favoritos;
+create policy "favoritos_own_all"
+on public.favoritos for all to authenticated
+using (auth.uid() = user_id)
+with check (auth.uid() = user_id);
+
+create table if not exists public.buscas_salvas (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  termo text not null default '',
+  filtros jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+alter table public.buscas_salvas enable row level security;
+drop policy if exists "buscas_salvas_own_all" on public.buscas_salvas;
+create policy "buscas_salvas_own_all"
+on public.buscas_salvas for all to authenticated
+using (auth.uid() = user_id)
+with check (auth.uid() = user_id);
+
+create table if not exists public.mensagens (
+  id uuid primary key default gen_random_uuid(),
+  anuncio_id text not null references public.anuncios(id) on delete cascade,
+  sender_id uuid not null references public.profiles(id) on delete cascade,
+  receiver_id uuid not null references public.profiles(id) on delete cascade,
+  mensagem text not null check (char_length(mensagem) between 1 and 2000),
+  lida boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_mensagens_anuncio on public.mensagens (anuncio_id, created_at);
+
+alter table public.mensagens enable row level security;
+drop policy if exists "mensagens_participants_read" on public.mensagens;
+create policy "mensagens_participants_read"
+on public.mensagens for select to authenticated
+using (auth.uid() = sender_id or auth.uid() = receiver_id);
+
+drop policy if exists "mensagens_sender_insert" on public.mensagens;
+create policy "mensagens_sender_insert"
+on public.mensagens for insert to authenticated
+with check (auth.uid() = sender_id);
+

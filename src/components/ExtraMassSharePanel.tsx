@@ -405,27 +405,27 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
       id="outras-opcoes-compartilhamento"
       data-testid="extra-mass-share-section"
       aria-label="Outras opções de compartilhamento em massa"
-      className="bg-[#0b162f] rounded-3xl border border-blue-500/25 p-5 sm:p-6 space-y-5"
+      className="bg-white dark:bg-[#0b162f] rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm dark:shadow-none p-5 sm:p-6 space-y-5"
     >
       {/* Section Header */}
-      <div className="space-y-3.5 pb-4 border-b border-blue-900/60">
+      <div className="space-y-3.5 pb-4 border-b border-slate-200 dark:border-blue-900/60">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div>
-            <h2 className="text-base sm:text-lg font-extrabold text-white">
+            <h2 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
               3. Outras Opções de Compartilhamento
             </h2>
-            <p className="text-xs text-slate-300 mt-0.5">
+            <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
               Canais extras separados do envio principal, sincronizados com os{' '}
-              <span className="font-bold text-[#facc15] tabular-nums">
+              <span className="font-bold text-amber-600 dark:text-[#facc15] tabular-nums">
                 {selectedTrucks.length}
               </span>{' '}
               anúncios selecionados acima · Valor do lote:{' '}
-              <span className="font-bold text-[#4ade80] tabular-nums">
+              <span className="font-bold text-emerald-700 dark:text-[#4ade80] tabular-nums">
                 {formatBRL(totalBatchValue)}
               </span>
             </p>
           </div>
-          <span className="text-[11px] text-slate-400 tabular-nums">
+          <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
             {selectedTrucks.length} veículo(s) · {recipients.length} contato(s) na base
           </span>
         </div>
@@ -434,7 +434,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
         <div
           role="tablist"
           aria-label="Canais extras de compartilhamento"
-          className="inline-flex flex-wrap sm:flex-nowrap items-center gap-1.5 bg-[#060f24] p-1 rounded-xl border border-blue-500/25 max-w-full overflow-x-auto"
+          className="inline-flex flex-wrap sm:flex-nowrap items-center gap-1.5 bg-slate-100 dark:bg-[#060f24] p-1 rounded-xl border border-slate-200 dark:border-blue-500/25 max-w-full overflow-x-auto"
         >
           {EXTRA_CHANNEL_TABS.map((tab) => {
             const Icon = tab.icon;
@@ -450,7 +450,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
                 className={`px-3.5 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0 ${
                   selected
                     ? 'bg-[#1877f2] text-white shadow'
-                    : 'text-slate-300 hover:text-white hover:bg-white/5'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-white/5'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -462,10 +462,10 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
       </div>
 
       {/* Active Sub-Channel Context Line */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
         <span>
-          <strong className="text-white">{activeMeta.label}</strong>
-          <span aria-hidden="true" className="mx-1.5 text-slate-500">
+          <strong className="text-slate-900 dark:text-white">{activeMeta.label}</strong>
+          <span aria-hidden="true" className="mx-1.5 text-slate-400 dark:text-slate-500">
             ·
           </span>
           <span>{activeMeta.subtitle}</span>
@@ -497,10 +497,10 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
         <div className="space-y-4">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2 text-xs">
-              <label htmlFor="extra-telegram-text" className="font-bold text-slate-200">
+              <label htmlFor="extra-telegram-text" className="font-bold text-slate-800 dark:text-slate-200">
                 Mensagem para Canais e Grupos no Telegram (editável)
               </label>
-              <span className="text-[11px] text-slate-400 tabular-nums">
+              <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                 {telegramText.length} caract.
               </span>
             </div>
@@ -512,7 +512,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
               onChange={(e) =>
                 setEditedText((prev) => ({ ...prev, telegram: e.target.value }))
               }
-              className="w-full bg-[#060f24] border border-blue-500/30 rounded-2xl p-4 text-xs text-slate-100 font-mono leading-relaxed focus:outline-none focus:border-[#38bdf8]"
+              className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-300 dark:border-blue-500/30 rounded-2xl p-4 text-xs text-slate-900 dark:text-slate-100 font-mono leading-relaxed focus:outline-none focus:border-blue-600 dark:focus:border-[#38bdf8]"
             />
           </div>
 
@@ -530,10 +530,10 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
             <button
               type="button"
               onClick={() => handleCopy(telegramText, 'telegram', 'Texto para Telegram')}
-              className="bg-[#060f24] hover:bg-white/10 border border-blue-500/35 text-white px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+              className="bg-white dark:bg-[#060f24] hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/35 text-slate-900 dark:text-white px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
             >
               {copiedKey === 'telegram' ? (
-                <Check className="w-4 h-4 text-[#4ade80]" />
+                <Check className="w-4 h-4 text-emerald-600 dark:text-[#4ade80]" />
               ) : (
                 <Copy className="w-4 h-4" />
               )}
@@ -549,7 +549,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
                   Math.max(recipients.length, selectedTrucks.length * 80)
                 )
               }
-              className="bg-[#060f24] hover:bg-white/10 border border-blue-500/35 text-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+              className="bg-white dark:bg-[#060f24] hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/35 text-slate-700 dark:text-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
             >
               <Megaphone className="w-4 h-4" />
               <span>Registrar no Histórico</span>
@@ -563,10 +563,10 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
         <div className="space-y-4">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2 text-xs">
-              <label htmlFor="extra-linkedin-text" className="font-bold text-slate-200">
+              <label htmlFor="extra-linkedin-text" className="font-bold text-slate-800 dark:text-slate-200">
                 Publicação Corporativa para Frotistas e Transportadoras (editável)
               </label>
-              <span className="text-[11px] text-slate-400 tabular-nums">
+              <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                 {linkedInText.length} caract.
               </span>
             </div>
@@ -578,7 +578,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
               onChange={(e) =>
                 setEditedText((prev) => ({ ...prev, linkedin: e.target.value }))
               }
-              className="w-full bg-[#060f24] border border-blue-500/30 rounded-2xl p-4 text-xs text-slate-100 leading-relaxed focus:outline-none focus:border-[#38bdf8]"
+              className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-300 dark:border-blue-500/30 rounded-2xl p-4 text-xs text-slate-900 dark:text-slate-100 leading-relaxed focus:outline-none focus:border-blue-600 dark:focus:border-[#38bdf8]"
             />
           </div>
 
@@ -596,10 +596,10 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
             <button
               type="button"
               onClick={() => handleCopy(linkedInText, 'linkedin', 'Post B2B LinkedIn')}
-              className="bg-[#060f24] hover:bg-white/10 border border-blue-500/35 text-white px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+              className="bg-white dark:bg-[#060f24] hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/35 text-slate-900 dark:text-white px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
             >
               {copiedKey === 'linkedin' ? (
-                <Check className="w-4 h-4 text-[#4ade80]" />
+                <Check className="w-4 h-4 text-emerald-600 dark:text-[#4ade80]" />
               ) : (
                 <Copy className="w-4 h-4" />
               )}
@@ -615,7 +615,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
                   Math.max(recipients.length, selectedTrucks.length * 95)
                 )
               }
-              className="bg-[#060f24] hover:bg-white/10 border border-blue-500/35 text-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+              className="bg-white dark:bg-[#060f24] hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/35 text-slate-700 dark:text-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
             >
               <Megaphone className="w-4 h-4" />
               <span>Registrar no Histórico</span>
@@ -628,22 +628,22 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
       {activeTab === 'twitter_x' && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="font-bold text-slate-200">
+            <span className="font-bold text-slate-800 dark:text-slate-200">
               Thread pronta ({twitterThread.tweetCount} publicações dentro de 280 caract.)
             </span>
           </div>
 
-          <div className="divide-y divide-blue-900/50 bg-[#060f24] rounded-2xl border border-blue-500/25">
+          <div className="divide-y divide-slate-200 dark:divide-blue-900/50 bg-slate-50 dark:bg-[#060f24] rounded-2xl border border-slate-200 dark:border-blue-500/25">
             {twitterThread.tweets.map((tweet, index) => (
               <div
                 key={index}
                 className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               >
                 <div className="space-y-1 min-w-0">
-                  <p className="text-xs text-slate-100 leading-relaxed break-words">
+                  <p className="text-xs text-slate-900 dark:text-slate-100 leading-relaxed break-words">
                     {tweet}
                   </p>
-                  <div className="text-[11px] text-slate-400 tabular-nums">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                     Post {index + 1} · {tweet.length}/280 caracteres
                   </div>
                 </div>
@@ -654,10 +654,10 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
                       onClick={() =>
                         handleCopy(tweet, `tw-${index}`, `Post ${index + 1} da Thread`)
                       }
-                      className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-xs font-bold text-slate-200 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      className="px-3 py-1.5 rounded-lg bg-white dark:bg-white/5 hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-200 dark:border-transparent text-xs font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                     >
                       {copiedKey === `tw-${index}` ? (
-                        <Check className="w-3.5 h-3.5 text-[#4ade80]" />
+                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-[#4ade80]" />
                       ) : (
                         <Copy className="w-3.5 h-3.5" />
                       )}
@@ -667,7 +667,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
                       href={buildTwitterXShareUrl(tweet)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-white text-slate-950 text-xs font-extrabold inline-flex items-center gap-1 whitespace-nowrap"
+                      className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white text-white dark:text-slate-950 text-xs font-extrabold inline-flex items-center gap-1 whitespace-nowrap"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
                       <span>Postar</span>
@@ -683,7 +683,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
               href={buildTwitterXShareUrl(twitterThread.firstTweet)}
               target="_blank"
               rel="noopener noreferrer"
-              className="bg-slate-100 hover:bg-white text-slate-950 px-5 py-2.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-2 transition whitespace-nowrap"
+              className="bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white text-white dark:text-slate-950 px-5 py-2.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-2 transition whitespace-nowrap"
             >
               <ExternalLink className="w-4 h-4 shrink-0" />
               <span>Abrir 1º Post no X</span>
@@ -693,10 +693,10 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
               onClick={() =>
                 handleCopy(twitterThread.fullThread, 'tw-all', 'Thread completa para X')
               }
-              className="bg-[#060f24] hover:bg-white/10 border border-blue-500/35 text-white px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+              className="bg-white dark:bg-[#060f24] hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/35 text-slate-900 dark:text-white px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
             >
               {copiedKey === 'tw-all' ? (
-                <Check className="w-4 h-4 text-[#4ade80]" />
+                <Check className="w-4 h-4 text-emerald-600 dark:text-[#4ade80]" />
               ) : (
                 <Copy className="w-4 h-4" />
               )}
@@ -712,7 +712,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
                   Math.max(recipients.length, selectedTrucks.length * 60)
                 )
               }
-              className="bg-[#060f24] hover:bg-white/10 border border-blue-500/35 text-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+              className="bg-white dark:bg-[#060f24] hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/35 text-slate-700 dark:text-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
             >
               <Megaphone className="w-4 h-4" />
               <span>Registrar no Histórico</span>
@@ -726,10 +726,10 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
         <div className="space-y-4">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <label htmlFor="extra-sms-text" className="font-bold text-slate-200">
+              <label htmlFor="extra-sms-text" className="font-bold text-slate-800 dark:text-slate-200">
                 Mensagem SMS Compacta (sem emojis para entrega GSM confiável)
               </label>
-              <span className="text-[11px] text-slate-300 tabular-nums">
+              <span className="text-[11px] text-slate-600 dark:text-slate-300 tabular-nums">
                 {smsText.length} caract. · {smsSegments}{' '}
                 {smsSegments === 1 ? 'SMS' : 'segmentos SMS'} · {smsPhoneCount} telefone(s) na base
               </span>
@@ -742,7 +742,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
               onChange={(e) =>
                 setEditedText((prev) => ({ ...prev, sms: e.target.value }))
               }
-              className="w-full bg-[#060f24] border border-blue-500/30 rounded-2xl p-4 text-xs text-slate-100 font-mono leading-relaxed focus:outline-none focus:border-[#38bdf8]"
+              className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-300 dark:border-blue-500/30 rounded-2xl p-4 text-xs text-slate-900 dark:text-slate-100 font-mono leading-relaxed focus:outline-none focus:border-blue-600 dark:focus:border-[#38bdf8]"
             />
           </div>
 
@@ -765,10 +765,10 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
             <button
               type="button"
               onClick={() => handleCopy(smsText, 'sms', 'Texto SMS')}
-              className="bg-[#060f24] hover:bg-white/10 border border-blue-500/35 text-white px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+              className="bg-white dark:bg-[#060f24] hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/35 text-slate-900 dark:text-white px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
             >
               {copiedKey === 'sms' ? (
-                <Check className="w-4 h-4 text-[#4ade80]" />
+                <Check className="w-4 h-4 text-emerald-600 dark:text-[#4ade80]" />
               ) : (
                 <Copy className="w-4 h-4" />
               )}
@@ -779,7 +779,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
               onClick={() =>
                 registerCurrentChannel('sms', 'SMS em Lote', smsText, smsPhoneCount)
               }
-              className="bg-[#060f24] hover:bg-white/10 border border-blue-500/35 text-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+              className="bg-white dark:bg-[#060f24] hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/35 text-slate-700 dark:text-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
             >
               <Megaphone className="w-4 h-4" />
               <span>Registrar no Histórico</span>
@@ -791,9 +791,9 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
       {/* 5. VITRINE PÚBLICA & QR CODE */}
       {activeTab === 'vitrine_qr' && (
         <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
-          <div className="md:col-span-4 flex flex-col items-center justify-center bg-[#060f24] border border-blue-500/25 rounded-2xl p-5 space-y-3">
+          <div className="md:col-span-4 flex flex-col items-center justify-center bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/25 rounded-2xl p-5 space-y-3">
             {qrDataUrl ? (
-              <div className="bg-white p-3 rounded-xl">
+              <div className="bg-white p-3 rounded-xl border border-slate-200 dark:border-transparent">
                 <img
                   src={qrDataUrl}
                   alt="QR Code da vitrine de caminhões selecionados"
@@ -802,11 +802,11 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
                 />
               </div>
             ) : (
-              <div className="w-44 h-44 rounded-xl bg-slate-900 flex items-center justify-center text-xs text-slate-400">
+              <div className="w-44 h-44 rounded-xl bg-slate-200 dark:bg-slate-900 flex items-center justify-center text-xs text-slate-500 dark:text-slate-400">
                 Gerando QR Code...
               </div>
             )}
-            <div className="text-[11px] text-slate-300 text-center tabular-nums">
+            <div className="text-[11px] text-slate-600 dark:text-slate-300 text-center tabular-nums">
               QR Code ativo para {selectedTrucks.length || 'todo o catálogo'}{' '}
               {selectedTrucks.length === 1 ? 'veículo' : 'veículos'}
             </div>
@@ -814,7 +814,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
 
           <div className="md:col-span-8 space-y-4">
             <div className="space-y-1.5">
-              <label htmlFor="extra-showcase-url" className="text-xs font-bold text-slate-200">
+              <label htmlFor="extra-showcase-url" className="text-xs font-bold text-slate-800 dark:text-slate-200">
                 Link Direto da Vitrine Selecionada
               </label>
               <div className="flex items-center gap-2">
@@ -824,7 +824,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
                   type="text"
                   readOnly
                   value={showcaseUrl}
-                  className="flex-1 bg-[#060f24] border border-blue-500/30 rounded-xl px-3.5 py-2.5 text-xs text-slate-100 font-mono focus:outline-none"
+                  className="flex-1 bg-slate-50 dark:bg-[#060f24] border border-slate-300 dark:border-blue-500/30 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-slate-100 font-mono focus:outline-none"
                 />
                 <button
                   type="button"
@@ -839,7 +839,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
                   <span>Copiar Link</span>
                 </button>
               </div>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 Quem abrir este link ou escanear o QR Code vê automaticamente apenas os veículos marcados no lote acima.
               </p>
             </div>
@@ -856,7 +856,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
               <button
                 type="button"
                 onClick={handleDownloadQrSvg}
-                className="bg-[#060f24] hover:bg-white/10 border border-blue-500/35 text-white px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                className="bg-white dark:bg-[#060f24] hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/35 text-slate-900 dark:text-white px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
               >
                 <Download className="w-4 h-4 shrink-0" />
                 <span>Baixar QR (.svg)</span>
@@ -864,7 +864,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenShowcaseRoute(showcaseRelativeRoute)}
-                className="bg-[#060f24] hover:bg-white/10 border border-blue-500/35 text-[#38bdf8] px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                className="bg-white dark:bg-[#060f24] hover:bg-blue-50 dark:hover:bg-white/10 border border-blue-300 dark:border-blue-500/35 text-blue-700 dark:text-[#38bdf8] px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
               >
                 <ExternalLink className="w-4 h-4 shrink-0" />
                 <span>Visualizar Vitrine</span>
@@ -873,7 +873,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
                 <button
                   type="button"
                   onClick={() => void handleNativeShare()}
-                  className="bg-[#060f24] hover:bg-white/10 border border-blue-500/35 text-white px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                  className="bg-white dark:bg-[#060f24] hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/35 text-slate-900 dark:text-white px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
                 >
                   <Share2 className="w-4 h-4 shrink-0" />
                   <span>Compartilhar pelo Sistema</span>
@@ -889,7 +889,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
                     Math.max(recipients.length, selectedTrucks.length * 50)
                   )
                 }
-                className="bg-[#060f24] hover:bg-white/10 border border-blue-500/35 text-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                className="bg-white dark:bg-[#060f24] hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/35 text-slate-700 dark:text-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
               >
                 <Megaphone className="w-4 h-4 shrink-0" />
                 <span>Registrar no Histórico</span>
@@ -916,8 +916,8 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
                 onClick={() => setPortalFormat(item.id)}
                 className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer whitespace-nowrap ${
                   portalFormat === item.id
-                    ? 'bg-blue-600/30 border-[#38bdf8] text-white'
-                    : 'bg-[#060f24] border-blue-500/25 text-slate-300 hover:text-white'
+                    ? 'bg-blue-600/15 dark:bg-blue-600/30 border-blue-600 dark:border-[#38bdf8] text-blue-800 dark:text-white'
+                    : 'bg-slate-50 dark:bg-[#060f24] border-slate-300 dark:border-blue-500/25 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 {item.label}
@@ -926,7 +926,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="extra-portals-text" className="text-xs font-bold text-slate-200">
+            <label htmlFor="extra-portals-text" className="text-xs font-bold text-slate-800 dark:text-slate-200">
               Fichas Prontas para Colar em Portais de Classificados (editável)
             </label>
             <textarea
@@ -937,7 +937,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
               onChange={(e) =>
                 setEditedText((prev) => ({ ...prev, portais_externos: e.target.value }))
               }
-              className="w-full bg-[#060f24] border border-blue-500/30 rounded-2xl p-4 text-xs text-slate-100 font-mono leading-relaxed focus:outline-none focus:border-[#38bdf8]"
+              className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-300 dark:border-blue-500/30 rounded-2xl p-4 text-xs text-slate-900 dark:text-slate-100 font-mono leading-relaxed focus:outline-none focus:border-blue-600 dark:focus:border-[#38bdf8]"
             />
           </div>
 
@@ -967,7 +967,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
             <button
               type="button"
               onClick={handleDownloadXmlFeed}
-              className="bg-[#060f24] hover:bg-white/10 border border-blue-500/35 text-[#fde047] px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+              className="bg-amber-50 dark:bg-[#060f24] hover:bg-amber-100 dark:hover:bg-white/10 border border-amber-300 dark:border-blue-500/35 text-amber-800 dark:text-[#fde047] px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
             >
               <Code2 className="w-4 h-4 shrink-0" />
               <span>Exportar Feed XML</span>
@@ -982,7 +982,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
                   Math.max(recipients.length, selectedTrucks.length * 100)
                 )
               }
-              className="bg-[#060f24] hover:bg-white/10 border border-blue-500/35 text-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+              className="bg-white dark:bg-[#060f24] hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/35 text-slate-700 dark:text-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
             >
               <Megaphone className="w-4 h-4 shrink-0" />
               <span>Registrar no Histórico</span>

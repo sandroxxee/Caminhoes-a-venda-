@@ -1,14 +1,24 @@
 <!doctype html>
-<html lang="pt-BR" class="dark">
+<html lang="pt-BR">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      try {
+        if (localStorage.getItem('cv_theme_mode') === 'dark') {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (e) {}
+    </script>
     <title>Caminhões à Venda | Marketplace Nº1 de Veículos Pesados do Brasil</title>
     <meta
       name="description"
       content="Compre, venda e negocie caminhões, carretas, implementos, máquinas pesadas e peças com segurança no maior portal de caminhões do Brasil."
     />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://caminhoesavenda.com/" />
     <meta property="og:type" content="website" />
+    <meta property="og:locale" content="pt_BR" />
     <meta property="og:site_name" content="Caminhões à Venda" />
     <meta property="og:title" content="Caminhões à Venda | Marketplace Nº1 de Veículos Pesados do Brasil" />
     <meta
@@ -23,7 +33,7 @@
       content="Compre, venda e negocie caminhões, carretas, implementos e máquinas pesadas com segurança e contato direto."
     />
     <meta name="twitter:image" content="/assets/aistudio/Marketplace-de-Caminhoes-em-Destaque_b4007576.jpg" />
-    <script type="application/ld+json">
+    <script id="dynamic-seo-jsonld" type="application/ld+json">
       {
         "@context": "https://schema.org",
         "@type": "WebSite",

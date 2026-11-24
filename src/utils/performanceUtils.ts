@@ -116,6 +116,9 @@ export interface TruckFilterOptions {
   selectedCategory: string;
   selectedBrand: string;
   selectedState: string;
+  selectedTraction?: string;
+  selectedTransmission?: string;
+  selectedRevendaId?: string;
   minPrice: string;
   maxPrice: string;
   minYear: string;
@@ -123,6 +126,10 @@ export interface TruckFilterOptions {
   abaixoFipeOnly: boolean;
   verificadoOnly: boolean;
   sortBy: string;
+}
+
+function normalizeFilterToken(value?: string): string {
+  return (value || '').trim().toLowerCase();
 }
 
 export function filterAndSortTrucks(
@@ -135,6 +142,9 @@ export function filterAndSortTrucks(
   const maxP = opts.maxPrice ? Number(opts.maxPrice) : null;
   const minY = opts.minYear ? Number(opts.minYear) : null;
   const maxY = opts.maxYear ? Number(opts.maxYear) : null;
+  const tractionFilter = normalizeFilterToken(opts.selectedTraction);
+  const transmissionFilter = normalizeFilterToken(opts.selectedTransmission);
+  const revendaFilter = (opts.selectedRevendaId || '').trim();
 
   const filtered: TruckItem[] = [];
   for (let i = 0; i < trucks.length; i++) {
@@ -143,6 +153,14 @@ export function filterAndSortTrucks(
     if (opts.selectedCategory !== 'todos' && t.perfil !== opts.selectedCategory) continue;
     if (opts.selectedBrand !== 'todos' && t.marca !== opts.selectedBrand) continue;
     if (opts.selectedState !== 'todos' && t.estado !== opts.selectedState) continue;
+    if (revendaFilter && revendaFilter !== 'todos' && t.revenda_id !== revendaFilter) continue;
+    if (tractionFilter && tractionFilter !== 'todos') {
+      if (normalizeFilterToken(t.tracao) !== tractionFilter) continue;
+    }
+    if (transmissionFilter && transmissionFilter !== 'todos') {
+      const truckTrans = normalizeFilterToken(t.cambio);
+      if (!truckTrans.includes(transmissionFilter)) continue;
+    }
     if (opts.abaixoFipeOnly && !t.abaixo_fipe) continue;
     if (opts.verificadoOnly && !t.verificado) continue;
     if (minP !== null && !Number.isNaN(minP) && t.preco < minP) continue;
@@ -197,6 +215,7 @@ export type RouteChunkKey =
   | 'admin-assistente'
   | 'admin-desenvolvedor'
   | 'admin-divulgacao'
+  | 'admin-publicidade'
   | 'admin-carta-avaliacao'
   | 'admin-guia-video'
   | 'admin-tools'
@@ -235,6 +254,7 @@ export function resolveRoutePrefetchKey(route: string): RouteChunkKey | null {
   if (cleanPath === '/admin/assistente') return 'admin-assistente';
   if (cleanPath === '/admin/desenvolvedor') return 'admin-desenvolvedor';
   if (cleanPath === '/admin/divulgacao') return 'admin-divulgacao';
+  if (cleanPath === '/admin/publicidade') return 'admin-publicidade';
   if (cleanPath === '/admin/carta-avaliacao') return 'admin-carta-avaliacao';
   if (cleanPath === '/admin/guia-video') return 'admin-guia-video';
   if (

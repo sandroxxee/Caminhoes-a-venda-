@@ -224,7 +224,7 @@ export const TruckOpenGraphCardGenerator: React.FC<TruckOpenGraphCardGeneratorPr
     return (
       <div
         data-testid="og-card-empty"
-        className="py-10 text-center text-xs text-slate-300 border border-dashed border-blue-500/25 rounded-2xl"
+        className="py-10 text-center text-xs text-slate-600 dark:text-slate-300 border border-dashed border-slate-300 dark:border-blue-500/25 rounded-2xl"
       >
         Selecione ao menos um caminhão no catálogo para gerar cartões Open Graph ({OG_CARD_WIDTH}×
         {OG_CARD_HEIGHT}px).
@@ -238,16 +238,16 @@ export const TruckOpenGraphCardGenerator: React.FC<TruckOpenGraphCardGeneratorPr
       className={
         embedded
           ? 'space-y-4'
-          : 'bg-[#0b162f] rounded-3xl border border-blue-500/25 p-5 sm:p-6 space-y-5'
+          : 'bg-white dark:bg-[#0b162f] rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm dark:shadow-none p-5 sm:p-6 space-y-5'
       }
     >
       {/* Visual Style Selector (Seletor de Estilo) */}
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-extrabold text-white">
+          <span className="text-xs font-extrabold text-slate-900 dark:text-white">
             Seletor de Estilo do Cartão ({OG_CARD_WIDTH}×{OG_CARD_HEIGHT} · 1.91:1)
           </span>
-          <span className="text-[11px] font-medium text-slate-400">
+          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
             Escolha como o caminhão será exibido nas redes sociais
           </span>
         </div>
@@ -294,8 +294,8 @@ export const TruckOpenGraphCardGenerator: React.FC<TruckOpenGraphCardGeneratorPr
                 onClick={() => setTemplate(tpl.id)}
                 className={`text-left p-3 rounded-xl border transition cursor-pointer flex flex-col gap-2 ${
                   selected
-                    ? 'bg-[#1877f2]/20 border-[#38bdf8] ring-1 ring-[#38bdf8]/40'
-                    : 'bg-[#060f24] border-blue-500/25 hover:border-blue-400/55 hover:bg-white/5'
+                    ? 'bg-blue-50 dark:bg-[#1877f2]/20 border-blue-600 dark:border-[#38bdf8] ring-1 ring-blue-500/30 dark:ring-[#38bdf8]/40'
+                    : 'bg-slate-50 dark:bg-[#060f24] border-slate-200 dark:border-blue-500/25 hover:border-blue-400 dark:hover:border-blue-400/55 hover:bg-slate-100 dark:hover:bg-white/5'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 w-full">
@@ -307,14 +307,14 @@ export const TruckOpenGraphCardGenerator: React.FC<TruckOpenGraphCardGeneratorPr
                     <span className={`block h-1 w-4 rounded-xs ${swatchClasses.sub}`} />
                   </div>
                   {selected && (
-                    <span className="w-5 h-5 rounded-full bg-[#38bdf8] text-[#040916] flex items-center justify-center shrink-0">
+                    <span className="w-5 h-5 rounded-full bg-blue-600 dark:bg-[#38bdf8] text-white dark:text-[#040916] flex items-center justify-center shrink-0">
                       <Check className="w-3 h-3 stroke-[3]" />
                     </span>
                   )}
                 </div>
                 <div className="space-y-0.5 min-w-0">
-                  <div className="text-xs font-extrabold text-white truncate">{tpl.label}</div>
-                  <p className="text-[11px] text-slate-300 leading-snug line-clamp-2">
+                  <div className="text-xs font-extrabold text-slate-900 dark:text-white truncate">{tpl.label}</div>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug line-clamp-2">
                     {tpl.description}
                   </p>
                 </div>
@@ -327,7 +327,7 @@ export const TruckOpenGraphCardGenerator: React.FC<TruckOpenGraphCardGeneratorPr
       {/* Secondary Controls Row: Optional Tagline + QR Code Toggle */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-end">
         <div className="lg:col-span-9 space-y-1.5">
-          <label htmlFor="og-custom-tagline" className="text-xs font-bold text-slate-200 block">
+          <label htmlFor="og-custom-tagline" className="text-xs font-bold text-slate-800 dark:text-slate-200 block">
             Selo Editorial (opcional)
           </label>
           <input
@@ -337,7 +337,7 @@ export const TruckOpenGraphCardGenerator: React.FC<TruckOpenGraphCardGeneratorPr
             value={customTagline}
             onChange={(e) => setCustomTagline(e.target.value)}
             placeholder="Ex.: Feirão da Semana · Entrega Imediata"
-            className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3.5 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[#38bdf8]"
+            className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-300 dark:border-blue-500/30 rounded-xl px-3.5 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-600 dark:focus:border-[#38bdf8]"
           />
         </div>
 
@@ -349,8 +349,8 @@ export const TruckOpenGraphCardGenerator: React.FC<TruckOpenGraphCardGeneratorPr
             onClick={() => setIncludeQrCode((v) => !v)}
             className={`w-full py-2 px-3 rounded-xl text-xs font-bold border inline-flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
               includeQrCode
-                ? 'bg-emerald-600/20 border-emerald-400/60 text-emerald-200'
-                : 'bg-[#060f24] border-blue-500/25 text-slate-300 hover:text-white'
+                ? 'bg-emerald-50 dark:bg-emerald-600/20 border-emerald-400 dark:border-emerald-400/60 text-emerald-800 dark:text-emerald-200'
+                : 'bg-slate-50 dark:bg-[#060f24] border-slate-300 dark:border-blue-500/25 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             <QrCode className="w-3.5 h-3.5 shrink-0" />
@@ -362,11 +362,11 @@ export const TruckOpenGraphCardGenerator: React.FC<TruckOpenGraphCardGeneratorPr
       {/* Live 1200x630 Open Graph Canvas Preview */}
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="text-slate-200 font-bold truncate">
+          <div className="text-slate-800 dark:text-slate-200 font-bold truncate">
             {activeTruck.titulo}{' '}
-            <span className="text-slate-400 font-medium tabular-nums">
+            <span className="text-slate-500 dark:text-slate-400 font-medium tabular-nums">
               · {activeTruck.ano_fabricacao}/{activeTruck.ano_modelo} ·{' '}
-              <span className="text-[#4ade80] font-bold">{formatBRL(activeTruck.preco)}</span>
+              <span className="text-emerald-700 dark:text-[#4ade80] font-bold">{formatBRL(activeTruck.preco)}</span>
             </span>
           </div>
           {trucks.length > 1 && (
@@ -377,18 +377,18 @@ export const TruckOpenGraphCardGenerator: React.FC<TruckOpenGraphCardGeneratorPr
                 onClick={() =>
                   setActiveIndex((prev) => (prev - 1 + trucks.length) % trucks.length)
                 }
-                className="p-1.5 rounded-lg bg-[#060f24] border border-blue-500/25 text-slate-200 hover:bg-white/10 cursor-pointer"
+                className="p-1.5 rounded-lg bg-slate-100 dark:bg-[#060f24] border border-slate-300 dark:border-blue-500/25 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-white/10 cursor-pointer"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
               </button>
-              <span className="text-[11px] font-bold text-slate-300 tabular-nums px-1">
+              <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 tabular-nums px-1">
                 {activeIndex + 1} / {trucks.length}
               </span>
               <button
                 type="button"
                 aria-label="Próximo caminhão"
                 onClick={() => setActiveIndex((prev) => (prev + 1) % trucks.length)}
-                className="p-1.5 rounded-lg bg-[#060f24] border border-blue-500/25 text-slate-200 hover:bg-white/10 cursor-pointer"
+                className="p-1.5 rounded-lg bg-slate-100 dark:bg-[#060f24] border border-slate-300 dark:border-blue-500/25 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-white/10 cursor-pointer"
               >
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
@@ -396,7 +396,7 @@ export const TruckOpenGraphCardGenerator: React.FC<TruckOpenGraphCardGeneratorPr
           )}
         </div>
 
-        <div className="relative w-full aspect-[1200/630] rounded-2xl overflow-hidden bg-[#040916] border border-blue-500/30">
+        <div className="relative w-full aspect-[1200/630] rounded-2xl overflow-hidden bg-[#040916] border border-slate-300 dark:border-blue-500/30">
           {previewDataUrl ? (
             <img
               src={previewDataUrl}
@@ -432,8 +432,8 @@ export const TruckOpenGraphCardGenerator: React.FC<TruckOpenGraphCardGeneratorPr
                   onClick={() => setActiveIndex(idx)}
                   className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer whitespace-nowrap shrink-0 ${
                     selected
-                      ? 'bg-[#1877f2]/25 border-[#38bdf8] text-white'
-                      : 'bg-[#060f24] border-blue-500/20 text-slate-300 hover:text-white'
+                      ? 'bg-blue-50 dark:bg-[#1877f2]/25 border-blue-600 dark:border-[#38bdf8] text-blue-800 dark:text-white'
+                      : 'bg-slate-50 dark:bg-[#060f24] border-slate-200 dark:border-blue-500/20 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   {idx + 1}. {item.titulo}
@@ -485,10 +485,10 @@ export const TruckOpenGraphCardGenerator: React.FC<TruckOpenGraphCardGeneratorPr
           type="button"
           onClick={() => void handleCopyImage()}
           disabled={!previewBlob || isRendering}
-          className="bg-[#060f24] hover:bg-white/10 disabled:opacity-50 border border-blue-500/35 text-white px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+          className="bg-white dark:bg-[#060f24] hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-50 border border-slate-300 dark:border-blue-500/35 text-slate-900 dark:text-white px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
         >
           {copiedKey === 'image' ? (
-            <Check className="w-4 h-4 text-[#4ade80]" />
+            <Check className="w-4 h-4 text-emerald-600 dark:text-[#4ade80]" />
           ) : (
             <Copy className="w-4 h-4" />
           )}
@@ -507,7 +507,7 @@ export const TruckOpenGraphCardGenerator: React.FC<TruckOpenGraphCardGeneratorPr
                   .join(', ')}`,
               })
             }
-            className="bg-[#060f24] hover:bg-white/10 border border-blue-500/35 text-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+            className="bg-white dark:bg-[#060f24] hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/35 text-slate-700 dark:text-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
           >
             <Megaphone className="w-4 h-4 shrink-0" />
             <span>Registrar no Histórico</span>
@@ -516,19 +516,19 @@ export const TruckOpenGraphCardGenerator: React.FC<TruckOpenGraphCardGeneratorPr
       </div>
 
       {/* Collapsible Open Graph & Schema.org Meta Tags Snippet */}
-      <div className="border-t border-blue-900/60 pt-3">
+      <div className="border-t border-slate-200 dark:border-blue-900/60 pt-3">
         <button
           type="button"
           onClick={() => setShowMetaCode((v) => !v)}
           aria-expanded={showMetaCode}
-          className="w-full flex items-center justify-between text-xs font-bold text-slate-300 hover:text-white cursor-pointer py-1"
+          className="w-full flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer py-1"
         >
           <span className="inline-flex items-center gap-1.5">
-            <Code2 className="w-3.5 h-3.5 text-[#38bdf8]" />
+            <Code2 className="w-3.5 h-3.5 text-blue-600 dark:text-[#38bdf8]" />
             <span>Meta Tags Open Graph, Twitter Card e JSON-LD deste veículo</span>
           </span>
           <ChevronDown
-            className={`w-4 h-4 text-slate-400 transition-transform ${
+            className={`w-4 h-4 text-slate-500 dark:text-slate-400 transition-transform ${
               showMetaCode ? 'rotate-180' : ''
             }`}
           />
@@ -536,16 +536,16 @@ export const TruckOpenGraphCardGenerator: React.FC<TruckOpenGraphCardGeneratorPr
 
         {showMetaCode && (
           <div className="mt-2.5 space-y-2">
-            <pre className="bg-[#040916] border border-blue-500/25 rounded-xl p-3.5 text-[11px] text-slate-200 font-mono overflow-x-auto max-h-56 leading-relaxed">
+            <pre className="bg-slate-900 dark:bg-[#040916] border border-slate-700 dark:border-blue-500/25 rounded-xl p-3.5 text-[11px] text-slate-200 font-mono overflow-x-auto max-h-56 leading-relaxed">
               {ogMetaHtml}
             </pre>
             <button
               type="button"
               onClick={() => void handleCopyMetaHtml()}
-              className="px-3.5 py-2 rounded-lg bg-[#060f24] hover:bg-white/10 border border-blue-500/30 text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-3.5 py-2 rounded-lg bg-white dark:bg-[#060f24] hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/30 text-xs font-bold text-slate-800 dark:text-white inline-flex items-center gap-1.5 cursor-pointer"
             >
               {copiedKey === 'meta' ? (
-                <Check className="w-3.5 h-3.5 text-[#4ade80]" />
+                <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-[#4ade80]" />
               ) : (
                 <Copy className="w-3.5 h-3.5" />
               )}

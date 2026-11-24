@@ -23,6 +23,7 @@ export const routeLoaders = {
   'admin-assistente': () => import('../pages/AdminAssistente'),
   'admin-desenvolvedor': () => import('../pages/AdminDesenvolvedor'),
   'admin-divulgacao': () => import('../pages/AdminDivulgacao'),
+  'admin-publicidade': () => import('../pages/AdminPublicidade'),
   'admin-carta-avaliacao': () => import('../pages/AdminCartaAvaliacao'),
   'admin-guia-video': () => import('../pages/AdminVideoGuide'),
   'admin-tools': () => import('../pages/AdminToolsPages'),

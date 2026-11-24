@@ -66,29 +66,29 @@ export const AdminAssistente: React.FC = () => {
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-4 py-8 space-y-6">
-      <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4 bg-[#0b162f] p-6 rounded-3xl shadow-sm border border-blue-500/25">
+    <div className="site-container py-8 space-y-6">
+      <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4 bg-white dark:bg-[#0b162f] p-6 rounded-3xl shadow-sm border border-slate-200 dark:border-blue-500/25">
         <div className="flex items-center gap-4">
           <div className="w-14 h-14 flex items-center justify-center shrink-0">
             <Icon3DSparklesAI className="w-13 h-13" />
           </div>
           <div>
-            <button onClick={() => navigate('/admin')} className="text-[13px] font-bold text-[#38bdf8] hover:text-white flex items-center gap-1 mb-0.5 cursor-pointer transition-colors">
+            <button onClick={() => navigate('/admin')} className="text-[13px] font-bold text-[#1877f2] hover:text-blue-800 dark:text-[#38bdf8] dark:hover:text-white flex items-center gap-1 mb-0.5 cursor-pointer transition-colors">
               <ArrowLeft className="w-3.5 h-3.5" /> Voltar ao Admin
             </button>
-            <h1 className="text-xl sm:text-2xl font-black text-white text-crisp">
+            <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white text-crisp">
               Central IA Gemini & Gerador de Imagens
             </h1>
-            <p className="text-[13px] text-slate-200 font-medium">Consultoria executiva e estúdio de geração de imagens para o portal</p>
+            <p className="text-[13px] text-slate-600 dark:text-slate-300 font-medium">Consultoria executiva e estúdio de geração de imagens para o portal</p>
           </div>
         </div>
 
-        <div className="flex bg-slate-100 dark:bg-slate-900 p-1 rounded-2xl border border-slate-200 dark:border-slate-700">
+        <div className="flex bg-slate-100 dark:bg-[#060f24] p-1 rounded-2xl border border-slate-200 dark:border-blue-500/25">
           <button
             type="button"
             onClick={() => setActiveTab('chat')}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'chat' ? 'bg-purple-600 text-white shadow' : 'text-slate-600 dark:text-slate-400'
+              activeTab === 'chat' ? 'bg-purple-600 text-white shadow' : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             <Bot className="w-4 h-4" /> Chat Executivo
@@ -97,7 +97,7 @@ export const AdminAssistente: React.FC = () => {
             type="button"
             onClick={() => setActiveTab('image')}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'image' ? 'bg-purple-600 text-white shadow' : 'text-slate-600 dark:text-slate-400'
+              activeTab === 'image' ? 'bg-purple-600 text-white shadow' : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             <ImageIcon className="w-4 h-4" /> Gerador de Imagens
@@ -106,14 +106,14 @@ export const AdminAssistente: React.FC = () => {
       </div>
 
       {activeTab === 'chat' ? (
-        <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-sm p-6 flex flex-col justify-between min-h-[500px]">
+        <div className="bg-white dark:bg-[#0b162f] rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm p-6 flex flex-col justify-between min-h-[500px]">
           <div className="flex-1 overflow-y-auto space-y-4 pb-4">
             {messages.map((m, idx) => (
               <div key={idx} className={`flex items-start gap-3 ${m.sender === 'admin' ? 'flex-row-reverse' : ''}`}>
                 <div className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${m.sender === 'admin' ? 'bg-[#1877f2] text-white' : 'bg-purple-600 text-white'}`}>
                   {m.sender === 'admin' ? <User className="w-5 h-5" /> : <Bot className="w-5 h-5" />}
                 </div>
-                <div className={`max-w-xl p-4 rounded-2xl text-xs sm:text-sm leading-relaxed ${m.sender === 'admin' ? 'bg-[#1877f2] text-white rounded-br-xs' : 'bg-slate-100 dark:bg-slate-900 text-slate-900 dark:text-white rounded-bl-xs'}`}>
+                <div className={`max-w-2xl p-4 rounded-2xl text-xs sm:text-sm leading-relaxed ${m.sender === 'admin' ? 'bg-[#1877f2] text-white rounded-br-xs' : 'bg-slate-100 dark:bg-[#060f24] text-slate-900 dark:text-white border border-slate-200 dark:border-blue-500/20 rounded-bl-xs'}`}>
                   {m.text}
                 </div>
               </div>
@@ -123,20 +123,20 @@ export const AdminAssistente: React.FC = () => {
                 <div className="w-10 h-10 rounded-2xl bg-purple-600 text-white flex items-center justify-center">
                   <Bot className="w-5 h-5 animate-pulse" />
                 </div>
-                <div className="bg-slate-100 dark:bg-slate-900 text-slate-500 p-4 rounded-2xl text-xs">
+                <div className="bg-slate-100 dark:bg-[#060f24] text-slate-600 dark:text-slate-300 p-4 rounded-2xl text-xs">
                   Pensando na melhor resposta operacional...
                 </div>
               </div>
             )}
           </div>
 
-          <form onSubmit={handleSubmit} className="pt-4 border-t border-slate-200 dark:border-slate-700 flex gap-3">
+          <form onSubmit={handleSubmit} className="pt-4 border-t border-slate-200 dark:border-blue-900/50 flex gap-3">
             <input
               type="text"
               placeholder="Pergunte sobre anúncios pendentes, dicas de preço, SEO..."
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
-              className="flex-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3 text-xs"
+              className="flex-1 bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/25 rounded-xl px-4 py-3 text-xs text-slate-900 dark:text-white placeholder:text-slate-400"
             />
             <button
               type="submit"
@@ -147,15 +147,15 @@ export const AdminAssistente: React.FC = () => {
           </form>
         </div>
       ) : (
-        <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-sm p-6 space-y-6">
+        <div className="bg-white dark:bg-[#0b162f] rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm p-6 space-y-6">
           <form onSubmit={handleGenerateImage} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Modelo de Geração de Imagem</label>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-200">Modelo de Geração de Imagem</label>
                 <select
                   value={selectedModel}
                   onChange={(e) => setSelectedModel(e.target.value as any)}
-                  className="w-full bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3 text-xs font-semibold cursor-pointer"
+                  className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/25 rounded-xl px-4 py-3 text-xs font-semibold text-slate-900 dark:text-white cursor-pointer"
                 >
                   <option value="gemini-3.1-flash-lite-image">Gemini 3.1 Flash Lite Image (Padrão Rápido)</option>
                   <option value="gemini-nano-banana-2.1">Gemini Nano Banana 2.1 (Alta Qualidade)</option>
@@ -163,11 +163,11 @@ export const AdminAssistente: React.FC = () => {
                 </select>
               </div>
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Proporção da Imagem (Aspect Ratio)</label>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-200">Proporção da Imagem (Aspect Ratio)</label>
                 <select
                   value={aspectRatio}
                   onChange={(e) => setAspectRatio(e.target.value as any)}
-                  className="w-full bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-3 text-xs font-semibold cursor-pointer"
+                  className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/25 rounded-xl px-4 py-3 text-xs font-semibold text-slate-900 dark:text-white cursor-pointer"
                 >
                   <option value="16:9">16:9 (Banner / Anúncio Horizontal)</option>
                   <option value="4:3">4:3 (Card de Veículo)</option>
@@ -178,13 +178,13 @@ export const AdminAssistente: React.FC = () => {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Descrição da Imagem (Prompt)</label>
+              <label className="text-xs font-bold text-slate-700 dark:text-slate-200">Descrição da Imagem (Prompt)</label>
               <textarea
                 rows={3}
                 value={imagePrompt}
                 onChange={(e) => setImagePrompt(e.target.value)}
                 placeholder="Descreva o caminhão, implemento ou banner que deseja gerar..."
-                className="w-full bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-4 text-xs"
+                className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/25 rounded-xl p-4 text-xs text-slate-900 dark:text-white placeholder:text-slate-400"
                 required
               />
             </div>
@@ -208,19 +208,19 @@ export const AdminAssistente: React.FC = () => {
             </button>
           </form>
 
-          <div className="space-y-3 pt-4 border-t border-slate-200 dark:border-slate-700">
+          <div className="space-y-3 pt-4 border-t border-slate-200 dark:border-blue-900/50">
             <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
               Imagens Geradas Nesta Sessão ({generatedImages.length})
             </h3>
             {generatedImages.length === 0 ? (
-              <div className="text-center py-12 bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-dashed border-slate-200 dark:border-slate-700">
+              <div className="text-center py-12 bg-slate-50 dark:bg-[#060f24] rounded-2xl border border-dashed border-slate-200 dark:border-blue-500/25">
                 <ImageIcon className="w-8 h-8 text-slate-400 mx-auto mb-2" />
-                <p className="text-xs text-slate-500">Nenhuma imagem gerada ainda. Digite um comando acima e clique em Gerar.</p>
+                <p className="text-xs text-slate-600 dark:text-slate-400">Nenhuma imagem gerada ainda. Digite um comando acima e clique em Gerar.</p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
                 {generatedImages.map((img, i) => (
-                  <div key={i} className="bg-slate-50 dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden flex flex-col">
+                  <div key={i} className="bg-slate-50 dark:bg-[#060f24] rounded-2xl border border-slate-200 dark:border-blue-500/25 overflow-hidden flex flex-col">
                     <div className="aspect-video bg-slate-200 dark:bg-slate-950 overflow-hidden">
                       <img
                         src={img.url}
@@ -231,14 +231,14 @@ export const AdminAssistente: React.FC = () => {
                     </div>
                     <div className="p-4 space-y-2 flex-1 flex flex-col justify-between">
                       <p className="text-xs text-slate-700 dark:text-slate-300 line-clamp-2">{img.prompt}</p>
-                      <div className="flex items-center justify-between pt-2 border-t border-slate-200/60 dark:border-slate-800">
-                        <span className="text-[10px] font-bold text-purple-600 bg-purple-50 dark:bg-purple-950 px-2 py-0.5 rounded-full">
+                      <div className="flex items-center justify-between pt-2 border-t border-slate-200/60 dark:border-blue-900/40">
+                        <span className="text-[10px] font-bold text-purple-700 bg-purple-50 dark:bg-purple-950 dark:text-purple-300 px-2 py-0.5 rounded-full">
                           {img.model} ({img.ratio})
                         </span>
                         <a
                           href={img.url}
                           download={`caminhao-ia-${i + 1}.png`}
-                          className="text-xs font-bold text-[#1877f2] hover:underline flex items-center gap-1"
+                          className="text-xs font-bold text-[#1877f2] dark:text-[#38bdf8] hover:underline flex items-center gap-1"
                         >
                           <Download className="w-3.5 h-3.5" /> Baixar
                         </a>

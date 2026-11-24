@@ -38,11 +38,18 @@ import {
   type RegistrationPayloadInput,
   type RolePermissions,
 } from '../utils/accessControl';
+import { resolveNegotiationStateUpdate } from '../utils/truckEdit';
 import {
   loginAccountApi,
   registerAccountApi,
   updateMyProfileApi,
 } from '../services/authService';
+import {
+  resolveInitialTheme,
+  THEME_STORAGE_KEY,
+  toggleThemeMode,
+  type ThemeMode,
+} from '../utils/themeMode';
 
 export interface Toast {
   id: string;
@@ -156,10 +163,12 @@ interface AppContextType {
   planos: PlanItem[];
   favorites: string[];
   toggleFavorite: (truckId: string) => void;
-  savedSearches: { id: string; termo: string; filtros: any }[];
+  savedSearches: { id: string; termo: string; filtros: any; created_at?: string }[];
   saveSearch: (termo: string, filtros: any) => void;
+  removeSavedSearch: (id: string) => void;
   chatMessages: ChatMessage[];
   sendChatMessage: (truckId: string, receiverId: string, mensagem: string) => void;
+  markConversationRead: (truckId: string) => void;
   addTruck: (truck: Omit<TruckItem, 'id' | 'created_at' | 'updated_at' | 'views' | 'visualizacoes' | 'cliques_whatsapp'>) => void;
   updateTruck: (id: string, updates: Partial<TruckItem>) => void;
   bulkUpdateTrucks: (ids: string[], updates: Partial<TruckItem>, actionLabel?: string) => void;
@@ -196,6 +205,8 @@ interface AppContextType {
   prefetch: (route: string) => void;
   darkMode: boolean;
   setDarkMode: (val: boolean) => void;
+  themeMode: ThemeMode;
+  toggleTheme: () => void;
 }
 
 const ToastContext = createContext<ToastContextType | undefined>(undefined);
@@ -230,7 +241,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [favorites, setFavorites] = useState<string[]>(() =>
     safeStorageRead(storage, 'cv_favorites', [])
   );
-  const [savedSearches, setSavedSearches] = useState<{ id: string; termo: string; filtros: any }[]>(() =>
+  const [savedSearches, setSavedSearches] = useState<{ id: string; termo: string; filtros: any; created_at?: string }[]>(() =>
     pruneBoundedList(safeStorageRead(storage, 'cv_saved_searches', []), STORAGE_LIMITS.savedSearches)
   );
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>(() =>
@@ -288,7 +299,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [activeRoute, setActiveRoute] = useState<string>(
     typeof window !== 'undefined' ? window.location.pathname + window.location.search : '/'
   );
-  const [darkMode, setDarkMode] = useState<boolean>(true);
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    try {
+      return resolveInitialTheme(storage?.getItem(THEME_STORAGE_KEY)) === 'dark';
+    } catch {
+      return false;
+    }
+  });
+
+  const themeMode: ThemeMode = darkMode ? 'dark' : 'light';
+
+  const toggleTheme = useCallback(() => {
+    setDarkMode((prev) => toggleThemeMode(prev ? 'dark' : 'light') === 'dark');
+  }, []);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.toggle('dark', darkMode);
+      document.documentElement.setAttribute('data-theme', darkMode ? 'dark' : 'light');
+    }
+    try {
+      storage?.setItem(THEME_STORAGE_KEY, darkMode ? 'dark' : 'light');
+    } catch {
+      // ignore storage quota failures
+    }
+  }, [darkMode, storage]);
 
   // Refs for stable callbacks without re-creating function references on state changes
   const currentUserRef = useRef(currentUser);
@@ -649,9 +684,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const saveSearch = useCallback(
     (termo: string, filtros: any) => {
-      const newSearch = { id: Math.random().toString(36).substring(2, 9), termo, filtros };
+      const newSearch = {
+        id: Math.random().toString(36).substring(2, 9),
+        termo,
+        filtros,
+        created_at: new Date().toISOString(),
+      };
       setSavedSearches((prev) => pruneBoundedList([newSearch, ...prev], STORAGE_LIMITS.savedSearches));
       showToast('Busca salva com sucesso! Você receberá alertas.', 'success');
+    },
+    [showToast]
+  );
+
+  const removeSavedSearch = useCallback(
+    (id: string) => {
+      setSavedSearches((prev) => prev.filter((item) => item.id !== id));
+      showToast('Busca salva removida.', 'info');
     },
     [showToast]
   );
@@ -678,6 +726,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     [navigate, showToast]
   );
+
+  const markConversationRead = useCallback((truckId: string) => {
+    const user = currentUserRef.current;
+    if (!user || !truckId) return;
+    setChatMessages((prev) => {
+      let changed = false;
+      const next = prev.map((m) => {
+        if (m.truck_id === truckId && !m.lida && m.sender_id !== user.id && m.receiver_id === user.id) {
+          changed = true;
+          return { ...m, lida: true };
+        }
+        return m;
+      });
+      return changed ? next : prev;
+    });
+  }, []);
 
   const addTruck = useCallback(
     (
@@ -714,7 +778,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateTruck = useCallback(
     (id: string, updates: Partial<TruckItem>) => {
-      setTrucks((prev) => prev.map((t) => (t.id === id ? { ...t, ...updates, updated_at: new Date().toISOString() } : t)));
+      const normalizedUpdates: Partial<TruckItem> = updates.status_negociacao
+        ? { ...updates, ...resolveNegotiationStateUpdate(updates.status_negociacao) }
+        : updates;
+      setTrucks((prev) =>
+        prev.map((t) =>
+          t.id === id ? { ...t, ...normalizedUpdates, updated_at: new Date().toISOString() } : t
+        )
+      );
       recordAudit('ATUALIZACAO_ANUNCIO', `Anúncio ${id} atualizado`);
       showToast('Anúncio atualizado com sucesso!', 'success');
     },
@@ -849,38 +920,50 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const markSold = useCallback(
     (id: string, vendido: boolean) => {
+      const nextState = resolveNegotiationStateUpdate(vendido ? 'vendido' : 'disponivel');
+      const target = trucksRef.current.find((t) => t.id === id);
       setTrucks((prev) =>
         prev.map((t) =>
           t.id === id
             ? {
                 ...t,
-                vendido,
-                status_negociacao: vendido ? 'vendido' : 'disponivel',
+                ...nextState,
+                updated_at: new Date().toISOString(),
               }
             : t
         )
       );
+      recordAudit(
+        'STATUS_VENDA_ANUNCIO',
+        `${target?.titulo || id}: ${vendido ? 'Marcado como Vendido' : 'Reaberto como Disponível'}`
+      );
       showToast(vendido ? 'Marcado como Vendido.' : 'Disponível novamente.', 'success');
     },
-    [showToast]
+    [recordAudit, showToast]
   );
 
   const markReserved = useCallback(
     (id: string, reservado: boolean) => {
+      const nextState = resolveNegotiationStateUpdate(reservado ? 'reservado' : 'disponivel');
+      const target = trucksRef.current.find((t) => t.id === id);
       setTrucks((prev) =>
         prev.map((t) =>
           t.id === id
             ? {
                 ...t,
-                reservado,
-                status_negociacao: reservado ? 'reservado' : 'disponivel',
+                ...nextState,
+                updated_at: new Date().toISOString(),
               }
             : t
         )
       );
+      recordAudit(
+        'STATUS_RESERVA_ANUNCIO',
+        `${target?.titulo || id}: ${reservado ? 'Marcado como Reservado' : 'Reserva liberada (Disponível)'}`
+      );
       showToast(reservado ? 'Marcado como Reservado.' : 'Disponível novamente.', 'success');
     },
-    [showToast]
+    [recordAudit, showToast]
   );
 
   const trackView = useCallback((id: string) => {
@@ -1026,8 +1109,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       toggleFavorite,
       savedSearches,
       saveSearch,
+      removeSavedSearch,
       chatMessages,
       sendChatMessage,
+      markConversationRead,
       addTruck,
       updateTruck,
       bulkUpdateTrucks,
@@ -1060,6 +1145,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prefetch: prefetchRoute,
       darkMode,
       setDarkMode,
+      themeMode,
+      toggleTheme,
     }),
     [
       currentUser,
@@ -1083,8 +1170,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       toggleFavorite,
       savedSearches,
       saveSearch,
+      removeSavedSearch,
       chatMessages,
       sendChatMessage,
+      markConversationRead,
       addTruck,
       updateTruck,
       bulkUpdateTrucks,
@@ -1114,6 +1203,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       activeRoute,
       navigate,
       darkMode,
+      themeMode,
+      toggleTheme,
     ]
   );
 
@@ -1122,7 +1213,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       <ToastContext.Provider value={toastContextValue}>
         <FavoritesContext.Provider value={favoritesContextValue}>
           <AppContext.Provider value={contextValue}>
-            <div className={darkMode ? 'dark bg-slate-900 text-slate-100 min-h-screen' : 'bg-[#eef0f4] text-[#0d1117] min-h-screen'}>
+            <div className={darkMode ? 'dark bg-[#040a18] text-slate-100 min-h-screen' : 'bg-white text-[#0f172a] min-h-screen'}>
               {children}
             </div>
           </AppContext.Provider>

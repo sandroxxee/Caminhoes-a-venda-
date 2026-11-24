@@ -15,8 +15,8 @@ export const InstitutionalPage: React.FC<{ subpage: string }> = ({ subpage }) =>
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-4 py-12 space-y-8">
-      <button onClick={() => navigate('/')} className="text-xs font-bold text-[#1877f2] flex items-center gap-1">
+    <div className="max-w-5xl mx-auto px-4 py-12 space-y-8">
+      <button onClick={() => navigate('/')} className="text-xs font-bold text-[#1877f2] flex items-center gap-1 cursor-pointer">
         <ArrowLeft className="w-3.5 h-3.5" /> Voltar ao Início
       </button>
 

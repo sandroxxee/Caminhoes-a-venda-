@@ -4,19 +4,41 @@ import { TruckCard } from '../components/TruckCard';
 import { OptimizedImage } from '../components/OptimizedImage';
 import { 
   MapPin, Calendar, Gauge, ShieldCheck, Star, Heart, MessageSquare, Phone, 
-  Share2, ArrowLeft, Eye, CheckCircle2, ChevronRight, User, Shield, Info, ExternalLink, FileText, Image as ImageIcon, X, Calculator, Globe, Facebook, Instagram
+  Share2, ArrowLeft, Eye, CheckCircle2, ChevronRight, User, Shield, Info, ExternalLink, FileText, Image as ImageIcon, X, Calculator, Globe, Facebook, Instagram, Edit3, BookmarkCheck
 } from 'lucide-react';
 import { generateTruckListingPdf } from '../utils/pdfDocuments';
 import { SmartShareModal } from '../components/SmartShareModal';
 import { TruckOpenGraphCardGenerator } from '../components/TruckOpenGraphCardGenerator';
 import { FinancingSimulatorModal } from '../components/FinancingSimulatorModal';
+import { EditTruckModal } from '../components/EditTruckModal';
+import { DetailPageSkeleton } from '../components/PageSkeleton';
 import { buildTruckOpenGraphMeta, syncDocumentOpenGraphMeta } from '../utils/openGraphCard';
 import { sanitizeSafeMediaUrl } from '../utils/supabaseProfileMapper';
+import { canUserEditTruck, getEffectiveNegotiationStatus } from '../utils/truckEdit';
+import { resolveDetailLoadingState } from '../utils/skeletonState';
 
 const brlFormatter = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
 
-export const DetailPage: React.FC<{ truckId: string }> = ({ truckId }) => {
-  const { trucks, users, siteSettings, favorites, toggleFavorite, trackView, trackWhatsApp, sendChatMessage, navigate, showToast } = useApp();
+export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
+  truckId,
+  isLoading = false,
+}) => {
+  const {
+    currentUser,
+    userRole,
+    trucks,
+    users,
+    siteSettings,
+    favorites,
+    toggleFavorite,
+    trackView,
+    trackWhatsApp,
+    sendChatMessage,
+    updateTruck,
+    markReserved,
+    navigate,
+    showToast,
+  } = useApp();
 
   const truck = useMemo(() => trucks.find(t => t.id === truckId) || trucks[0], [trucks, truckId]);
   const sellerProfile = useMemo(
@@ -33,6 +55,7 @@ export const DetailPage: React.FC<{ truckId: string }> = ({ truckId }) => {
   const [showShareModal, setShowShareModal] = useState(false);
   const [showOgModal, setShowOgModal] = useState(false);
   const [showFinancingModal, setShowFinancingModal] = useState(false);
+  const [showEditModal, setShowEditModal] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   useEffect(() => {
@@ -48,11 +71,20 @@ export const DetailPage: React.FC<{ truckId: string }> = ({ truckId }) => {
     }
   }, [truckId, truck?.id]);
 
-  if (!truck) {
+  const detailState = resolveDetailLoadingState({
+    isLoading,
+    truckPresent: Boolean(truck),
+  });
+
+  if (detailState === 'skeleton') {
+    return <DetailPageSkeleton />;
+  }
+
+  if (detailState === 'not-found' || !truck) {
     return (
-      <div className="max-w-7xl mx-auto px-4 py-20 text-center space-y-4">
-        <h2 className="text-xl font-bold">Anúncio não encontrado</h2>
-        <button onClick={() => navigate('/caminhoes')} className="bg-[#1877f2] text-white px-5 py-2.5 rounded-xl text-xs font-bold">
+      <div className="site-container py-20 text-center space-y-4">
+        <h2 className="text-xl font-bold text-slate-900 dark:text-white">Anúncio não encontrado</h2>
+        <button onClick={() => navigate('/caminhoes')} className="bg-[#1877f2] text-white px-5 py-2.5 rounded-xl text-xs font-bold cursor-pointer">
           Voltar para Listagem
         </button>
       </div>
@@ -60,6 +92,8 @@ export const DetailPage: React.FC<{ truckId: string }> = ({ truckId }) => {
   }
 
   const isFavorite = favorites.includes(truck.id);
+  const canEditListing = canUserEditTruck(truck, currentUser, userRole);
+  const negotiationStatus = getEffectiveNegotiationStatus(truck);
   const images =
     truck.imagens && truck.imagens.length > 0
       ? truck.imagens
@@ -92,7 +126,7 @@ export const DetailPage: React.FC<{ truckId: string }> = ({ truckId }) => {
   );
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+    <div className="site-container py-6 sm:py-8 space-y-8">
       {/* Breadcrumb & Back */}
       <div className="flex items-center justify-between">
         <button
@@ -155,6 +189,32 @@ export const DetailPage: React.FC<{ truckId: string }> = ({ truckId }) => {
             <Share2 className="w-4 h-4 text-[#1877f2]" />
             <span>Compartilhar</span>
           </button>
+          {canEditListing && (
+            <div data-testid="detail-owner-actions" className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="detail-edit-truck-btn"
+                onClick={() => setShowEditModal(true)}
+                className="btn-modern-pill p-2.5 bg-blue-50 hover:bg-blue-100 dark:bg-[#0b1836] dark:hover:bg-[#122654] border border-blue-200 dark:border-blue-400/50 rounded-xl shadow-xs text-blue-700 dark:text-[#38bdf8] flex items-center gap-1.5 text-xs font-extrabold cursor-pointer whitespace-nowrap"
+              >
+                <Edit3 className="w-4 h-4" />
+                <span>Editar Anúncio</span>
+              </button>
+              <button
+                type="button"
+                data-testid="detail-reserve-truck-btn"
+                onClick={() => markReserved(truck.id, !truck.reservado)}
+                className={`btn-modern-pill p-2.5 rounded-xl shadow-xs flex items-center gap-1.5 text-xs font-extrabold cursor-pointer whitespace-nowrap border ${
+                  truck.reservado
+                    ? 'bg-amber-500 hover:bg-amber-400 border-amber-400 text-slate-950'
+                    : 'bg-amber-50 hover:bg-amber-100 dark:bg-[#0b1836] dark:hover:bg-amber-500/20 border-amber-300 dark:border-amber-400/50 text-amber-800 dark:text-[#fde047]'
+                }`}
+              >
+                <BookmarkCheck className="w-4 h-4" />
+                <span>{truck.reservado ? 'Disponível' : 'Marcar Reservado'}</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -211,6 +271,24 @@ export const DetailPage: React.FC<{ truckId: string }> = ({ truckId }) => {
               )}
               {truck.abaixo_fipe && (
                 <span className="bg-emerald-600 text-white text-[10px] font-black px-3 py-1 rounded-full uppercase">Abaixo da FIPE</span>
+              )}
+              {negotiationStatus === 'reservado' && (
+                <span
+                  data-testid="detail-badge-reservado"
+                  className="bg-amber-400 text-slate-950 text-[10px] font-black px-3 py-1 rounded-full uppercase"
+                >
+                  Reservado
+                </span>
+              )}
+              {negotiationStatus === 'em_negociacao' && (
+                <span className="bg-sky-400 text-slate-950 text-[10px] font-black px-3 py-1 rounded-full uppercase">
+                  Em Negociação
+                </span>
+              )}
+              {negotiationStatus === 'vendido' && (
+                <span className="bg-red-600 text-white text-[10px] font-black px-3 py-1 rounded-full uppercase">
+                  Vendido
+                </span>
               )}
             </div>
 
@@ -395,7 +473,7 @@ export const DetailPage: React.FC<{ truckId: string }> = ({ truckId }) => {
       {relatedTrucks.length > 0 && (
         <div className="space-y-6 pt-10">
           <h2 className="text-xl font-black text-slate-900 dark:text-white">Anúncios Relacionados</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-5 xl:gap-6">
             {relatedTrucks.map(t => (
               <TruckCard key={t.id} truck={t} />
             ))}
@@ -472,19 +550,19 @@ export const DetailPage: React.FC<{ truckId: string }> = ({ truckId }) => {
           role="dialog"
           aria-modal="true"
           aria-label="Gerador de Cartão Open Graph"
-          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
           onClick={() => setShowOgModal(false)}
         >
           <div
-            className="w-full max-w-4xl bg-[#0b162f] border border-blue-500/30 rounded-3xl p-5 sm:p-6 space-y-4 my-auto"
+            className="w-full max-w-4xl bg-white dark:bg-[#0b162f] border border-slate-200 dark:border-blue-500/30 rounded-3xl p-5 sm:p-6 space-y-4 my-auto shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-3 pb-3 border-b border-blue-900/60">
+            <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-blue-900/60">
               <div>
-                <h2 className="text-base font-extrabold text-white">
+                <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
                   Cartão Open Graph (1200×630)
                 </h2>
-                <p className="text-xs text-slate-300">
+                <p className="text-xs text-slate-600 dark:text-slate-300">
                   Imagem otimizada para prévia de link no Facebook, WhatsApp, LinkedIn, Telegram e X
                 </p>
               </div>
@@ -492,7 +570,7 @@ export const DetailPage: React.FC<{ truckId: string }> = ({ truckId }) => {
                 type="button"
                 aria-label="Fechar gerador de cartão Open Graph"
                 onClick={() => setShowOgModal(false)}
-                className="p-2 rounded-xl bg-[#060f24] hover:bg-white/10 border border-blue-500/25 text-slate-200 cursor-pointer"
+                className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#060f24] dark:hover:bg-white/10 border border-slate-200 dark:border-blue-500/25 text-slate-700 dark:text-slate-200 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -516,6 +594,16 @@ export const DetailPage: React.FC<{ truckId: string }> = ({ truckId }) => {
           sitePhone={siteSettings.phone}
           onClose={() => setShowFinancingModal(false)}
           onNotify={(msg, type = 'info') => showToast(msg, type)}
+        />
+      )}
+
+      {/* Owner / Admin Edit Truck Modal */}
+      {canEditListing && showEditModal && (
+        <EditTruckModal
+          truck={truck}
+          allowAdminFlags={userRole === 'admin'}
+          onSave={updateTruck}
+          onClose={() => setShowEditModal(false)}
         />
       )}
     </div>

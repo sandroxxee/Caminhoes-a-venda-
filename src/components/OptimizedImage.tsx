@@ -119,13 +119,13 @@ export const OptimizedImage: React.FC<OptimizedImageProps> = memo(
     return (
       <div
         ref={containerRef}
-        className={`relative overflow-hidden bg-[#060f24] ${wrapperClassName}`}
+        className={`relative overflow-hidden bg-slate-100 dark:bg-[#060f24] ${wrapperClassName}`}
       >
         {/* Subtle low-cost placeholder shimmer until decoded */}
         {!loaded && (
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-r from-[#060f24] via-[#0e1f44] to-[#060f24] animate-pulse pointer-events-none"
+            className="absolute inset-0 bg-gradient-to-r from-slate-200 via-slate-100 to-slate-200 dark:from-[#060f24] dark:via-[#0e1f44] dark:to-[#060f24] animate-pulse pointer-events-none"
           />
         )}
 

@@ -43,6 +43,7 @@ import {
 
 import { FacebookAdExtractor } from '../components/FacebookAdExtractor';
 import type { ExtractedFacebookAd } from '../utils/facebookAdExtractor';
+import { estimateHeavyVehicleFipe, isBelowFipeDeal } from '../utils/fipeLookup';
 
 const PhotoBlurEditor = lazy(() =>
   import('../components/PhotoBlurEditor').then((m) => ({ default: m.PhotoBlurEditor }))
@@ -68,6 +69,9 @@ export const PublishPage: React.FC = () => {
   const [anoFabricacao, setAnoFabricacao] = useState(2023);
   const [anoModelo, setAnoModelo] = useState(2023);
   const [preco, setPreco] = useState(500000);
+  const [precoFipe, setPrecoFipe] = useState<string>('');
+  const [loadingFipe, setLoadingFipe] = useState(false);
+  const [fipeHint, setFipeHint] = useState<string | null>(null);
   const [quilometragem, setQuilometragem] = useState(150000);
   const [cidade, setCidade] = useState(currentUser?.cidade || '');
   const [estado, setEstado] = useState(currentUser?.estado || 'SP');
@@ -241,8 +245,8 @@ export const PublishPage: React.FC = () => {
 
   const fieldHighlightClass = (key: keyof ParsedListingFields) =>
     lastAutoFilledKeys.includes(key)
-      ? 'border-emerald-400/75 ring-1 ring-emerald-400/25'
-      : 'border-blue-500/30';
+      ? 'border-emerald-500 ring-1 ring-emerald-500/25 dark:border-emerald-400/75 dark:ring-emerald-400/25'
+      : 'border-slate-300 dark:border-blue-500/30';
 
   // Real photos & privacy blur state (no AI photo generation)
   const [photos, setPhotos] = useState<AdPhotoDraft[]>([
@@ -346,6 +350,34 @@ export const PublishPage: React.FC = () => {
     showToast('Foto original restaurada.', 'info');
   };
 
+  const handleLookupFipe = async () => {
+    setLoadingFipe(true);
+    setFipeHint(null);
+    try {
+      const qs = new URLSearchParams({
+        marca,
+        modelo,
+        ano: String(anoModelo || anoFabricacao),
+        perfil,
+      });
+      const resp = await fetch(`/api/fipe/estimate?${qs.toString()}`);
+      const data = resp.ok
+        ? await resp.json()
+        : estimateHeavyVehicleFipe({ marca, modelo, ano: anoModelo || anoFabricacao, perfil });
+      if (data?.precoFipe) {
+        setPrecoFipe(String(data.precoFipe));
+        setFipeHint(`${data.referenciaLabel} · ${data.matchedModel}`);
+        showToast('Referência FIPE aplicada ao anúncio.', 'success');
+      }
+    } catch {
+      const est = estimateHeavyVehicleFipe({ marca, modelo, ano: anoModelo || anoFabricacao, perfil });
+      setPrecoFipe(String(est.precoFipe));
+      setFipeHint(`${est.referenciaLabel} · ${est.matchedModel}`);
+    } finally {
+      setLoadingFipe(false);
+    }
+  };
+
   const handleAiDescription = async () => {
     if (!marca || !modelo) {
       showToast('Preencha ao menos marca e modelo para usar a IA.', 'warning');
@@ -375,6 +407,7 @@ export const PublishPage: React.FC = () => {
       ...photos.filter((p) => !p.principal),
     ];
 
+    const numericFipe = Number(precoFipe) || undefined;
     const titulo = `${marca} ${modelo} ${carroceria} ${anoFabricacao}`;
     addTruck({
       user_id: currentUser?.id || 'user-vendedor-1',
@@ -384,6 +417,7 @@ export const PublishPage: React.FC = () => {
       ano_fabricacao: Number(anoFabricacao),
       ano_modelo: Number(anoModelo),
       preco: Number(preco),
+      preco_fipe: numericFipe,
       quilometragem: Number(quilometragem),
       cidade,
       estado,
@@ -396,7 +430,7 @@ export const PublishPage: React.FC = () => {
       whatsapp,
       destaque: false,
       verificado: false,
-      abaixo_fipe: false,
+      abaixo_fipe: isBelowFipeDeal(Number(preco), numericFipe),
       status: 'Pendente',
       status_publicacao: 'pendente',
       status_negociacao: 'disponivel',
@@ -412,13 +446,13 @@ export const PublishPage: React.FC = () => {
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-4 py-8 space-y-8">
-      <div className="bg-[#0b162f] p-6 sm:p-8 rounded-3xl shadow-sm border border-blue-500/25 space-y-6">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-10 py-8 space-y-8">
+      <div className="bg-white dark:bg-[#0b162f] p-6 sm:p-8 rounded-3xl shadow-sm border border-slate-200 dark:border-blue-500/25 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
-            <div className="text-xs font-bold text-[#38bdf8]">Novo Anúncio</div>
-            <h1 className="text-2xl font-black text-white text-crisp">Cadastrar Veículo ou Implemento</h1>
-            <p className="text-xs text-slate-300">
+            <div className="text-xs font-bold text-[#1877f2] dark:text-[#38bdf8]">Novo Anúncio</div>
+            <h1 className="text-2xl font-black text-slate-900 dark:text-white text-crisp">Cadastrar Veículo ou Implemento</h1>
+            <p className="text-xs text-slate-600 dark:text-slate-300">
               Preencha os dados reais do veículo e envie suas fotos — com opção de desfocar placa ou adesivos antes de publicar.
             </p>
           </div>
@@ -445,15 +479,15 @@ export const PublishPage: React.FC = () => {
           <section
             aria-label="Preencher dados do anúncio pela descrição"
             data-testid="quick-fill-panel"
-            className="p-5 rounded-2xl bg-[#060f24] border border-blue-500/30 space-y-3.5"
+            className="p-5 rounded-2xl bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 space-y-3.5"
           >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-black text-white flex items-center gap-2">
-                  <Wand2 className="w-4 h-4 text-[#38bdf8]" />
+                <h2 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+                  <Wand2 className="w-4 h-4 text-[#1877f2] dark:text-[#38bdf8]" />
                   <span>Preencher Dados pela Descrição</span>
                 </h2>
-                <p className="text-xs text-slate-300 mt-0.5">
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
                   Cole o texto do anúncio (WhatsApp, OLX ou ficha) e preencha marca, modelo, ano, preço, KM, especificações, cidade e telefone em 1 clique.
                 </p>
               </div>
@@ -462,7 +496,7 @@ export const PublishPage: React.FC = () => {
                   type="button"
                   data-testid="btn-undo-autofill"
                   onClick={handleUndoAutoFill}
-                  className="self-start sm:self-center px-3 py-1.5 rounded-xl bg-[#0b162f] hover:bg-white/10 border border-blue-500/30 text-slate-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  className="self-start sm:self-center px-3 py-1.5 rounded-xl bg-white dark:bg-[#0b162f] hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/30 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   <Undo2 className="w-3.5 h-3.5" />
                   <span>Desfazer</span>
@@ -477,7 +511,7 @@ export const PublishPage: React.FC = () => {
               value={descricao}
               onChange={(e) => setDescricao(e.target.value)}
               placeholder="Ex.: Vendo Scania R450 Highline 6x2 2021/2022, Opticruise, 290.000 km, cavalo mecânico diesel S10. Valor R$ 685.000 em Curitiba/PR. WhatsApp (41) 99988-7766."
-              className="w-full bg-[#0b162f] border border-blue-500/30 rounded-xl p-3.5 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-[#38bdf8]"
+              className="w-full bg-white dark:bg-[#0b162f] border border-slate-300 dark:border-blue-500/30 rounded-xl p-3.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#1877f2] dark:focus:border-[#38bdf8]"
             />
 
             <div className="flex flex-wrap items-center gap-2.5">
@@ -496,12 +530,12 @@ export const PublishPage: React.FC = () => {
                 data-testid="btn-autofill-ai"
                 onClick={() => void handleAiAutoFill()}
                 disabled={isExtractingAI}
-                className="bg-[#0b162f] hover:bg-white/10 disabled:opacity-50 border border-purple-400/40 text-purple-200 px-3.5 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                className="bg-purple-50 dark:bg-[#0b162f] hover:bg-purple-100 dark:hover:bg-white/10 disabled:opacity-50 border border-purple-300 dark:border-purple-400/40 text-purple-700 dark:text-purple-200 px-3.5 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
               >
                 {isExtractingAI ? (
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-purple-300 shrink-0" />
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-purple-600 dark:text-purple-300 shrink-0" />
                 ) : (
-                  <Sparkles className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                  <Sparkles className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
                 )}
                 <span>{isExtractingAI ? 'Analisando com IA...' : 'Refinar com IA'}</span>
               </button>
@@ -510,11 +544,11 @@ export const PublishPage: React.FC = () => {
             {lastAutoFillSummary && (
               <div
                 data-testid="autofill-summary"
-                className="flex items-start gap-2 pt-2 border-t border-blue-900/60 text-xs text-emerald-200"
+                className="flex items-start gap-2 pt-2 border-t border-slate-200 dark:border-blue-900/60 text-xs text-emerald-700 dark:text-emerald-200"
               >
-                <CheckCircle2 className="w-4 h-4 text-[#4ade80] shrink-0 mt-0.5" />
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-[#4ade80] shrink-0 mt-0.5" />
                 <span>
-                  <strong className="text-white">
+                  <strong className="text-slate-900 dark:text-white">
                     {lastAutoFillSummary.labels.length} campos preenchidos
                     {lastAutoFillSummary.source === 'ia' ? ' via IA' : ''}:
                   </strong>{' '}
@@ -526,7 +560,7 @@ export const PublishPage: React.FC = () => {
 
           {/* Categoria */}
           <div className="space-y-2">
-            <span className="text-xs font-bold text-slate-200 block">Categoria do Anúncio</span>
+            <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">Categoria do Anúncio</span>
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
               {[
                 { id: 'caminhoes', label: 'Caminhão', icon: Icon3DCaminhoes },
@@ -542,14 +576,14 @@ export const PublishPage: React.FC = () => {
                     key={item.id}
                     type="button"
                     onClick={() => setPerfil(item.id as CategoriaVeiculo)}
-                    className={`btn-modern-cat p-3.5 rounded-2xl border text-center flex flex-col items-center gap-2 cursor-pointer group ${
+                    className={`btn-modern-cat p-3.5 rounded-2xl text-center flex flex-col items-center gap-2 cursor-pointer group border ${
                       active
-                        ? 'border-[#38bdf8] bg-blue-600/25 text-white font-bold shadow-[0_0_18px_rgba(56,189,248,0.22)]'
-                        : 'border-blue-500/25 bg-[#060f24] text-slate-300 hover:text-white'
+                        ? 'bg-blue-50 dark:bg-blue-600/30 border-[#1877f2] dark:border-[#38bdf8] text-[#1877f2] dark:text-white font-bold shadow-[0_0_18px_rgba(24,119,242,0.16)] dark:shadow-[0_0_18px_rgba(56,189,248,0.22)]'
+                        : 'bg-slate-50 dark:bg-[#060f24] border-slate-200 dark:border-blue-500/20 hover:bg-blue-50/70 dark:hover:bg-[#0c1a3a] text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     <div className="icon-3d-stage w-14 h-11 relative z-10">
-                      <Icon className="w-12 h-9 group-hover:scale-110 transition-transform duration-200" />
+                      <Icon className="w-12 h-9" />
                     </div>
                     <span className="text-xs relative z-10">{item.label}</span>
                   </button>
@@ -561,7 +595,7 @@ export const PublishPage: React.FC = () => {
           {/* Marca & Modelo */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <label htmlFor="pub-marca" className="text-xs font-bold text-slate-200">
+              <label htmlFor="pub-marca" className="text-xs font-bold text-slate-800 dark:text-slate-200">
                 Marca *
               </label>
               <input
@@ -570,12 +604,12 @@ export const PublishPage: React.FC = () => {
                 placeholder="Ex: Scania, Volvo, Mercedes-Benz"
                 value={marca}
                 onChange={(e) => setMarca(e.target.value)}
-                className={`w-full bg-[#060f24] border ${fieldHighlightClass('marca')} rounded-xl px-4 py-3 text-xs text-white placeholder:text-slate-400`}
+                className={`w-full bg-slate-50 dark:bg-[#060f24] border ${fieldHighlightClass('marca')} rounded-xl px-4 py-3 text-xs text-slate-900 dark:text-white placeholder:text-slate-400`}
                 required
               />
             </div>
             <div className="space-y-1.5">
-              <label htmlFor="pub-modelo" className="text-xs font-bold text-slate-200">
+              <label htmlFor="pub-modelo" className="text-xs font-bold text-slate-800 dark:text-slate-200">
                 Modelo *
               </label>
               <input
@@ -584,7 +618,7 @@ export const PublishPage: React.FC = () => {
                 placeholder="Ex: R450, FH 540, Actros 2651"
                 value={modelo}
                 onChange={(e) => setModelo(e.target.value)}
-                className={`w-full bg-[#060f24] border ${fieldHighlightClass('modelo')} rounded-xl px-4 py-3 text-xs text-white placeholder:text-slate-400`}
+                className={`w-full bg-slate-50 dark:bg-[#060f24] border ${fieldHighlightClass('modelo')} rounded-xl px-4 py-3 text-xs text-slate-900 dark:text-white placeholder:text-slate-400`}
                 required
               />
             </div>
@@ -593,7 +627,7 @@ export const PublishPage: React.FC = () => {
           {/* Ano & Preço & Km */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             <div className="space-y-1.5">
-              <label htmlFor="pub-ano-fab" className="text-xs font-bold text-slate-200">
+              <label htmlFor="pub-ano-fab" className="text-xs font-bold text-slate-800 dark:text-slate-200">
                 Ano Fab.
               </label>
               <input
@@ -601,12 +635,12 @@ export const PublishPage: React.FC = () => {
                 type="number"
                 value={anoFabricacao}
                 onChange={(e) => setAnoFabricacao(Number(e.target.value))}
-                className={`w-full bg-[#060f24] border ${fieldHighlightClass('anoFabricacao')} rounded-xl px-4 py-3 text-xs text-white tabular-nums`}
+                className={`w-full bg-slate-50 dark:bg-[#060f24] border ${fieldHighlightClass('anoFabricacao')} rounded-xl px-4 py-3 text-xs text-slate-900 dark:text-white tabular-nums`}
                 required
               />
             </div>
             <div className="space-y-1.5">
-              <label htmlFor="pub-ano-mod" className="text-xs font-bold text-slate-200">
+              <label htmlFor="pub-ano-mod" className="text-xs font-bold text-slate-800 dark:text-slate-200">
                 Ano Mod.
               </label>
               <input
@@ -614,12 +648,12 @@ export const PublishPage: React.FC = () => {
                 type="number"
                 value={anoModelo}
                 onChange={(e) => setAnoModelo(Number(e.target.value))}
-                className={`w-full bg-[#060f24] border ${fieldHighlightClass('anoModelo')} rounded-xl px-4 py-3 text-xs text-white tabular-nums`}
+                className={`w-full bg-slate-50 dark:bg-[#060f24] border ${fieldHighlightClass('anoModelo')} rounded-xl px-4 py-3 text-xs text-slate-900 dark:text-white tabular-nums`}
                 required
               />
             </div>
             <div className="space-y-1.5">
-              <label htmlFor="pub-preco" className="text-xs font-bold text-slate-200">
+              <label htmlFor="pub-preco" className="text-xs font-bold text-slate-800 dark:text-slate-200">
                 Preço (R$) *
               </label>
               <input
@@ -627,12 +661,12 @@ export const PublishPage: React.FC = () => {
                 type="number"
                 value={preco}
                 onChange={(e) => setPreco(Number(e.target.value))}
-                className={`w-full bg-[#060f24] border ${fieldHighlightClass('preco')} rounded-xl px-4 py-3 text-xs text-white tabular-nums`}
+                className={`w-full bg-slate-50 dark:bg-[#060f24] border ${fieldHighlightClass('preco')} rounded-xl px-4 py-3 text-xs text-slate-900 dark:text-white tabular-nums`}
                 required
               />
             </div>
             <div className="space-y-1.5">
-              <label htmlFor="pub-km" className="text-xs font-bold text-slate-200">
+              <label htmlFor="pub-km" className="text-xs font-bold text-slate-800 dark:text-slate-200">
                 Quilometragem (km)
               </label>
               <input
@@ -640,22 +674,56 @@ export const PublishPage: React.FC = () => {
                 type="number"
                 value={quilometragem}
                 onChange={(e) => setQuilometragem(Number(e.target.value))}
-                className={`w-full bg-[#060f24] border ${fieldHighlightClass('quilometragem')} rounded-xl px-4 py-3 text-xs text-white tabular-nums`}
+                className={`w-full bg-slate-50 dark:bg-[#060f24] border ${fieldHighlightClass('quilometragem')} rounded-xl px-4 py-3 text-xs text-slate-900 dark:text-white tabular-nums`}
               />
             </div>
+          </div>
+
+          {/* Referência Tabela FIPE Opcional */}
+          <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1 flex-1">
+              <label htmlFor="pub-preco-fipe" className="text-xs font-bold text-slate-800 dark:text-slate-200 block">
+                Preço Tabela FIPE (R$) — opcional (ativa selo Abaixo da FIPE)
+              </label>
+              <input
+                id="pub-preco-fipe"
+                data-testid="publish-preco-fipe"
+                type="number"
+                placeholder="Ex: 560000"
+                value={precoFipe}
+                onChange={(e) => setPrecoFipe(e.target.value)}
+                className="w-full sm:max-w-xs bg-white dark:bg-[#0b162f] border border-slate-300 dark:border-blue-500/30 rounded-xl px-4 py-2.5 text-xs text-slate-900 dark:text-white tabular-nums"
+              />
+              {fipeHint && (
+                <p className="text-[11px] text-emerald-700 dark:text-[#4ade80] font-semibold">
+                  {fipeHint}
+                  {isBelowFipeDeal(Number(preco), Number(precoFipe)) ? ' · Selo Abaixo da FIPE será ativado!' : ''}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              data-testid="publish-fipe-btn"
+              disabled={loadingFipe}
+              onClick={handleLookupFipe}
+              className="px-4 py-2.5 rounded-xl bg-sky-50 dark:bg-sky-500/15 hover:bg-sky-100 dark:hover:bg-sky-500/25 border border-sky-300 dark:border-sky-400/40 text-sky-700 dark:text-[#38bdf8] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingFipe ? 'animate-spin' : ''}`} />
+              <span>{loadingFipe ? 'Consultando FIPE...' : 'Consultar Tabela FIPE'}</span>
+            </button>
           </div>
 
           {/* Especificações Técnicas */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             <div className="space-y-1.5">
-              <label htmlFor="pub-carroceria" className="text-xs font-bold text-slate-200">
+              <label htmlFor="pub-carroceria" className="text-xs font-bold text-slate-800 dark:text-slate-200">
                 Carroceria / Tipo
               </label>
               <select
                 id="pub-carroceria"
                 value={carroceria}
                 onChange={(e) => setCarroceria(e.target.value)}
-                className={`w-full bg-[#060f24] border ${fieldHighlightClass('carroceria')} rounded-xl px-3 py-3 text-xs text-white cursor-pointer`}
+                className={`w-full bg-slate-50 dark:bg-[#060f24] border ${fieldHighlightClass('carroceria')} rounded-xl px-3 py-3 text-xs text-slate-900 dark:text-white cursor-pointer`}
               >
                 {!CARROCERIA_OPTIONS.includes(carroceria) && (
                   <option value={carroceria}>{carroceria}</option>
@@ -668,14 +736,14 @@ export const PublishPage: React.FC = () => {
               </select>
             </div>
             <div className="space-y-1.5">
-              <label htmlFor="pub-tracao" className="text-xs font-bold text-slate-200">
+              <label htmlFor="pub-tracao" className="text-xs font-bold text-slate-800 dark:text-slate-200">
                 Tração
               </label>
               <select
                 id="pub-tracao"
                 value={tracao}
                 onChange={(e) => setTracao(e.target.value)}
-                className={`w-full bg-[#060f24] border ${fieldHighlightClass('tracao')} rounded-xl px-3 py-3 text-xs text-white cursor-pointer`}
+                className={`w-full bg-slate-50 dark:bg-[#060f24] border ${fieldHighlightClass('tracao')} rounded-xl px-3 py-3 text-xs text-slate-900 dark:text-white cursor-pointer`}
               >
                 {!TRACAO_OPTIONS.includes(tracao) && <option value={tracao}>{tracao}</option>}
                 {TRACAO_OPTIONS.map((opt) => (
@@ -686,14 +754,14 @@ export const PublishPage: React.FC = () => {
               </select>
             </div>
             <div className="space-y-1.5">
-              <label htmlFor="pub-cambio" className="text-xs font-bold text-slate-200">
+              <label htmlFor="pub-cambio" className="text-xs font-bold text-slate-800 dark:text-slate-200">
                 Câmbio
               </label>
               <select
                 id="pub-cambio"
                 value={cambio}
                 onChange={(e) => setCambio(e.target.value)}
-                className={`w-full bg-[#060f24] border ${fieldHighlightClass('cambio')} rounded-xl px-3 py-3 text-xs text-white cursor-pointer`}
+                className={`w-full bg-slate-50 dark:bg-[#060f24] border ${fieldHighlightClass('cambio')} rounded-xl px-3 py-3 text-xs text-slate-900 dark:text-white cursor-pointer`}
               >
                 {!CAMBIO_OPTIONS.includes(cambio) && <option value={cambio}>{cambio}</option>}
                 {CAMBIO_OPTIONS.map((opt) => (
@@ -704,14 +772,14 @@ export const PublishPage: React.FC = () => {
               </select>
             </div>
             <div className="space-y-1.5">
-              <label htmlFor="pub-combustivel" className="text-xs font-bold text-slate-200">
+              <label htmlFor="pub-combustivel" className="text-xs font-bold text-slate-800 dark:text-slate-200">
                 Combustível
               </label>
               <select
                 id="pub-combustivel"
                 value={combustivel}
                 onChange={(e) => setCombustivel(e.target.value)}
-                className={`w-full bg-[#060f24] border ${fieldHighlightClass('combustivel')} rounded-xl px-3 py-3 text-xs text-white cursor-pointer`}
+                className={`w-full bg-slate-50 dark:bg-[#060f24] border ${fieldHighlightClass('combustivel')} rounded-xl px-3 py-3 text-xs text-slate-900 dark:text-white cursor-pointer`}
               >
                 {!COMBUSTIVEL_OPTIONS.includes(combustivel) && (
                   <option value={combustivel}>{combustivel}</option>
@@ -728,7 +796,7 @@ export const PublishPage: React.FC = () => {
           {/* Cidade & Estado & WhatsApp */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="space-y-1.5">
-              <label htmlFor="pub-cidade" className="text-xs font-bold text-slate-200">
+              <label htmlFor="pub-cidade" className="text-xs font-bold text-slate-800 dark:text-slate-200">
                 Cidade *
               </label>
               <input
@@ -737,19 +805,19 @@ export const PublishPage: React.FC = () => {
                 placeholder="Ex: Curitiba"
                 value={cidade}
                 onChange={(e) => setCidade(e.target.value)}
-                className={`w-full bg-[#060f24] border ${fieldHighlightClass('cidade')} rounded-xl px-4 py-3 text-xs text-white placeholder:text-slate-400`}
+                className={`w-full bg-slate-50 dark:bg-[#060f24] border ${fieldHighlightClass('cidade')} rounded-xl px-4 py-3 text-xs text-slate-900 dark:text-white placeholder:text-slate-400`}
                 required
               />
             </div>
             <div className="space-y-1.5">
-              <label htmlFor="pub-estado" className="text-xs font-bold text-slate-200">
+              <label htmlFor="pub-estado" className="text-xs font-bold text-slate-800 dark:text-slate-200">
                 Estado (UF)
               </label>
               <select
                 id="pub-estado"
                 value={estado}
                 onChange={(e) => setEstado(e.target.value)}
-                className={`w-full bg-[#060f24] border ${fieldHighlightClass('estado')} rounded-xl px-4 py-3 text-xs text-white cursor-pointer`}
+                className={`w-full bg-slate-50 dark:bg-[#060f24] border ${fieldHighlightClass('estado')} rounded-xl px-4 py-3 text-xs text-slate-900 dark:text-white cursor-pointer`}
               >
                 {ALL_BRAZIL_UFS.map((item) => (
                   <option key={item.uf} value={item.uf}>
@@ -759,7 +827,7 @@ export const PublishPage: React.FC = () => {
               </select>
             </div>
             <div className="space-y-1.5">
-              <label htmlFor="pub-whatsapp" className="text-xs font-bold text-slate-200">
+              <label htmlFor="pub-whatsapp" className="text-xs font-bold text-slate-800 dark:text-slate-200">
                 WhatsApp de Contato *
               </label>
               <input
@@ -768,21 +836,21 @@ export const PublishPage: React.FC = () => {
                 placeholder="5541999887766"
                 value={whatsapp}
                 onChange={(e) => setWhatsapp(e.target.value)}
-                className={`w-full bg-[#060f24] border ${fieldHighlightClass('whatsapp')} rounded-xl px-4 py-3 text-xs text-white placeholder:text-slate-400 tabular-nums`}
+                className={`w-full bg-slate-50 dark:bg-[#060f24] border ${fieldHighlightClass('whatsapp')} rounded-xl px-4 py-3 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 tabular-nums`}
                 required
               />
             </div>
           </div>
 
           {/* Fotos Reais do Veículo & Ferramenta de Desfoque de Placa / Adesivos */}
-          <div className="p-5 rounded-2xl bg-[#060f24] border border-blue-500/30 space-y-4">
+          <div className="p-5 rounded-2xl bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h2 className="text-sm font-black text-white flex items-center gap-2">
-                  <EyeOff className="w-4 h-4 text-[#38bdf8]" />
+                <h2 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+                  <EyeOff className="w-4 h-4 text-[#1877f2] dark:text-[#38bdf8]" />
                   <span>Fotos Reais do Caminhão & Desfoque de Placa / Adesivos</span>
                 </h2>
-                <p className="text-xs text-slate-300 mt-0.5">
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
                   Envie fotos reais do seu veículo e, se quiser, selecione a placa ou algum adesivo na foto para desfocar com privacidade.
                 </p>
               </div>
@@ -807,13 +875,13 @@ export const PublishPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {photos.map((photo, index) => (
                 <div
                   key={photo.id}
-                  className="bg-[#0b162f] rounded-2xl border border-blue-500/25 overflow-hidden flex flex-col"
+                  className="bg-white dark:bg-[#0b162f] rounded-2xl border border-slate-200 dark:border-blue-500/25 overflow-hidden flex flex-col shadow-sm"
                 >
-                  <div className="aspect-[16/10] bg-slate-950 overflow-hidden relative">
+                  <div className="aspect-[16/10] bg-slate-100 dark:bg-slate-950 overflow-hidden relative">
                     <img
                       src={photo.displayUrl}
                       alt={`Foto ${index + 1} do veículo`}
@@ -824,17 +892,17 @@ export const PublishPage: React.FC = () => {
 
                   <div className="p-3.5 space-y-3">
                     <div className="flex items-center justify-between gap-2 text-xs">
-                      <div className="flex items-center gap-1.5 text-slate-200 font-bold">
+                      <div className="flex items-center gap-1.5 text-slate-800 dark:text-slate-200 font-bold">
                         <span>Foto #{index + 1}</span>
                         {photo.principal && (
                           <>
-                            <span className="text-slate-500" aria-hidden="true">·</span>
-                            <span className="text-[#facc15]">Capa Principal</span>
+                            <span className="text-slate-400 dark:text-slate-500" aria-hidden="true">·</span>
+                            <span className="text-amber-700 dark:text-[#facc15]">Capa Principal</span>
                           </>
                         )}
                       </div>
                       {photo.regions.length > 0 && (
-                        <span className="text-[11px] font-bold text-[#4ade80] tabular-nums">
+                        <span className="text-[11px] font-bold text-emerald-700 dark:text-[#4ade80] tabular-nums">
                           Desfoque aplicado · {photo.regions.length}{' '}
                           {photo.regions.length === 1 ? 'área' : 'áreas'}
                         </span>
@@ -863,7 +931,7 @@ export const PublishPage: React.FC = () => {
                         }}
                         aria-label={`Animar foto ${index + 1} em vídeo`}
                         title="Animar esta foto em vídeo (16:9 ou 9:16)"
-                        className="btn-modern-pill px-3 py-2 rounded-xl bg-blue-600/25 hover:bg-blue-600/40 border border-blue-400/45 text-[#bae6fd] hover:text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                        className="btn-modern-pill px-3 py-2 rounded-xl bg-blue-50 dark:bg-blue-600/25 hover:bg-blue-100 dark:hover:bg-blue-600/40 border border-blue-200 dark:border-blue-400/45 text-blue-700 dark:text-[#bae6fd] hover:text-blue-900 dark:hover:text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                       >
                         <Film className="w-3.5 h-3.5" />
                         <span>Animar Vídeo</span>
@@ -875,7 +943,7 @@ export const PublishPage: React.FC = () => {
                           onClick={() => handleRestoreOriginal(photo.id)}
                           aria-label={`Restaurar foto ${index + 1} original`}
                           title="Restaurar foto original"
-                          className="p-2 rounded-xl bg-[#060f24] hover:bg-white/10 border border-blue-500/30 text-slate-200 cursor-pointer"
+                          className="p-2 rounded-xl bg-slate-50 dark:bg-[#060f24] hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/30 text-slate-700 dark:text-slate-200 cursor-pointer"
                         >
                           <RotateCcw className="w-4 h-4" />
                         </button>
@@ -887,7 +955,7 @@ export const PublishPage: React.FC = () => {
                           onClick={() => handleSetPrincipal(photo.id)}
                           aria-label={`Definir foto ${index + 1} como capa`}
                           title="Definir como capa principal"
-                          className="p-2 rounded-xl bg-[#060f24] hover:bg-white/10 border border-blue-500/30 text-[#facc15] cursor-pointer"
+                          className="p-2 rounded-xl bg-amber-50 dark:bg-[#060f24] hover:bg-amber-100 dark:hover:bg-white/10 border border-amber-300 dark:border-blue-500/30 text-amber-600 dark:text-[#facc15] cursor-pointer"
                         >
                           <Star className="w-4 h-4" />
                         </button>
@@ -899,7 +967,7 @@ export const PublishPage: React.FC = () => {
                           onClick={() => handleRemovePhoto(photo.id)}
                           aria-label={`Remover foto ${index + 1}`}
                           title="Remover foto"
-                          className="p-2 rounded-xl bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-400 cursor-pointer"
+                          className="p-2 rounded-xl bg-red-50 dark:bg-red-500/15 hover:bg-red-100 dark:hover:bg-red-500/25 border border-red-200 dark:border-red-500/30 text-red-600 dark:text-red-400 cursor-pointer"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -914,25 +982,25 @@ export const PublishPage: React.FC = () => {
           {/* Descrição */}
           <div className="space-y-2">
             <div className="flex flex-wrap justify-between items-center gap-2">
-              <label htmlFor="pub-descricao" className="text-xs font-bold text-slate-200">
+              <label htmlFor="pub-descricao" className="text-xs font-bold text-slate-800 dark:text-slate-200">
                 Descrição do Veículo *
               </label>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={handleInstantAutoFill}
-                  className="bg-[#060f24] hover:bg-white/10 border border-blue-500/35 text-[#bae6fd] px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                  className="bg-blue-50 dark:bg-[#060f24] hover:bg-blue-100 dark:hover:bg-white/10 border border-blue-200 dark:border-blue-500/35 text-blue-700 dark:text-[#bae6fd] px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
                 >
-                  <Wand2 className="w-3.5 h-3.5 text-[#38bdf8]" />
+                  <Wand2 className="w-3.5 h-3.5 text-[#1877f2] dark:text-[#38bdf8]" />
                   <span>Preencher Campos com este Texto</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleAiDescription}
                   disabled={isGeneratingAI}
-                  className="bg-[#060f24] hover:bg-white/10 border border-purple-400/40 text-purple-200 px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                  className="bg-purple-50 dark:bg-[#060f24] hover:bg-purple-100 dark:hover:bg-white/10 border border-purple-200 dark:border-purple-400/40 text-purple-700 dark:text-purple-200 px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-purple-400" />
+                  <Sparkles className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
                   <span>{isGeneratingAI ? 'Gerando texto...' : 'Ajudar na Descrição'}</span>
                 </button>
               </div>
@@ -943,7 +1011,7 @@ export const PublishPage: React.FC = () => {
               placeholder="Descreva os diferenciais, revisões, estado dos pneus..."
               value={descricao}
               onChange={(e) => setDescricao(e.target.value)}
-              className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl p-4 text-xs text-white placeholder:text-slate-400"
+              className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-300 dark:border-blue-500/30 rounded-xl p-4 text-xs text-slate-900 dark:text-white placeholder:text-slate-400"
               required
             />
           </div>

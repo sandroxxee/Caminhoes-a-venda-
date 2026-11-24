@@ -770,13 +770,13 @@ export const VideoStudioPage: React.FC = () => {
   if (!currentUser) {
     return (
       <div className="max-w-xl mx-auto px-4 py-16">
-        <div className="bg-[#09132b] border border-blue-500/30 rounded-2xl p-8 text-center space-y-5 shadow-xl">
-          <div className="w-12 h-12 rounded-xl bg-blue-600/20 border border-blue-400/40 flex items-center justify-center mx-auto">
-            <Lock className="w-6 h-6 text-[#38bdf8]" />
+        <div className="bg-white dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/30 rounded-2xl p-8 text-center space-y-5 shadow-xl">
+          <div className="w-12 h-12 rounded-xl bg-blue-50 dark:bg-blue-600/20 border border-blue-200 dark:border-blue-400/40 flex items-center justify-center mx-auto">
+            <Lock className="w-6 h-6 text-[#1877f2] dark:text-[#38bdf8]" />
           </div>
           <div className="space-y-2">
-            <h1 className="text-xl font-black text-white">Estúdio de Vídeo Exclusivo do Painel</h1>
-            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+            <h1 className="text-xl font-black text-slate-900 dark:text-white">Estúdio de Vídeo Exclusivo do Painel</h1>
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
               A criação de vídeos MP4, Exportação para Facebook e o Pacote de Divulgação estão disponíveis somente dentro do Painel do Anunciante ou Painel Administrativo.
             </p>
           </div>
@@ -791,7 +791,7 @@ export const VideoStudioPage: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate('/')}
-              className="w-full sm:w-auto bg-[#050c1d] hover:bg-white/5 border border-blue-500/30 text-slate-200 px-5 py-2.5 rounded-xl text-xs font-bold cursor-pointer transition-colors"
+              className="w-full sm:w-auto bg-slate-100 hover:bg-slate-200 dark:bg-[#050c1d] dark:hover:bg-white/5 border border-slate-200 dark:border-blue-500/30 text-slate-700 dark:text-slate-200 px-5 py-2.5 rounded-xl text-xs font-bold cursor-pointer transition-colors"
             >
               Voltar ao Portal
             </button>
@@ -802,31 +802,31 @@ export const VideoStudioPage: React.FC = () => {
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5">
+    <div className="site-container py-6 space-y-5">
       {/* Clean Flat Toolbar Header with Direct Estúdio Local / Vídeo IA Switch */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 pb-4 border-b border-blue-500/20">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 pb-4 border-b border-slate-200 dark:border-blue-500/20">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <button
               type="button"
               onClick={() => navigate(panelBackRoute)}
-              className="btn-modern-link text-xs font-bold text-[#38bdf8] hover:text-white gap-1 cursor-pointer"
+              className="btn-modern-link text-xs font-bold text-[#1877f2] hover:text-blue-800 dark:text-[#38bdf8] dark:hover:text-white gap-1 cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" /> Voltar ao Painel
             </button>
             <button
               type="button"
               onClick={() => navigate('/admin/guia-video')}
-              className="text-xs font-bold text-slate-400 hover:text-white underline decoration-slate-600 underline-offset-4 cursor-pointer transition-colors"
+              className="text-xs font-bold text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white underline decoration-slate-400 dark:decoration-slate-600 underline-offset-4 cursor-pointer transition-colors"
             >
               Guia Técnico MP4
             </button>
           </div>
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
+            <h1 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
               Estúdio de Vídeo
             </h1>
-            <span className="text-xs font-semibold text-slate-400 tabular-nums">
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
               {engineMode === 'local'
                 ? `${resolution.toUpperCase()} · Reflexos reais · Movimento duplo (imagem + câmera)`
                 : `${aiResolution.toUpperCase()} IA · Reflexos reais · Movimento duplo (veículo + câmera)`}
@@ -838,7 +838,7 @@ export const VideoStudioPage: React.FC = () => {
         <div
           role="group"
           aria-label="Modo do estúdio de vídeo"
-          className="grid grid-cols-2 sm:inline-flex items-center p-1 rounded-xl bg-[#071128] border border-blue-500/25 w-full sm:w-auto shrink-0"
+          className="grid grid-cols-2 sm:inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#071128] border border-slate-200 dark:border-blue-500/25 w-full sm:w-auto shrink-0"
         >
           <button
             type="button"
@@ -852,7 +852,7 @@ export const VideoStudioPage: React.FC = () => {
             className={`px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
               engineMode === 'local'
                 ? 'bg-emerald-600 text-white'
-                : 'text-slate-300 hover:text-white'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
             }`}
           >
             <Cpu className="w-3.5 h-3.5 shrink-0" />
@@ -869,7 +869,7 @@ export const VideoStudioPage: React.FC = () => {
             className={`px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
               engineMode === 'gemini'
                 ? 'bg-[#1d4ed8] text-white'
-                : 'text-slate-300 hover:text-white'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
             }`}
           >
             <Sparkles className="w-3.5 h-3.5 shrink-0" />
@@ -883,13 +883,13 @@ export const VideoStudioPage: React.FC = () => {
         {/* Left Column: 3 Focused Steps + Collapsible Advanced Drawer */}
         <form
           onSubmit={handleGenerate}
-          className="lg:col-span-5 bg-[#09132b] p-5 rounded-xl border border-blue-500/20 flex flex-col justify-between space-y-5"
+          className="lg:col-span-5 bg-white dark:bg-[#09132b] p-5 rounded-xl border border-slate-200 dark:border-blue-500/20 shadow-sm flex flex-col justify-between space-y-5"
         >
           <div className="space-y-5">
             {/* Step 1: Vehicle Photos */}
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-extrabold uppercase tracking-wider text-slate-300">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                   1. Fotos do Veículo
                 </span>
                 {photoDataUrl && (
@@ -929,7 +929,7 @@ export const VideoStudioPage: React.FC = () => {
 
               {photoDataUrl ? (
                 <div className="space-y-2">
-                  <div className="rounded-lg overflow-hidden border border-blue-500/30 bg-[#040a18]">
+                  <div className="rounded-lg overflow-hidden border border-slate-200 dark:border-blue-500/30 bg-slate-100 dark:bg-[#040a18]">
                     <div className="aspect-video w-full overflow-hidden">
                       <img
                         src={photoDataUrl}
@@ -938,8 +938,8 @@ export const VideoStudioPage: React.FC = () => {
                         className="w-full h-full object-cover"
                       />
                     </div>
-                    <div className="px-3 py-2 bg-[#050c1d] border-t border-blue-500/20 flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-slate-200 truncate">
+                    <div className="px-3 py-2 bg-slate-50 dark:bg-[#050c1d] border-t border-slate-200 dark:border-blue-500/20 flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
                         {photoLabel || 'Foto carregada'}
                         {extraPhotos.length > 0 ? ` (+${extraPhotos.length})` : ''}
                       </span>
@@ -948,7 +948,7 @@ export const VideoStudioPage: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => extraFileInputRef.current?.click()}
-                            className="text-[11px] font-bold text-[#4ade80] hover:text-white bg-emerald-950/60 px-2.5 py-1 rounded-md border border-emerald-500/35 flex items-center gap-1 cursor-pointer"
+                            className="text-[11px] font-bold text-emerald-700 dark:text-[#4ade80] hover:text-emerald-900 dark:hover:text-white bg-emerald-50 dark:bg-emerald-950/60 px-2.5 py-1 rounded-md border border-emerald-200 dark:border-emerald-500/35 flex items-center gap-1 cursor-pointer"
                           >
                             <Plus className="w-3 h-3" /> Foto
                           </button>
@@ -956,7 +956,7 @@ export const VideoStudioPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => fileInputRef.current?.click()}
-                          className="text-[11px] font-bold text-[#38bdf8] hover:text-white bg-[#0b1836] px-2.5 py-1 rounded-md border border-blue-500/30 cursor-pointer"
+                          className="text-[11px] font-bold text-[#1877f2] dark:text-[#38bdf8] hover:text-blue-900 dark:hover:text-white bg-blue-50 dark:bg-[#0b1836] px-2.5 py-1 rounded-md border border-blue-200 dark:border-blue-500/30 cursor-pointer"
                         >
                           Trocar
                         </button>
@@ -969,7 +969,7 @@ export const VideoStudioPage: React.FC = () => {
                       {extraPhotos.map((src, i) => (
                         <div
                           key={`extra-${i}`}
-                          className="relative w-18 h-12 rounded-md overflow-hidden border border-blue-500/30 shrink-0 bg-black"
+                          className="relative w-18 h-12 rounded-md overflow-hidden border border-slate-200 dark:border-blue-500/30 shrink-0 bg-black"
                         >
                           <img
                             src={src}
@@ -1011,15 +1011,15 @@ export const VideoStudioPage: React.FC = () => {
                   }}
                   className={`rounded-lg border border-dashed p-5 text-center transition-colors cursor-pointer ${
                     isDragging
-                      ? 'border-[#38bdf8] bg-blue-950/40'
-                      : 'border-blue-500/35 bg-[#050c1d] hover:border-[#38bdf8]/70'
+                      ? 'border-[#1877f2] bg-blue-50 dark:border-[#38bdf8] dark:bg-blue-950/40'
+                      : 'border-slate-300 bg-slate-50 hover:border-[#1877f2] dark:border-blue-500/35 dark:bg-[#050c1d] dark:hover:border-[#38bdf8]/70'
                   }`}
                 >
-                  <Upload className="w-5 h-5 text-[#38bdf8] mx-auto mb-1.5" />
-                  <p className="text-xs font-bold text-white">
+                  <Upload className="w-5 h-5 text-[#1877f2] dark:text-[#38bdf8] mx-auto mb-1.5" />
+                  <p className="text-xs font-bold text-slate-900 dark:text-white">
                     Clique ou arraste até {engineMode === 'local' ? '5 fotos' : '4 ângulos'} do caminhão
                   </p>
-                  <p className="text-[11px] text-slate-400 mt-0.5">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                     JPG, PNG ou WebP · Alta nitidez preservada
                   </p>
                 </div>
@@ -1027,7 +1027,7 @@ export const VideoStudioPage: React.FC = () => {
 
               {/* Compact Catalog Quick-Loader */}
               <div className="space-y-1.5">
-                <span className="text-[11px] font-semibold text-slate-400 block">
+                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 block">
                   Ou escolha um anúncio do catálogo:
                 </span>
                 <div className="grid grid-cols-3 gap-2">
@@ -1036,9 +1036,9 @@ export const VideoStudioPage: React.FC = () => {
                       key={sample.id}
                       type="button"
                       onClick={() => void handlePickSample(sample)}
-                      className="bg-[#050c1d] rounded-lg border border-blue-500/20 hover:border-[#38bdf8]/60 overflow-hidden text-left group cursor-pointer transition-colors"
+                      className="bg-slate-50 dark:bg-[#050c1d] rounded-lg border border-slate-200 dark:border-blue-500/20 hover:border-[#1877f2] dark:hover:border-[#38bdf8]/60 overflow-hidden text-left group cursor-pointer transition-colors"
                     >
-                      <div className="aspect-[16/10] bg-slate-950 overflow-hidden">
+                      <div className="aspect-[16/10] bg-slate-200 dark:bg-slate-950 overflow-hidden">
                         <img
                           src={sample.url}
                           alt={sample.label}
@@ -1046,7 +1046,7 @@ export const VideoStudioPage: React.FC = () => {
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
                         />
                       </div>
-                      <div className="px-2 py-1 text-[10.5px] font-bold text-slate-200 group-hover:text-[#fde047] truncate">
+                      <div className="px-2 py-1 text-[10.5px] font-bold text-slate-700 dark:text-slate-200 group-hover:text-[#1877f2] dark:group-hover:text-[#fde047] truncate">
                         {sample.label}
                       </div>
                     </button>
@@ -1056,25 +1056,25 @@ export const VideoStudioPage: React.FC = () => {
             </div>
 
             {/* Step 2: Format & Duration */}
-            <div className="space-y-2.5 pt-3 border-t border-blue-500/15">
+            <div className="space-y-2.5 pt-3 border-t border-slate-200 dark:border-blue-500/15">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-extrabold uppercase tracking-wider text-slate-300">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                   2. Formato &amp; Duração
                 </span>
-                <span className="text-[11px] font-bold text-[#4ade80] tabular-nums">
+                <span className="text-[11px] font-bold text-emerald-600 dark:text-[#4ade80] tabular-nums">
                   {currentDimsLabel}
                 </span>
               </div>
 
-              <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#050c1d] rounded-lg border border-blue-500/20">
+              <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 dark:bg-[#050c1d] rounded-lg border border-slate-200 dark:border-blue-500/20">
                 <button
                   type="button"
                   onClick={() => setFormatMode('9:16')}
                   aria-pressed={formatMode === '9:16'}
-                  className={`py-2 px-2 rounded-md text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`py-2 px-2 rounded-md text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                     formatMode === '9:16'
                       ? 'bg-[#1d4ed8] text-white'
-                      : 'text-slate-300 hover:text-white hover:bg-white/5'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/70 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/5'
                   }`}
                 >
                   <Smartphone className="w-3.5 h-3.5 shrink-0" />
@@ -1087,7 +1087,7 @@ export const VideoStudioPage: React.FC = () => {
                   className={`py-2 px-2 rounded-md text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                     formatMode === '16:9'
                       ? 'bg-[#1d4ed8] text-white'
-                      : 'text-slate-300 hover:text-white hover:bg-white/5'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/70 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/5'
                   }`}
                 >
                   <Monitor className="w-3.5 h-3.5 shrink-0" />
@@ -1100,7 +1100,7 @@ export const VideoStudioPage: React.FC = () => {
                   className={`py-2 px-2 rounded-md text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                     formatMode === 'both'
                       ? 'bg-[#1d4ed8] text-white'
-                      : 'text-slate-300 hover:text-white hover:bg-white/5'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/70 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/5'
                   }`}
                 >
                   <Layers className="w-3.5 h-3.5 shrink-0" />
@@ -1108,7 +1108,7 @@ export const VideoStudioPage: React.FC = () => {
                 </button>
               </div>
 
-              <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#050c1d] rounded-lg border border-blue-500/20">
+              <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 dark:bg-[#050c1d] rounded-lg border border-slate-200 dark:border-blue-500/20">
                 {(['5s', '8s', '10s'] as VideoDuration[]).map((dur) => (
                   <button
                     key={dur}
@@ -1118,7 +1118,7 @@ export const VideoStudioPage: React.FC = () => {
                     className={`py-1.5 rounded-md text-xs font-extrabold transition-colors cursor-pointer tabular-nums flex items-center justify-center gap-1 ${
                       duration === dur
                         ? 'bg-emerald-600 text-white'
-                        : 'text-slate-300 hover:text-white hover:bg-white/5'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-white/70 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/5'
                     }`}
                   >
                     <Clock className="w-3 h-3 opacity-80" />
@@ -1129,13 +1129,13 @@ export const VideoStudioPage: React.FC = () => {
             </div>
 
             {/* Step 3: Curated 1-Click Styles (Reflections + Dual Motion) */}
-            <div className="space-y-2.5 pt-3 border-t border-blue-500/15">
+            <div className="space-y-2.5 pt-3 border-t border-slate-200 dark:border-blue-500/15">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-extrabold uppercase tracking-wider text-slate-300">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                   3. Estilo (Reflexos &amp; Movimento)
                 </span>
                 {engineMode === 'local' && !activeQuickStyleId && (
-                  <span className="text-[11px] font-bold text-[#fde047]">Personalizado</span>
+                  <span className="text-[11px] font-bold text-amber-600 dark:text-[#fde047]">Personalizado</span>
                 )}
               </div>
 
@@ -1152,12 +1152,12 @@ export const VideoStudioPage: React.FC = () => {
                         aria-pressed={selected}
                         className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer space-y-0.5 ${
                           selected
-                            ? 'bg-emerald-600/20 border-[#4ade80] text-white'
-                            : 'bg-[#050c1d] border-blue-500/20 text-slate-300 hover:border-blue-400/50'
+                            ? 'bg-emerald-50 border-emerald-600 text-emerald-950 dark:bg-emerald-600/20 dark:border-[#4ade80] dark:text-white'
+                            : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-blue-400 dark:bg-[#050c1d] dark:border-blue-500/20 dark:text-slate-300 dark:hover:border-blue-400/50'
                         }`}
                       >
                         <div className="text-xs font-extrabold truncate">{style.name}</div>
-                        <div className="text-[10.5px] text-slate-400 line-clamp-1">
+                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400 line-clamp-1">
                           {style.tagline}
                         </div>
                       </button>
@@ -1177,12 +1177,12 @@ export const VideoStudioPage: React.FC = () => {
                         aria-pressed={selected}
                         className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer space-y-0.5 ${
                           selected
-                            ? 'bg-blue-600/20 border-[#38bdf8] text-white'
-                            : 'bg-[#050c1d] border-blue-500/20 text-slate-300 hover:border-blue-400/50'
+                            ? 'bg-blue-50 border-[#1877f2] text-blue-950 dark:bg-blue-600/20 dark:border-[#38bdf8] dark:text-white'
+                            : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-blue-400 dark:bg-[#050c1d] dark:border-blue-500/20 dark:text-slate-300 dark:hover:border-blue-400/50'
                         }`}
                       >
                         <div className="text-xs font-extrabold leading-tight">{preset.label}</div>
-                        <div className="text-[10.5px] text-slate-400 line-clamp-2 leading-snug">
+                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400 line-clamp-2 leading-snug">
                           {preset.shortDesc}
                         </div>
                       </button>
@@ -1194,18 +1194,18 @@ export const VideoStudioPage: React.FC = () => {
 
             {/* Compact Collapsible Text Overlay Row (Local Mode) */}
             {engineMode === 'local' && (
-              <div className="pt-3 border-t border-blue-500/15 space-y-2.5">
+              <div className="pt-3 border-t border-slate-200 dark:border-blue-500/15 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <button
                     type="button"
                     onClick={() => setShowOverlayFields((prev) => !prev)}
                     aria-expanded={showOverlayFields}
-                    className="flex items-center gap-1.5 text-left text-xs font-extrabold text-slate-200 hover:text-white cursor-pointer min-w-0"
+                    className="flex items-center gap-1.5 text-left text-xs font-extrabold text-slate-700 hover:text-slate-900 dark:text-slate-200 dark:hover:text-white cursor-pointer min-w-0"
                   >
-                    <Type className="w-3.5 h-3.5 text-[#fde047] shrink-0" />
+                    <Type className="w-3.5 h-3.5 text-amber-600 dark:text-[#fde047] shrink-0" />
                     <span className="truncate">
                       Textos no Vídeo:{' '}
-                      <span className="font-semibold text-slate-400">
+                      <span className="font-semibold text-slate-500 dark:text-slate-400">
                         {overlay.title || 'Editar informações'}
                       </span>
                     </span>
@@ -1223,8 +1223,8 @@ export const VideoStudioPage: React.FC = () => {
                     onClick={() => setOverlay((prev) => ({ ...prev, enabled: !prev.enabled }))}
                     className={`px-2.5 py-1 rounded-md text-[11px] font-extrabold transition-colors cursor-pointer shrink-0 ${
                       overlay.enabled
-                        ? 'bg-emerald-600/20 border border-emerald-400/45 text-[#4ade80]'
-                        : 'bg-slate-800 border border-slate-600 text-slate-400'
+                        ? 'bg-emerald-50 border border-emerald-300 text-emerald-700 dark:bg-emerald-600/20 dark:border-emerald-400/45 dark:text-[#4ade80]'
+                        : 'bg-slate-100 border border-slate-300 text-slate-500 dark:bg-slate-800 dark:border-slate-600 dark:text-slate-400'
                     }`}
                   >
                     {overlay.enabled ? 'Ativo' : 'Oculto'}
@@ -1234,7 +1234,7 @@ export const VideoStudioPage: React.FC = () => {
                 {showOverlayFields && overlay.enabled && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                     <div className="sm:col-span-2">
-                      <label htmlFor="overlay-title" className="text-[10.5px] font-bold text-slate-400 block mb-0.5">
+                      <label htmlFor="overlay-title" className="text-[10.5px] font-bold text-slate-600 dark:text-slate-400 block mb-0.5">
                         Modelo / Título
                       </label>
                       <input
@@ -1242,11 +1242,11 @@ export const VideoStudioPage: React.FC = () => {
                         type="text"
                         value={overlay.title}
                         onChange={(e) => setOverlay((prev) => ({ ...prev, title: e.target.value }))}
-                        className="w-full bg-[#050c1d] border border-blue-500/25 rounded-md px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-[#38bdf8]"
+                        className="w-full bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/25 rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#1877f2] dark:focus:border-[#38bdf8]"
                       />
                     </div>
                     <div>
-                      <label htmlFor="overlay-price" className="text-[10.5px] font-bold text-slate-400 block mb-0.5">
+                      <label htmlFor="overlay-price" className="text-[10.5px] font-bold text-slate-600 dark:text-slate-400 block mb-0.5">
                         Preço
                       </label>
                       <input
@@ -1254,11 +1254,11 @@ export const VideoStudioPage: React.FC = () => {
                         type="text"
                         value={overlay.priceText}
                         onChange={(e) => setOverlay((prev) => ({ ...prev, priceText: e.target.value }))}
-                        className="w-full bg-[#050c1d] border border-blue-500/25 rounded-md px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-[#38bdf8]"
+                        className="w-full bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/25 rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#1877f2] dark:focus:border-[#38bdf8]"
                       />
                     </div>
                     <div>
-                      <label htmlFor="overlay-badge" className="text-[10.5px] font-bold text-slate-400 block mb-0.5">
+                      <label htmlFor="overlay-badge" className="text-[10.5px] font-bold text-slate-600 dark:text-slate-400 block mb-0.5">
                         Etiqueta
                       </label>
                       <input
@@ -1266,11 +1266,11 @@ export const VideoStudioPage: React.FC = () => {
                         type="text"
                         value={overlay.badge}
                         onChange={(e) => setOverlay((prev) => ({ ...prev, badge: e.target.value }))}
-                        className="w-full bg-[#050c1d] border border-blue-500/25 rounded-md px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-[#38bdf8]"
+                        className="w-full bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/25 rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#1877f2] dark:focus:border-[#38bdf8]"
                       />
                     </div>
                     <div>
-                      <label htmlFor="overlay-subtitle" className="text-[10.5px] font-bold text-slate-400 block mb-0.5">
+                      <label htmlFor="overlay-subtitle" className="text-[10.5px] font-bold text-slate-600 dark:text-slate-400 block mb-0.5">
                         Ano · KM · Cidade
                       </label>
                       <input
@@ -1278,11 +1278,11 @@ export const VideoStudioPage: React.FC = () => {
                         type="text"
                         value={overlay.subtitle}
                         onChange={(e) => setOverlay((prev) => ({ ...prev, subtitle: e.target.value }))}
-                        className="w-full bg-[#050c1d] border border-blue-500/25 rounded-md px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-[#38bdf8]"
+                        className="w-full bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/25 rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#1877f2] dark:focus:border-[#38bdf8]"
                       />
                     </div>
                     <div>
-                      <label htmlFor="overlay-whatsapp" className="text-[10.5px] font-bold text-slate-400 block mb-0.5">
+                      <label htmlFor="overlay-whatsapp" className="text-[10.5px] font-bold text-slate-600 dark:text-slate-400 block mb-0.5">
                         WhatsApp
                       </label>
                       <input
@@ -1290,7 +1290,7 @@ export const VideoStudioPage: React.FC = () => {
                         type="text"
                         value={overlay.whatsapp}
                         onChange={(e) => setOverlay((prev) => ({ ...prev, whatsapp: e.target.value }))}
-                        className="w-full bg-[#050c1d] border border-blue-500/25 rounded-md px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-[#38bdf8]"
+                        className="w-full bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/25 rounded-md px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#1877f2] dark:focus:border-[#38bdf8]"
                       />
                     </div>
                   </div>
@@ -1299,16 +1299,16 @@ export const VideoStudioPage: React.FC = () => {
             )}
 
             {/* Collapsible Advanced Drawer (All Fine-Grained Controls Preserved) */}
-            <div className="pt-3 border-t border-blue-500/15">
+            <div className="pt-3 border-t border-slate-200 dark:border-blue-500/15">
               <button
                 type="button"
                 data-testid="studio-advanced-toggle"
                 onClick={() => setShowAdvanced((prev) => !prev)}
                 aria-expanded={showAdvanced}
-                className="w-full flex items-center justify-between gap-2 text-left text-xs font-extrabold text-slate-300 hover:text-white py-1 cursor-pointer"
+                className="w-full flex items-center justify-between gap-2 text-left text-xs font-extrabold text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white py-1 cursor-pointer"
               >
                 <span className="flex items-center gap-1.5 min-w-0">
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-[#1877f2] dark:text-[#38bdf8] shrink-0" />
                   <span className="truncate">
                     {engineMode === 'local'
                       ? 'Personalizar (2K, Cor, Áudio e Motores)'
@@ -1329,12 +1329,12 @@ export const VideoStudioPage: React.FC = () => {
                       {/* Local Resolution */}
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between text-[11px]">
-                          <span className="font-bold text-slate-400">Resolução</span>
-                          <span className="font-bold text-[#4ade80] tabular-nums">
+                          <span className="font-bold text-slate-600 dark:text-slate-400">Resolução</span>
+                          <span className="font-bold text-emerald-600 dark:text-[#4ade80] tabular-nums">
                             {currentLocalDims.width}×{currentLocalDims.height} px
                           </span>
                         </div>
-                        <div className="grid grid-cols-3 gap-1 p-1 bg-[#050c1d] rounded-lg border border-blue-500/20">
+                        <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 dark:bg-[#050c1d] rounded-lg border border-slate-200 dark:border-blue-500/20">
                           {LOCAL_RESOLUTION_OPTIONS.map((opt) => (
                             <button
                               key={opt.id}
@@ -1344,7 +1344,7 @@ export const VideoStudioPage: React.FC = () => {
                               className={`py-1.5 px-2 rounded text-[11px] font-extrabold transition-colors cursor-pointer ${
                                 resolution === opt.id
                                   ? 'bg-[#1d4ed8] text-white'
-                                  : 'text-slate-300 hover:text-white'
+                                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                               }`}
                             >
                               {opt.label}
@@ -1355,7 +1355,7 @@ export const VideoStudioPage: React.FC = () => {
 
                       {/* 4 Local Engines */}
                       <div className="space-y-1.5">
-                        <span className="text-[11px] font-bold text-slate-400 block">
+                        <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block">
                           Motor de Efeitos e Reflexos
                         </span>
                         <div className="grid grid-cols-2 gap-1.5">
@@ -1367,12 +1367,12 @@ export const VideoStudioPage: React.FC = () => {
                               aria-pressed={localEngineId === eng.id}
                               className={`p-2 rounded-lg border text-left transition-colors cursor-pointer ${
                                 localEngineId === eng.id
-                                  ? 'bg-emerald-600/20 border-[#4ade80] text-white'
-                                  : 'bg-[#050c1d] border-blue-500/20 text-slate-300 hover:border-blue-400/50'
+                                  ? 'bg-emerald-50 border-emerald-600 text-emerald-950 dark:bg-emerald-600/20 dark:border-[#4ade80] dark:text-white'
+                                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-blue-400 dark:bg-[#050c1d] dark:border-blue-500/20 dark:text-slate-300 dark:hover:border-blue-400/50'
                               }`}
                             >
                               <div className="text-[11px] font-extrabold truncate">{eng.name}</div>
-                              <div className="text-[10px] text-slate-400 truncate">{eng.tag}</div>
+                              <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">{eng.tag}</div>
                             </button>
                           ))}
                         </div>
@@ -1380,10 +1380,10 @@ export const VideoStudioPage: React.FC = () => {
 
                       {/* Color Grade */}
                       <div className="space-y-1.5">
-                        <span className="text-[11px] font-bold text-slate-400 block">
+                        <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block">
                           Cor Cinematográfica
                         </span>
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 bg-[#050c1d] rounded-lg border border-blue-500/20">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 bg-slate-100 dark:bg-[#050c1d] rounded-lg border border-slate-200 dark:border-blue-500/20">
                           {COLOR_GRADE_PRESETS.map((grade) => (
                             <button
                               key={grade.id}
@@ -1393,7 +1393,7 @@ export const VideoStudioPage: React.FC = () => {
                               className={`py-1.5 px-1.5 rounded text-[11px] font-bold transition-colors cursor-pointer truncate ${
                                 colorGrade === grade.id
                                   ? 'bg-[#1d4ed8] text-white'
-                                  : 'text-slate-300 hover:text-white'
+                                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                               }`}
                             >
                               {grade.label}
@@ -1404,10 +1404,10 @@ export const VideoStudioPage: React.FC = () => {
 
                       {/* Soundtrack */}
                       <div className="space-y-1.5">
-                        <span className="text-[11px] font-bold text-slate-400 block">
+                        <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block">
                           Trilha Sonora Embutida
                         </span>
-                        <div className="grid grid-cols-3 gap-1 p-1 bg-[#050c1d] rounded-lg border border-blue-500/20">
+                        <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 dark:bg-[#050c1d] rounded-lg border border-slate-200 dark:border-blue-500/20">
                           {SOUNDTRACK_PRESETS.map((track) => (
                             <button
                               key={track.id}
@@ -1417,7 +1417,7 @@ export const VideoStudioPage: React.FC = () => {
                               className={`py-1.5 px-2 rounded text-[11px] font-extrabold transition-colors cursor-pointer truncate ${
                                 soundtrack === track.id
                                   ? 'bg-emerald-600 text-white'
-                                  : 'text-slate-300 hover:text-white'
+                                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                               }`}
                             >
                               {track.label}
@@ -1429,14 +1429,14 @@ export const VideoStudioPage: React.FC = () => {
                       {/* Camera Motion & Typography Style */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         <div className="space-y-1">
-                          <label htmlFor="adv-motion-select" className="text-[11px] font-bold text-slate-400 block">
+                          <label htmlFor="adv-motion-select" className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block">
                             Movimento da Câmera
                           </label>
                           <select
                             id="adv-motion-select"
                             value={selectedPresetId}
                             onChange={(e) => handleSelectAiPreset(e.target.value)}
-                            className="w-full bg-[#050c1d] border border-blue-500/25 rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-[#38bdf8]"
+                            className="w-full bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/25 rounded-lg px-2.5 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#1877f2] dark:focus:border-[#38bdf8]"
                           >
                             {VIDEO_MOTION_PRESETS.map((preset) => (
                               <option key={preset.id} value={preset.id}>
@@ -1447,10 +1447,10 @@ export const VideoStudioPage: React.FC = () => {
                         </div>
 
                         <div className="space-y-1">
-                          <span className="text-[11px] font-bold text-slate-400 block">
+                          <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block">
                             Design da Tipografia
                           </span>
-                          <div className="grid grid-cols-3 gap-1 p-1 bg-[#050c1d] rounded-lg border border-blue-500/20">
+                          <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 dark:bg-[#050c1d] rounded-lg border border-slate-200 dark:border-blue-500/20">
                             {EDITORIAL_STYLES.map((st) => (
                               <button
                                 key={st.id}
@@ -1460,7 +1460,7 @@ export const VideoStudioPage: React.FC = () => {
                                 className={`py-1 px-1.5 rounded text-[10.5px] font-extrabold transition-colors cursor-pointer truncate ${
                                   overlay.style === st.id
                                     ? 'bg-[#1d4ed8] text-white'
-                                    : 'text-slate-300 hover:text-white'
+                                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                                 }`}
                               >
                                 {st.label}
@@ -1474,10 +1474,10 @@ export const VideoStudioPage: React.FC = () => {
                     <>
                       {/* AI Resolution: 720p / 1080p / 4K */}
                       <div className="space-y-1.5">
-                        <span className="text-[11px] font-bold text-slate-400 block">
+                        <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block">
                           Qualidade de Imagem (Resolução IA)
                         </span>
-                        <div className="grid grid-cols-3 gap-1 p-1 bg-[#050c1d] rounded-lg border border-blue-500/20">
+                        <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 dark:bg-[#050c1d] rounded-lg border border-slate-200 dark:border-blue-500/20">
                           {AI_RESOLUTION_OPTIONS.map((opt) => (
                             <button
                               key={opt.id}
@@ -1487,7 +1487,7 @@ export const VideoStudioPage: React.FC = () => {
                               className={`py-1.5 px-2 rounded text-center transition-colors cursor-pointer ${
                                 aiResolution === opt.id
                                   ? 'bg-[#1d4ed8] text-white'
-                                  : 'text-slate-300 hover:text-white'
+                                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                               }`}
                             >
                               <div className="text-[11px] font-extrabold">{opt.label}</div>
@@ -1499,7 +1499,7 @@ export const VideoStudioPage: React.FC = () => {
 
                       {/* Custom Cinema Prompt */}
                       <div className="space-y-1">
-                        <label htmlFor="video-motion-prompt" className="text-[11px] font-bold text-slate-400 block">
+                        <label htmlFor="video-motion-prompt" className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block">
                           Direção da Cena (Movimento + Reflexos)
                         </label>
                         <textarea
@@ -1508,14 +1508,14 @@ export const VideoStudioPage: React.FC = () => {
                           value={prompt}
                           onChange={(e) => setPrompt(e.target.value)}
                           placeholder="Descreva o movimento do caminhão, reflexos e câmera..."
-                          className="w-full bg-[#050c1d] border border-blue-500/25 rounded-lg p-2.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[#38bdf8]"
+                          className="w-full bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/25 rounded-lg p-2.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-[#1877f2] dark:focus:border-[#38bdf8]"
                         />
                       </div>
 
                       {/* Multi-Account Pool Controls */}
-                      <div className="space-y-2 pt-2 border-t border-blue-500/15">
+                      <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-blue-500/15">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] font-bold text-slate-300">
+                          <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
                             Contas IA &amp; Troca Automática
                           </span>
                           <div className="flex items-center gap-1.5">
@@ -1524,7 +1524,7 @@ export const VideoStudioPage: React.FC = () => {
                                 type="button"
                                 disabled={updatingPool}
                                 onClick={() => void handleResetCooldowns()}
-                                className="text-[10.5px] font-bold text-[#fde047] hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                                className="text-[10.5px] font-bold text-amber-600 dark:text-[#fde047] hover:text-amber-800 dark:hover:text-white inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <RotateCcw className="w-3 h-3" /> Reativar
                               </button>
@@ -1533,14 +1533,14 @@ export const VideoStudioPage: React.FC = () => {
                               type="button"
                               onClick={() => void loadPool()}
                               aria-label="Atualizar status das contas IA"
-                              className="p-1 rounded bg-[#050c1d] border border-blue-500/25 text-[#38bdf8] hover:text-white cursor-pointer"
+                              className="p-1 rounded bg-slate-100 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/25 text-[#1877f2] dark:text-[#38bdf8] hover:text-blue-900 dark:hover:text-white cursor-pointer"
                             >
                               <RefreshCw className={`w-3 h-3 ${updatingPool ? 'animate-spin' : ''}`} />
                             </button>
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-2 gap-1 p-1 bg-[#050c1d] rounded-lg border border-blue-500/20">
+                        <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 dark:bg-[#050c1d] rounded-lg border border-slate-200 dark:border-blue-500/20">
                           <button
                             type="button"
                             disabled={updatingPool}
@@ -1549,7 +1549,7 @@ export const VideoStudioPage: React.FC = () => {
                             className={`py-1.5 px-2 rounded text-[11px] font-extrabold flex items-center justify-center gap-1 cursor-pointer ${
                               pool?.strategy !== 'failover'
                                 ? 'bg-[#1d4ed8] text-white'
-                                : 'text-slate-300 hover:text-white'
+                                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                             }`}
                           >
                             <Shuffle className="w-3 h-3" /> Rodízio
@@ -1562,7 +1562,7 @@ export const VideoStudioPage: React.FC = () => {
                             className={`py-1.5 px-2 rounded text-[11px] font-extrabold flex items-center justify-center gap-1 cursor-pointer ${
                               pool?.strategy === 'failover'
                                 ? 'bg-[#1d4ed8] text-white'
-                                : 'text-slate-300 hover:text-white'
+                                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                             }`}
                           >
                             <ShieldCheck className="w-3 h-3" /> Failover
@@ -1577,12 +1577,12 @@ export const VideoStudioPage: React.FC = () => {
                               aria-pressed={preferredAccountId === 'auto'}
                               className={`p-2 rounded-lg border text-left text-[11px] cursor-pointer ${
                                 preferredAccountId === 'auto'
-                                  ? 'bg-blue-600/20 border-[#38bdf8] text-white'
-                                  : 'bg-[#050c1d] border-blue-500/20 text-slate-300'
+                                  ? 'bg-blue-50 border-[#1877f2] text-blue-950 dark:bg-blue-600/20 dark:border-[#38bdf8] dark:text-white'
+                                  : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-[#050c1d] dark:border-blue-500/20 dark:text-slate-300'
                               }`}
                             >
                               <div className="font-extrabold">Automático</div>
-                              <div className="text-[10px] text-slate-400">
+                              <div className="text-[10px] text-slate-500 dark:text-slate-400">
                                 {pool.availableAccounts}/{pool.totalAccounts} ativa(s)
                               </div>
                             </button>
@@ -1594,18 +1594,18 @@ export const VideoStudioPage: React.FC = () => {
                                 aria-pressed={preferredAccountId === acc.id}
                                 className={`p-2 rounded-lg border text-left text-[11px] cursor-pointer ${
                                   preferredAccountId === acc.id
-                                    ? 'bg-blue-600/20 border-[#38bdf8] text-white'
-                                    : 'bg-[#050c1d] border-blue-500/20 text-slate-300'
+                                    ? 'bg-blue-50 border-[#1877f2] text-blue-950 dark:bg-blue-600/20 dark:border-[#38bdf8] dark:text-white'
+                                    : 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-[#050c1d] dark:border-blue-500/20 dark:text-slate-300'
                                 }`}
                               >
                                 <div className="font-extrabold truncate">{acc.label}</div>
                                 <div
                                   className={`text-[10px] tabular-nums ${
                                     acc.status === 'disponivel'
-                                      ? 'text-[#4ade80]'
+                                      ? 'text-emerald-600 dark:text-[#4ade80]'
                                       : acc.status === 'erro_autenticacao'
-                                        ? 'text-red-400'
-                                        : 'text-[#fde047]'
+                                        ? 'text-red-600 dark:text-red-400'
+                                        : 'text-amber-600 dark:text-[#fde047]'
                                   }`}
                                 >
                                   {acc.status === 'disponivel'
@@ -1618,8 +1618,8 @@ export const VideoStudioPage: React.FC = () => {
                             ))}
                           </div>
                         ) : (
-                          <p className="text-[11px] text-slate-400">
-                            Cadastre <code className="text-[#38bdf8]">GEMINI_API_KEY</code> nos segredos do servidor para usar Vídeo IA 4K.
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            Cadastre <code className="text-[#1877f2] dark:text-[#38bdf8]">GEMINI_API_KEY</code> nos segredos do servidor para usar Vídeo IA 4K.
                           </p>
                         )}
                       </div>
@@ -1667,13 +1667,13 @@ export const VideoStudioPage: React.FC = () => {
         </form>
 
         {/* Right Column: Cinema Monitor + Unified 3-Tab Action Dock */}
-        <div className="lg:col-span-7 lg:sticky lg:top-24 bg-[#09132b] p-5 rounded-xl border border-blue-500/20 flex flex-col space-y-4">
+        <div className="lg:col-span-7 lg:sticky lg:top-24 bg-white dark:bg-[#09132b] p-5 rounded-xl border border-slate-200 dark:border-blue-500/20 shadow-sm flex flex-col space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-300 flex items-center gap-2">
-              <Play className="w-3.5 h-3.5 text-[#38bdf8]" />
+            <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-2">
+              <Play className="w-3.5 h-3.5 text-[#1877f2] dark:text-[#38bdf8]" />
               <span>Monitor</span>
             </h2>
-            <span className="text-xs font-bold text-[#4ade80] tabular-nums">
+            <span className="text-xs font-bold text-emerald-600 dark:text-[#4ade80] tabular-nums">
               {activeClip
                 ? `${activeClip.resolutionLabel} · ${activeClip.aspectRatio} · ${activeClip.duration}`
                 : `${currentDimsLabel} · ${formatMode === 'both' ? '9:16 + 16:9' : previewAspectRatio} · ${duration}`}
@@ -1683,14 +1683,14 @@ export const VideoStudioPage: React.FC = () => {
           {errorMessage && (
             <div
               role="alert"
-              className="p-3.5 rounded-lg bg-red-950/60 border border-red-500/45 text-red-100 flex items-start gap-3"
+              className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-red-900 dark:bg-red-950/60 dark:border-red-500/45 dark:text-red-100 flex items-start gap-3"
             >
-              <AlertTriangle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
+              <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
               <div className="space-y-2 text-xs leading-relaxed w-full">
-                <div className="font-extrabold text-white">Não foi possível gerar o vídeo</div>
+                <div className="font-extrabold text-red-950 dark:text-white">Não foi possível gerar o vídeo</div>
                 <p>{errorMessage}</p>
                 {lastFailoverTrail.length > 0 && (
-                  <div className="text-[11px] text-red-200/90 space-y-0.5">
+                  <div className="text-[11px] text-red-700 dark:text-red-200/90 space-y-0.5">
                     {lastFailoverTrail.map((step, i) => (
                       <div key={`${step.accountId}-${i}`}>
                         • {step.accountLabel}: {step.reason || 'Falha na requisição'}
@@ -1712,7 +1712,7 @@ export const VideoStudioPage: React.FC = () => {
           )}
 
           {/* Crisp Cinema Monitor Stage */}
-          <div className="rounded-lg bg-[#030814] border border-blue-500/25 p-3 sm:p-4 flex items-center justify-center min-h-[340px]">
+          <div className="rounded-lg bg-[#030814] border border-slate-800 dark:border-blue-500/25 p-3 sm:p-4 flex items-center justify-center min-h-[340px]">
             {isGenerating ? (
               <div className="text-center space-y-3 py-8 max-w-sm w-full">
                 <RefreshCw className="w-8 h-8 text-[#38bdf8] animate-spin mx-auto" />
@@ -1838,11 +1838,11 @@ export const VideoStudioPage: React.FC = () => {
           </div>
 
           {/* Unified 3-Tab Output Dock (Promo Kit · Facebook Export · Session & Cache) */}
-          <div className="pt-2 border-t border-blue-500/20 space-y-4">
+          <div className="pt-2 border-t border-slate-200 dark:border-blue-500/20 space-y-4">
             <div
               role="tablist"
               aria-label="Ações do vídeo gerado"
-              className="grid grid-cols-3 gap-1.5 p-1 bg-[#050c1d] rounded-lg border border-blue-500/20"
+              className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 dark:bg-[#050c1d] rounded-lg border border-slate-200 dark:border-blue-500/20"
             >
               <button
                 type="button"
@@ -1853,7 +1853,7 @@ export const VideoStudioPage: React.FC = () => {
                 className={`py-2 px-2 rounded-md text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                   activeDockTab === 'promo'
                     ? 'bg-emerald-600 text-white'
-                    : 'text-slate-300 hover:text-white hover:bg-white/5'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/70 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/5'
                 }`}
               >
                 <Package className="w-3.5 h-3.5 shrink-0" />
@@ -1869,7 +1869,7 @@ export const VideoStudioPage: React.FC = () => {
                 className={`py-2 px-2 rounded-md text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                   activeDockTab === 'facebook'
                     ? 'bg-[#1877F2] text-white'
-                    : 'text-slate-300 hover:text-white hover:bg-white/5'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/70 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/5'
                 }`}
               >
                 <Facebook className="w-3.5 h-3.5 shrink-0" />
@@ -1885,7 +1885,7 @@ export const VideoStudioPage: React.FC = () => {
                 className={`py-2 px-2 rounded-md text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
                   activeDockTab === 'history'
                     ? 'bg-[#1d4ed8] text-white'
-                    : 'text-slate-300 hover:text-white hover:bg-white/5'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/70 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/5'
                 }`}
               >
                 <History className="w-3.5 h-3.5 shrink-0" />
@@ -1929,14 +1929,14 @@ export const VideoStudioPage: React.FC = () => {
             {activeDockTab === 'history' && (
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="text-slate-300 font-semibold">
+                  <span className="text-slate-600 dark:text-slate-300 font-semibold">
                     Últimos {MAX_SESSION_VIDEO_CLIPS} vídeos mantidos em cache leve do navegador.
                   </span>
                   <button
                     type="button"
                     data-testid="clear-video-cache-btn"
                     onClick={handleClearVideoCache}
-                    className="text-[11px] font-bold text-slate-300 hover:text-white bg-[#050c1d] hover:bg-red-950/50 border border-blue-500/25 hover:border-red-400/40 px-2.5 py-1.5 rounded-md inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="text-[11px] font-bold text-slate-600 hover:text-red-700 dark:text-slate-300 dark:hover:text-white bg-slate-100 hover:bg-red-50 dark:bg-[#050c1d] dark:hover:bg-red-950/50 border border-slate-200 dark:border-blue-500/25 hover:border-red-300 dark:hover:border-red-400/40 px-2.5 py-1.5 rounded-md inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Trash2 className="w-3 h-3 text-slate-400" />
                     Limpar Cache
@@ -1944,7 +1944,7 @@ export const VideoStudioPage: React.FC = () => {
                 </div>
 
                 {clipsHistory.length === 0 ? (
-                  <p className="text-xs text-slate-400 bg-[#050c1d] rounded-lg p-4 border border-blue-500/15 text-center">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-[#050c1d] rounded-lg p-4 border border-slate-200 dark:border-blue-500/15 text-center">
                     Seus vídeos gerados aparecerão aqui para rever ou baixar com 1 clique.
                   </p>
                 ) : (
@@ -1956,8 +1956,8 @@ export const VideoStudioPage: React.FC = () => {
                         onClick={() => setActiveClip(clip)}
                         className={`rounded-lg overflow-hidden border text-left transition-colors cursor-pointer ${
                           activeClip?.id === clip.id
-                            ? 'border-[#38bdf8] bg-blue-950/50'
-                            : 'border-blue-500/20 bg-[#050c1d] hover:border-blue-400/50'
+                            ? 'border-[#1877f2] bg-blue-50 dark:border-[#38bdf8] dark:bg-blue-950/50'
+                            : 'border-slate-200 bg-slate-50 hover:border-blue-400 dark:border-blue-500/20 dark:bg-[#050c1d] dark:hover:border-blue-400/50'
                         }`}
                       >
                         <div className="aspect-video bg-black relative overflow-hidden">
@@ -1971,9 +1971,9 @@ export const VideoStudioPage: React.FC = () => {
                             {clip.aspectRatio} · {clip.duration}
                           </span>
                         </div>
-                        <div className="px-2 py-1.5 text-[10.5px] text-slate-300 flex items-center justify-between gap-1 tabular-nums">
+                        <div className="px-2 py-1.5 text-[10.5px] text-slate-700 dark:text-slate-300 flex items-center justify-between gap-1 tabular-nums">
                           <span className="truncate font-bold">{clip.resolutionLabel}</span>
-                          <span className="text-slate-400 shrink-0">{clip.createdAt}</span>
+                          <span className="text-slate-500 dark:text-slate-400 shrink-0">{clip.createdAt}</span>
                         </div>
                       </button>
                     ))}

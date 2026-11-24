@@ -99,18 +99,18 @@ export const LoginPage: React.FC = () => {
       <button
         type="button"
         onClick={() => navigate('/')}
-        className="text-xs font-bold text-[#38bdf8] hover:text-white flex items-center gap-1.5 cursor-pointer"
+        className="text-xs font-bold text-blue-700 dark:text-[#38bdf8] hover:text-slate-900 dark:hover:text-white flex items-center gap-1.5 cursor-pointer"
       >
         <ArrowLeft className="w-3.5 h-3.5" /> Voltar ao Início
       </button>
 
-      <div className="bg-[#09132b] p-7 sm:p-8 rounded-3xl shadow-2xl border border-blue-500/30 space-y-6">
+      <div className="bg-white dark:bg-[#09132b] p-7 sm:p-8 rounded-3xl shadow-xl dark:shadow-2xl border border-slate-200 dark:border-blue-500/30 space-y-6">
         <div className="text-center space-y-2">
           <div className="w-12 h-12 bg-[#1877f2] text-white rounded-2xl flex items-center justify-center mx-auto shadow-lg">
             <Truck className="w-6 h-6" />
           </div>
-          <h1 className="text-2xl font-black text-white">Acessar a Plataforma</h1>
-          <p className="text-xs text-slate-300">
+          <h1 className="text-2xl font-black text-slate-900 dark:text-white">Acessar a Plataforma</h1>
+          <p className="text-xs text-slate-600 dark:text-slate-300">
             Entre com sua conta para acessar menus e ferramentas exclusivas do seu perfil.
           </p>
         </div>
@@ -119,16 +119,16 @@ export const LoginPage: React.FC = () => {
           <div
             role="status"
             data-testid="login-redirect-notice"
-            className="rounded-2xl bg-amber-500/12 border border-amber-400/40 px-4 py-3 text-xs text-amber-100 flex items-start gap-2.5"
+            className="rounded-2xl bg-amber-50 dark:bg-amber-500/12 border border-amber-300 dark:border-amber-400/40 px-4 py-3 text-xs text-amber-900 dark:text-amber-100 flex items-start gap-2.5"
           >
-            <ShieldAlert className="w-4 h-4 text-[#fde047] shrink-0 mt-0.5" />
+            <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-[#fde047] shrink-0 mt-0.5" />
             <div className="space-y-0.5">
-              <div className="font-extrabold text-[#fde047]">
+              <div className="font-extrabold text-amber-800 dark:text-[#fde047]">
                 {redirectReason === 'revenda_required'
                   ? 'Permissão de Revenda Obrigatória'
                   : 'Autenticação Necessária'}
               </div>
-              <p className="text-[11.5px] text-amber-100/90 leading-relaxed">
+              <p className="text-[11.5px] text-amber-800/90 dark:text-amber-100/90 leading-relaxed">
                 {redirectReason === 'revenda_required'
                   ? 'Você foi redirecionado porque o painel de gerenciamento de anúncios é exclusivo para contas com perfil Revenda. Entre com uma conta Revenda para continuar.'
                   : 'Você foi redirecionado porque é necessário estar logado com uma conta de perfil Revenda para acessar o painel de gerenciamento de anúncios.'}
@@ -139,7 +139,7 @@ export const LoginPage: React.FC = () => {
 
         <form onSubmit={handleLogin} className="space-y-4">
           <div className="space-y-1.5">
-            <label htmlFor="login-email" className="text-xs font-bold text-slate-200">
+            <label htmlFor="login-email" className="text-xs font-bold text-slate-700 dark:text-slate-200">
               E-mail
             </label>
             <div className="relative">
@@ -150,14 +150,14 @@ export const LoginPage: React.FC = () => {
                 placeholder="seu@email.com.br"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full bg-[#050c1d] border border-blue-500/30 rounded-xl pl-10 pr-4 py-3 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-[#38bdf8]"
+                className="w-full bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/30 rounded-xl pl-10 pr-4 py-3 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-blue-500 dark:focus:border-[#38bdf8]"
                 required
               />
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="login-senha" className="text-xs font-bold text-slate-200">
+            <label htmlFor="login-senha" className="text-xs font-bold text-slate-700 dark:text-slate-200">
               Senha
             </label>
             <div className="relative">
@@ -168,7 +168,7 @@ export const LoginPage: React.FC = () => {
                 placeholder="••••••••"
                 value={senha}
                 onChange={(e) => setSenha(e.target.value)}
-                className="w-full bg-[#050c1d] border border-blue-500/30 rounded-xl pl-10 pr-4 py-3 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-[#38bdf8]"
+                className="w-full bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/30 rounded-xl pl-10 pr-4 py-3 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-blue-500 dark:focus:border-[#38bdf8]"
                 required
               />
             </div>
@@ -177,9 +177,9 @@ export const LoginPage: React.FC = () => {
           {errorMsg && (
             <div
               role="alert"
-              className="rounded-xl bg-red-950/60 border border-red-500/45 px-3.5 py-2.5 text-xs text-red-100 flex items-start gap-2"
+              className="rounded-xl bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-500/45 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-100 flex items-start gap-2"
             >
-              <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+              <AlertTriangle className="w-4 h-4 text-red-500 dark:text-red-400 shrink-0 mt-0.5" />
               <span>{errorMsg}</span>
             </div>
           )}
@@ -194,9 +194,9 @@ export const LoginPage: React.FC = () => {
         </form>
 
         {/* Quick Demo Switcher */}
-        <div className="pt-4 border-t border-blue-500/20 space-y-3">
-          <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
-            <ShieldCheck className="w-3.5 h-3.5 text-[#38bdf8]" />
+        <div className="pt-4 border-t border-slate-200 dark:border-blue-500/20 space-y-3">
+          <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <ShieldCheck className="w-3.5 h-3.5 text-blue-600 dark:text-[#38bdf8]" />
             <span>Testar Perfis de Acesso Rapidamente</span>
           </div>
           <div className="grid grid-cols-2 gap-2">
@@ -205,22 +205,22 @@ export const LoginPage: React.FC = () => {
                 key={item.role}
                 type="button"
                 onClick={() => handleQuickRole(item.role)}
-                className="p-2.5 rounded-xl bg-[#050c1d] hover:bg-blue-950/60 border border-blue-500/25 text-left transition cursor-pointer"
+                className="p-2.5 rounded-xl bg-slate-50 hover:bg-blue-50 dark:bg-[#050c1d] dark:hover:bg-blue-950/60 border border-slate-200 dark:border-blue-500/25 text-left transition cursor-pointer"
               >
-                <div className="text-xs font-extrabold text-white">{item.label}</div>
-                <div className="text-[10.5px] text-slate-400">{item.desc}</div>
+                <div className="text-xs font-extrabold text-slate-900 dark:text-white">{item.label}</div>
+                <div className="text-[10.5px] text-slate-500 dark:text-slate-400">{item.desc}</div>
               </button>
             ))}
           </div>
         </div>
 
         <div className="text-center pt-2">
-          <p className="text-xs text-slate-300">
+          <p className="text-xs text-slate-600 dark:text-slate-300">
             Não tem uma conta?{' '}
             <button
               type="button"
               onClick={() => navigate('/cadastro')}
-              className="text-[#4ade80] font-bold hover:underline cursor-pointer"
+              className="text-emerald-700 dark:text-[#4ade80] font-bold hover:underline cursor-pointer"
             >
               Cadastre-se grátis e vincule suas redes
             </button>

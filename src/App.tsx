@@ -7,6 +7,8 @@ import { ToastContainer } from './components/ToastContainer';
 import { Megaphone, X, Lock, ShieldAlert, LogIn, UserPlus, ArrowLeft } from 'lucide-react';
 import { routeLoaders, scheduleIdleRoutePrefetch } from './utils/routePrefetch';
 import { checkRouteAccess } from './utils/accessControl';
+import { RouteLoadingSkeleton } from './components/PageSkeleton';
+import { applyDynamicSeoMeta, resolveRouteSeoMeta } from './utils/dynamicSeo';
 
 // Keep Home eager for fastest initial paint; lazy-load all other routes on demand
 import { Home } from './pages/Home';
@@ -41,6 +43,9 @@ const AdminDesenvolvedor = lazy(() =>
   routeLoaders['admin-desenvolvedor']().then((m) => ({ default: m.AdminDesenvolvedor }))
 );
 const AdminDivulgacao = lazy(() => routeLoaders['admin-divulgacao']().then((m) => ({ default: m.AdminDivulgacao })));
+const AdminPublicidade = lazy(() =>
+  routeLoaders['admin-publicidade']().then((m) => ({ default: m.AdminPublicidade }))
+);
 const AdminCartaAvaliacao = lazy(() =>
   routeLoaders['admin-carta-avaliacao']().then((m) => ({ default: m.AdminCartaAvaliacao }))
 );
@@ -66,19 +71,10 @@ const InstitutionalPage = lazy(() =>
   routeLoaders.institutional().then((m) => ({ default: m.InstitutionalPage }))
 );
 
-const RouteLoadingFallback: React.FC = () => (
-  <div
-    role="status"
-    aria-label="Carregando página"
-    className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 flex flex-col items-center justify-center gap-3 text-slate-300"
-  >
-    <div className="w-8 h-8 rounded-full border-3 border-blue-500/30 border-t-[#38bdf8] animate-spin" />
-    <span className="text-xs font-bold tracking-wide text-slate-300">Carregando...</span>
-  </div>
-);
+// Route-aware skeleton fallback replaces the generic spinner during lazy page loading
 
 const RouterContent: React.FC = () => {
-  const { activeRoute, navigate, showToast, globalBanner, currentUser, userRole } = useApp();
+  const { activeRoute, navigate, showToast, globalBanner, currentUser, userRole, trucks, siteSettings } = useApp();
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const [cookiesAccepted, setCookiesAccepted] = useState(
     () => localStorage.getItem('cv_cookie_consent') === 'true'
@@ -106,9 +102,20 @@ const RouterContent: React.FC = () => {
     setCookiesAccepted(true);
   }, []);
 
-  const rawRoute = activeRoute || window.location.pathname;
+  const rawRoute = activeRoute || window.location.pathname + window.location.search;
   const currentPath = rawRoute.split('?')[0];
   const routeAccess = checkRouteAccess(currentPath, currentUser, userRole);
+
+  // Dynamic SEO engine: injects optimized <title>, description, canonical, robots, OG/Twitter & JSON-LD per route
+  useEffect(() => {
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://caminhoesavenda.com';
+    const seoMeta = resolveRouteSeoMeta(rawRoute, {
+      origin,
+      trucks,
+      siteSettings,
+    });
+    applyDynamicSeoMeta(seoMeta);
+  }, [rawRoute, trucks, siteSettings]);
 
   // Automatic redirect for granularly protected routes (e.g., /painel/anuncios -> /login)
   useEffect(() => {
@@ -143,20 +150,20 @@ const RouterContent: React.FC = () => {
           data-testid="route-access-guard"
           className="max-w-xl mx-auto px-4 py-16"
         >
-          <div className="bg-[#09132b] border border-blue-500/35 rounded-3xl p-8 text-center space-y-5 shadow-2xl">
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-blue-600/20 border border-blue-400/35 flex items-center justify-center">
+          <div className="bg-white dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/35 rounded-3xl p-8 text-center space-y-5 shadow-xl dark:shadow-2xl">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-blue-50 dark:bg-blue-600/20 border border-blue-200 dark:border-blue-400/35 flex items-center justify-center">
               {routeAccess.reason === 'unauthenticated' ? (
-                <Lock className="w-7 h-7 text-[#38bdf8]" />
+                <Lock className="w-7 h-7 text-[#1d4ed8] dark:text-[#38bdf8]" />
               ) : (
-                <ShieldAlert className="w-7 h-7 text-[#fde047]" />
+                <ShieldAlert className="w-7 h-7 text-amber-600 dark:text-[#fde047]" />
               )}
             </div>
             <div className="space-y-2">
-              <span className="inline-block text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-md bg-blue-950/80 border border-blue-500/30 text-[#38bdf8]">
+              <span className="inline-block text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-md bg-blue-50 dark:bg-blue-950/80 border border-blue-200 dark:border-blue-500/30 text-[#1d4ed8] dark:text-[#38bdf8]">
                 Perfil necessário: {routeAccess.requiredRolesLabel}
               </span>
-              <h1 className="text-xl sm:text-2xl font-black text-white">{routeAccess.title}</h1>
-              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+              <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">{routeAccess.title}</h1>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                 {routeAccess.description}
               </p>
             </div>
@@ -190,7 +197,7 @@ const RouterContent: React.FC = () => {
               <button
                 type="button"
                 onClick={() => navigate('/')}
-                className="px-4 py-3 rounded-xl bg-[#050c1d] hover:bg-slate-800 border border-blue-500/30 text-slate-200 text-xs font-bold cursor-pointer"
+                className="px-4 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#050c1d] dark:hover:bg-slate-800 border border-slate-200 dark:border-blue-500/30 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
               >
                 Ir para o Início
               </button>
@@ -235,6 +242,7 @@ const RouterContent: React.FC = () => {
     if (currentPath === '/admin/assistente') return <AdminAssistente />;
     if (currentPath === '/admin/desenvolvedor') return <AdminDesenvolvedor />;
     if (currentPath === '/admin/divulgacao') return <AdminDivulgacao />;
+    if (currentPath === '/admin/publicidade') return <AdminPublicidade />;
     if (currentPath === '/admin/carta-avaliacao') return <AdminCartaAvaliacao />;
     if (currentPath === '/admin/guia-video') return <AdminVideoGuide />;
     if (currentPath.startsWith('/institucional/')) {
@@ -252,15 +260,15 @@ const RouterContent: React.FC = () => {
         : 'bg-[#1d4ed8] text-white border-blue-400/40';
 
   return (
-    <div className="flex flex-col min-h-screen bg-[#040a18]">
+    <div className="flex flex-col min-h-screen bg-white text-slate-900 dark:bg-[#040a18] dark:text-white transition-colors duration-150">
       <Header />
       {globalBanner.ativo && !bannerDismissed && (
         <div
           role="region"
           aria-label="Aviso promocional do portal"
-          className={`border-b px-4 py-2 ${bannerThemeClass}`}
+          className={`border-b py-2 ${bannerThemeClass}`}
         >
-          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3 text-xs font-bold">
+          <div className="site-container flex flex-wrap items-center justify-between gap-3 text-xs font-bold">
             <div className="flex items-center gap-2">
               <Megaphone className="w-4 h-4 shrink-0" />
               <span>{globalBanner.titulo}</span>
@@ -291,7 +299,7 @@ const RouterContent: React.FC = () => {
       )}
       {currentPath !== '/' && <Navbar />}
       <main className="flex-1">
-        <Suspense fallback={<RouteLoadingFallback />}>{renderPage()}</Suspense>
+        <Suspense fallback={<RouteLoadingSkeleton pathname={currentPath} />}>{renderPage()}</Suspense>
       </main>
       <Footer cookiesAccepted={cookiesAccepted} onAcceptCookies={handleAcceptCookies} />
       <ToastContainer />

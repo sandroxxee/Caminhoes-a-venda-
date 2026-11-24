@@ -213,7 +213,9 @@ export function syncDocumentOpenGraphMeta(meta: TruckOpenGraphMetadata): void {
   };
 
   upsertMeta('name', 'description', meta.description);
-  upsertMeta('property', 'og:type', 'website');
+  upsertMeta('name', 'robots', 'index, follow');
+  upsertMeta('property', 'og:type', 'product');
+  upsertMeta('property', 'og:locale', 'pt_BR');
   upsertMeta('property', 'og:site_name', meta.siteName);
   upsertMeta('property', 'og:title', meta.title);
   upsertMeta('property', 'og:description', meta.description);
@@ -226,7 +228,20 @@ export function syncDocumentOpenGraphMeta(meta: TruckOpenGraphMetadata): void {
   upsertMeta('name', 'twitter:description', meta.description);
   upsertMeta('name', 'twitter:image', meta.imageUrl);
 
-  const scriptId = 'truck-og-jsonld';
+  let canonicalEl = document.head.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+  if (!canonicalEl) {
+    canonicalEl = document.createElement('link');
+    canonicalEl.setAttribute('rel', 'canonical');
+    document.head.appendChild(canonicalEl);
+  }
+  canonicalEl.setAttribute('href', meta.url);
+
+  const legacyScript = document.getElementById('truck-og-jsonld');
+  if (legacyScript && legacyScript.parentNode) {
+    legacyScript.parentNode.removeChild(legacyScript);
+  }
+
+  const scriptId = 'dynamic-seo-jsonld';
   let script = document.getElementById(scriptId) as HTMLScriptElement | null;
   if (!script) {
     script = document.createElement('script');

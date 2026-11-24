@@ -199,9 +199,9 @@ export const AdminCartaAvaliacao: React.FC = () => {
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+    <div className="site-container py-8 space-y-6">
       {/* Header (Hidden when printing) */}
-      <div className="no-print flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-[#0b162f] p-6 rounded-3xl border border-blue-500/25">
+      <div className="no-print flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white dark:bg-[#0b162f] p-6 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm dark:shadow-none">
         <div className="flex items-center gap-4">
           <div className="w-14 h-14 flex items-center justify-center shrink-0">
             <Icon3DAdminShield className="w-13 h-13" />
@@ -210,14 +210,14 @@ export const AdminCartaAvaliacao: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate('/admin')}
-              className="text-[13px] font-bold text-[#38bdf8] hover:text-white flex items-center gap-1 mb-0.5 cursor-pointer transition-colors"
+              className="text-[13px] font-bold text-[#1877f2] dark:text-[#38bdf8] hover:underline flex items-center gap-1 mb-0.5 cursor-pointer transition-colors"
             >
               <ArrowLeft className="w-3.5 h-3.5" /> Voltar ao Admin
             </button>
-            <h1 className="text-xl sm:text-2xl font-black text-white text-crisp">
+            <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white text-crisp">
               Carta de Avaliação Bancária & PDF de Anúncios
             </h1>
-            <p className="text-[13px] text-slate-200 font-medium max-w-2xl">
+            <p className="text-[13px] text-slate-600 dark:text-slate-200 font-medium max-w-2xl">
               Emita laudos de avaliação aceitos por bancos e consórcios em PDF/Impressão e exporte fichas individuais ou catálogo completo dos anúncios.
             </p>
           </div>
@@ -226,7 +226,7 @@ export const AdminCartaAvaliacao: React.FC = () => {
         <div
           role="tablist"
           aria-label="Tipo de documento PDF"
-          className="flex items-center gap-1.5 bg-[#060f24] p-1.5 rounded-2xl border border-blue-500/25 shrink-0"
+          className="flex items-center gap-1.5 bg-slate-100 dark:bg-[#060f24] p-1.5 rounded-2xl border border-slate-200 dark:border-blue-500/25 shrink-0"
         >
           <button
             type="button"
@@ -236,7 +236,7 @@ export const AdminCartaAvaliacao: React.FC = () => {
             className={`px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
               activeTab === 'carta'
                 ? 'bg-[#1877f2] text-white shadow'
-                : 'text-slate-300 hover:text-white'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             <Landmark className="w-4 h-4" />
@@ -250,7 +250,7 @@ export const AdminCartaAvaliacao: React.FC = () => {
             className={`px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
               activeTab === 'anuncios_pdf'
                 ? 'bg-[#1877f2] text-white shadow'
-                : 'text-slate-300 hover:text-white'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             <FileText className="w-4 h-4" />
@@ -268,11 +268,11 @@ export const AdminCartaAvaliacao: React.FC = () => {
             {/* LEFT FORM (6 cols, hidden on print) */}
             <section
               aria-label="Formulário da carta de avaliação bancária"
-              className="no-print xl:col-span-6 bg-[#0b162f] rounded-3xl border border-blue-500/25 p-5 sm:p-6 space-y-5"
+              className="no-print xl:col-span-6 bg-white dark:bg-[#0b162f] rounded-3xl border border-slate-200 dark:border-blue-500/25 p-5 sm:p-6 space-y-5 shadow-sm dark:shadow-none"
             >
               {/* Auto-fill from catalog truck */}
-              <div className="bg-[#060f24] p-4 rounded-2xl border border-blue-500/25 space-y-2">
-                <label htmlFor="prefill-truck" className="text-xs font-extrabold text-[#38bdf8] block">
+              <div className="bg-slate-50 dark:bg-[#060f24] p-4 rounded-2xl border border-slate-200 dark:border-blue-500/25 space-y-2">
+                <label htmlFor="prefill-truck" className="text-xs font-extrabold text-[#1877f2] dark:text-[#38bdf8] block">
                   Preencher automaticamente a partir de um anúncio cadastrado
                 </label>
                 <div className="flex gap-2">
@@ -280,7 +280,7 @@ export const AdminCartaAvaliacao: React.FC = () => {
                     id="prefill-truck"
                     value={form.truckId || ''}
                     onChange={(e) => handleLoadFromTruck(e.target.value)}
-                    className="flex-1 bg-[#0b162f] border border-blue-500/30 rounded-xl px-3.5 py-2.5 text-xs text-white cursor-pointer"
+                    className="flex-1 bg-white dark:bg-[#0b162f] border border-slate-300 dark:border-blue-500/30 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-white cursor-pointer"
                   >
                     <option value="">Selecionar veículo do catálogo...</option>
                     {trucks.map((t) => (
@@ -298,7 +298,7 @@ export const AdminCartaAvaliacao: React.FC = () => {
                       }))
                     }
                     title="Gerar novo protocolo"
-                    className="px-3 py-2 rounded-xl bg-[#0b162f] hover:bg-white/10 border border-blue-500/30 text-slate-200 cursor-pointer"
+                    className="px-3 py-2 rounded-xl bg-white dark:bg-[#0b162f] hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/30 text-slate-700 dark:text-slate-200 cursor-pointer"
                   >
                     <RotateCcw className="w-4 h-4" />
                   </button>
@@ -307,13 +307,13 @@ export const AdminCartaAvaliacao: React.FC = () => {
 
               {/* Section A: Bank & Protocol */}
               <div className="space-y-3">
-                <h2 className="text-sm font-extrabold text-white border-b border-blue-900/60 pb-2">
+                <h2 className="text-sm font-extrabold text-slate-900 dark:text-white border-b border-slate-200 dark:border-blue-900/60 pb-2">
                   1. Instituição Financeira & Protocolo
                 </h2>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="space-y-1">
-                    <label htmlFor="lav-protocolo" className="text-[11px] font-bold text-slate-200">
+                    <label htmlFor="lav-protocolo" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
                       Nº do Laudo / Protocolo
                     </label>
                     <input
@@ -321,11 +321,11 @@ export const AdminCartaAvaliacao: React.FC = () => {
                       type="text"
                       value={form.protocolo}
                       onChange={(e) => setForm({ ...form, protocolo: e.target.value })}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white font-mono"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white font-mono"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="lav-data" className="text-[11px] font-bold text-slate-200">
+                    <label htmlFor="lav-data" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
                       Data de Emissão
                     </label>
                     <input
@@ -333,11 +333,11 @@ export const AdminCartaAvaliacao: React.FC = () => {
                       type="date"
                       value={form.dataEmissao}
                       onChange={(e) => setForm({ ...form, dataEmissao: e.target.value })}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="lav-validade" className="text-[11px] font-bold text-slate-200">
+                    <label htmlFor="lav-validade" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
                       Validade (dias)
                     </label>
                     <input
@@ -347,14 +347,14 @@ export const AdminCartaAvaliacao: React.FC = () => {
                       max={180}
                       value={form.validadeDias}
                       onChange={(e) => setForm({ ...form, validadeDias: Number(e.target.value) })}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white tabular-nums"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white tabular-nums"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
-                    <label htmlFor="lav-banco-preset" className="text-[11px] font-bold text-slate-200">
+                    <label htmlFor="lav-banco-preset" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
                       Banco / Financeira Destinatária
                     </label>
                     <select
@@ -365,7 +365,7 @@ export const AdminCartaAvaliacao: React.FC = () => {
                           setForm({ ...form, bancoDestinatario: e.target.value });
                         }
                       }}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white cursor-pointer"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white cursor-pointer"
                     >
                       {BANK_PRESETS.map((bank) => (
                         <option key={bank} value={bank}>
@@ -377,7 +377,7 @@ export const AdminCartaAvaliacao: React.FC = () => {
                   </div>
 
                   <div className="space-y-1">
-                    <label htmlFor="lav-banco-text" className="text-[11px] font-bold text-slate-200">
+                    <label htmlFor="lav-banco-text" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
                       Nome do Banco no Documento
                     </label>
                     <input
@@ -385,14 +385,14 @@ export const AdminCartaAvaliacao: React.FC = () => {
                       type="text"
                       value={form.bancoDestinatario}
                       onChange={(e) => setForm({ ...form, bancoDestinatario: e.target.value })}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
-                    <label htmlFor="lav-agencia" className="text-[11px] font-bold text-slate-200">
+                    <label htmlFor="lav-agencia" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
                       A/C Agência / Gerente
                     </label>
                     <input
@@ -400,18 +400,18 @@ export const AdminCartaAvaliacao: React.FC = () => {
                       type="text"
                       value={form.agenciaGerente}
                       onChange={(e) => setForm({ ...form, agenciaGerente: e.target.value })}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="lav-finalidade" className="text-[11px] font-bold text-slate-200">
+                    <label htmlFor="lav-finalidade" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
                       Finalidade da Carta
                     </label>
                     <select
                       id="lav-finalidade"
                       value={form.finalidade}
                       onChange={(e) => setForm({ ...form, finalidade: e.target.value })}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white cursor-pointer"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white cursor-pointer"
                     >
                       {PURPOSE_PRESETS.map((p) => (
                         <option key={p} value={p}>
@@ -425,12 +425,12 @@ export const AdminCartaAvaliacao: React.FC = () => {
 
               {/* Section B: Evaluator & Proponent */}
               <div className="space-y-3">
-                <h2 className="text-sm font-extrabold text-white border-b border-blue-900/60 pb-2">
+                <h2 className="text-sm font-extrabold text-slate-900 dark:text-white border-b border-slate-200 dark:border-blue-900/60 pb-2">
                   2. Empresa Avaliadora & Proponente / Proprietário
                 </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="sm:col-span-2 space-y-1">
-                    <label htmlFor="lav-aval-nome" className="text-[11px] font-bold text-slate-200">
+                    <label htmlFor="lav-aval-nome" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
                       Razão Social Avaliadora
                     </label>
                     <input
@@ -438,11 +438,11 @@ export const AdminCartaAvaliacao: React.FC = () => {
                       type="text"
                       value={form.avaliadoraNome}
                       onChange={(e) => setForm({ ...form, avaliadoraNome: e.target.value })}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="lav-aval-cnpj" className="text-[11px] font-bold text-slate-200">
+                    <label htmlFor="lav-aval-cnpj" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
                       CNPJ Avaliadora
                     </label>
                     <input
@@ -450,14 +450,14 @@ export const AdminCartaAvaliacao: React.FC = () => {
                       type="text"
                       value={form.avaliadoraCnpj}
                       onChange={(e) => setForm({ ...form, avaliadoraCnpj: e.target.value })}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white tabular-nums"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white tabular-nums"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="space-y-1">
-                    <label htmlFor="lav-prop-nome" className="text-[11px] font-bold text-slate-200">
+                    <label htmlFor="lav-prop-nome" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
                       Nome / Razão Social Proponente *
                     </label>
                     <input
@@ -465,11 +465,11 @@ export const AdminCartaAvaliacao: React.FC = () => {
                       type="text"
                       value={form.proponenteNome}
                       onChange={(e) => setForm({ ...form, proponenteNome: e.target.value })}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="lav-prop-doc" className="text-[11px] font-bold text-slate-200">
+                    <label htmlFor="lav-prop-doc" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
                       CPF / CNPJ Proponente
                     </label>
                     <input
@@ -477,11 +477,11 @@ export const AdminCartaAvaliacao: React.FC = () => {
                       type="text"
                       value={form.proponenteDocumento}
                       onChange={(e) => setForm({ ...form, proponenteDocumento: e.target.value })}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white tabular-nums"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white tabular-nums"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="lav-prop-cidade" className="text-[11px] font-bold text-slate-200">
+                    <label htmlFor="lav-prop-cidade" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
                       Cidade / UF
                     </label>
                     <input
@@ -489,7 +489,7 @@ export const AdminCartaAvaliacao: React.FC = () => {
                       type="text"
                       value={form.proponenteCidadeUf}
                       onChange={(e) => setForm({ ...form, proponenteCidadeUf: e.target.value })}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                     />
                   </div>
                 </div>
@@ -497,88 +497,88 @@ export const AdminCartaAvaliacao: React.FC = () => {
 
               {/* Section C: Vehicle Full Specs */}
               <div className="space-y-3">
-                <h2 className="text-sm font-extrabold text-white border-b border-blue-900/60 pb-2">
+                <h2 className="text-sm font-extrabold text-slate-900 dark:text-white border-b border-slate-200 dark:border-blue-900/60 pb-2">
                   3. Identificação Documental do Veículo
                 </h2>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                   <div className="space-y-1">
-                    <label htmlFor="lav-marca" className="text-[11px] font-bold text-slate-200">Marca *</label>
+                    <label htmlFor="lav-marca" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">Marca *</label>
                     <input
                       id="lav-marca"
                       type="text"
                       value={form.marca}
                       onChange={(e) => setForm({ ...form, marca: e.target.value })}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="lav-modelo" className="text-[11px] font-bold text-slate-200">Modelo *</label>
+                    <label htmlFor="lav-modelo" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">Modelo *</label>
                     <input
                       id="lav-modelo"
                       type="text"
                       value={form.modelo}
                       onChange={(e) => setForm({ ...form, modelo: e.target.value })}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="lav-placa" className="text-[11px] font-bold text-slate-200">Placa (Mercosul)</label>
+                    <label htmlFor="lav-placa" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">Placa (Mercosul)</label>
                     <input
                       id="lav-placa"
                       type="text"
                       value={form.placa}
                       onChange={(e) => setForm({ ...form, placa: e.target.value.toUpperCase() })}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white font-mono uppercase"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white font-mono uppercase"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="lav-renavam" className="text-[11px] font-bold text-slate-200">RENAVAM</label>
+                    <label htmlFor="lav-renavam" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">RENAVAM</label>
                     <input
                       id="lav-renavam"
                       type="text"
                       value={form.renavam}
                       onChange={(e) => setForm({ ...form, renavam: e.target.value })}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white font-mono"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white font-mono"
                     />
                   </div>
                   <div className="sm:col-span-2 space-y-1">
-                    <label htmlFor="lav-chassi" className="text-[11px] font-bold text-slate-200">Chassi (VIN — 17 dígitos)</label>
+                    <label htmlFor="lav-chassi" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">Chassi (VIN — 17 dígitos)</label>
                     <input
                       id="lav-chassi"
                       type="text"
                       value={form.chassi}
                       onChange={(e) => setForm({ ...form, chassi: e.target.value.toUpperCase() })}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white font-mono uppercase"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white font-mono uppercase"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="lav-ano-fab" className="text-[11px] font-bold text-slate-200">Ano Fab.</label>
+                    <label htmlFor="lav-ano-fab" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">Ano Fab.</label>
                     <input
                       id="lav-ano-fab"
                       type="number"
                       value={form.anoFabricacao}
                       onChange={(e) => setForm({ ...form, anoFabricacao: Number(e.target.value) })}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white tabular-nums"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white tabular-nums"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="lav-ano-mod" className="text-[11px] font-bold text-slate-200">Ano Mod.</label>
+                    <label htmlFor="lav-ano-mod" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">Ano Mod.</label>
                     <input
                       id="lav-ano-mod"
                       type="number"
                       value={form.anoModelo}
                       onChange={(e) => setForm({ ...form, anoModelo: Number(e.target.value) })}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white tabular-nums"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white tabular-nums"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="lav-km" className="text-[11px] font-bold text-slate-200">Quilometragem</label>
+                    <label htmlFor="lav-km" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">Quilometragem</label>
                     <input
                       id="lav-km"
                       type="number"
                       value={form.quilometragem}
                       onChange={(e) => setForm({ ...form, quilometragem: Number(e.target.value) })}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white tabular-nums"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white tabular-nums"
                     />
                   </div>
                 </div>
@@ -586,43 +586,43 @@ export const AdminCartaAvaliacao: React.FC = () => {
 
               {/* Section D: Economic Valuation & Inspection */}
               <div className="space-y-3">
-                <h2 className="text-sm font-extrabold text-white border-b border-blue-900/60 pb-2">
+                <h2 className="text-sm font-extrabold text-slate-900 dark:text-white border-b border-slate-200 dark:border-blue-900/60 pb-2">
                   4. Avaliação Econômica (FIPE & Valor de Mercado) & Vistoria
                 </h2>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div className="space-y-1">
-                    <label htmlFor="lav-cod-fipe" className="text-[11px] font-bold text-slate-200">Código FIPE</label>
+                    <label htmlFor="lav-cod-fipe" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">Código FIPE</label>
                     <input
                       id="lav-cod-fipe"
                       type="text"
                       value={form.codigoFipe}
                       onChange={(e) => setForm({ ...form, codigoFipe: e.target.value })}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white font-mono"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white font-mono"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="lav-valor-fipe" className="text-[11px] font-bold text-slate-200">Valor FIPE (R$)</label>
+                    <label htmlFor="lav-valor-fipe" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">Valor FIPE (R$)</label>
                     <input
                       id="lav-valor-fipe"
                       type="number"
                       value={form.valorFipe}
                       onChange={(e) => setForm({ ...form, valorFipe: Number(e.target.value) })}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white tabular-nums"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white tabular-nums"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="lav-valor-mercado" className="text-[11px] font-bold text-[#4ade80]">Valor Avaliado (R$) *</label>
+                    <label htmlFor="lav-valor-mercado" className="text-[11px] font-bold text-emerald-700 dark:text-[#4ade80]">Valor Avaliado (R$) *</label>
                     <input
                       id="lav-valor-mercado"
                       type="number"
                       value={form.valorMercado}
                       onChange={(e) => setForm({ ...form, valorMercado: Number(e.target.value) })}
-                      className="w-full bg-[#060f24] border border-emerald-400/50 rounded-xl px-3 py-2 text-xs text-white font-bold tabular-nums"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-emerald-500 dark:border-emerald-400/50 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white font-bold tabular-nums"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="lav-liq" className="text-[11px] font-bold text-slate-200">Garantia / Liq. (%)</label>
+                    <label htmlFor="lav-liq" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">Garantia / Liq. (%)</label>
                     <input
                       id="lav-liq"
                       type="number"
@@ -630,24 +630,24 @@ export const AdminCartaAvaliacao: React.FC = () => {
                       max={100}
                       value={form.percentualLiquidacao}
                       onChange={(e) => setForm({ ...form, percentualLiquidacao: Number(e.target.value) })}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white tabular-nums"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white tabular-nums"
                     />
                   </div>
                 </div>
 
-                <div className="bg-[#060f24] px-3.5 py-2.5 rounded-xl border border-blue-500/25 text-xs text-slate-200">
-                  <span className="text-slate-400">Por extenso automático: </span>
-                  <span className="font-bold text-[#4ade80]">{metrics.valorPorExtenso}</span>
+                <div className="bg-slate-50 dark:bg-[#060f24] px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-blue-500/25 text-xs text-slate-700 dark:text-slate-200">
+                  <span className="text-slate-500 dark:text-slate-400">Por extenso automático: </span>
+                  <span className="font-bold text-emerald-700 dark:text-[#4ade80]">{metrics.valorPorExtenso}</span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
-                    <label htmlFor="lav-estado-geral" className="text-[11px] font-bold text-slate-200">Estado Geral</label>
+                    <label htmlFor="lav-estado-geral" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">Estado Geral</label>
                     <select
                       id="lav-estado-geral"
                       value={form.estadoGeral}
                       onChange={(e) => setForm({ ...form, estadoGeral: e.target.value as BankValuationLetter['estadoGeral'] })}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white cursor-pointer"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white cursor-pointer"
                     >
                       <option value="Excelente">Excelente</option>
                       <option value="Ótimo">Ótimo</option>
@@ -656,100 +656,100 @@ export const AdminCartaAvaliacao: React.FC = () => {
                     </select>
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="lav-pneus" className="text-[11px] font-bold text-slate-200">Pneus</label>
+                    <label htmlFor="lav-pneus" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">Pneus</label>
                     <input
                       id="lav-pneus"
                       type="text"
                       value={form.pneusEstado}
                       onChange={(e) => setForm({ ...form, pneusEstado: e.target.value })}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="lav-doc" className="text-[11px] font-bold text-slate-200">Situação Documental</label>
+                    <label htmlFor="lav-doc" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">Situação Documental</label>
                     <input
                       id="lav-doc"
                       type="text"
                       value={form.documentacaoStatus}
                       onChange={(e) => setForm({ ...form, documentacaoStatus: e.target.value })}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="lav-sinistro" className="text-[11px] font-bold text-slate-200">Sinistros / Leilão</label>
+                    <label htmlFor="lav-sinistro" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">Sinistros / Leilão</label>
                     <input
                       id="lav-sinistro"
                       type="text"
                       value={form.historicoSinistro}
                       onChange={(e) => setForm({ ...form, historicoSinistro: e.target.value })}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                     />
                   </div>
                 </div>
 
                 <div className="space-y-1">
-                  <label htmlFor="lav-obs" className="text-[11px] font-bold text-slate-200">Observações Técnicas do Perito</label>
+                  <label htmlFor="lav-obs" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">Observações Técnicas do Perito</label>
                   <textarea
                     id="lav-obs"
                     rows={2}
                     value={form.observacoesTecnicas}
                     onChange={(e) => setForm({ ...form, observacoesTecnicas: e.target.value })}
-                    className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl p-3 text-xs text-white"
+                    className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl p-3 text-xs text-slate-900 dark:text-white"
                   />
                 </div>
               </div>
 
               {/* Section E: Signatory & Photo Toggle */}
               <div className="space-y-3">
-                <h2 className="text-sm font-extrabold text-white border-b border-blue-900/60 pb-2">
+                <h2 className="text-sm font-extrabold text-slate-900 dark:text-white border-b border-slate-200 dark:border-blue-900/60 pb-2">
                   5. Responsável Técnico & Assinatura
                 </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="space-y-1">
-                    <label htmlFor="lav-resp-nome" className="text-[11px] font-bold text-slate-200">Nome do Avaliador</label>
+                    <label htmlFor="lav-resp-nome" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">Nome do Avaliador</label>
                     <input
                       id="lav-resp-nome"
                       type="text"
                       value={form.responsavelNome}
                       onChange={(e) => setForm({ ...form, responsavelNome: e.target.value })}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="lav-resp-cargo" className="text-[11px] font-bold text-slate-200">Cargo / Função</label>
+                    <label htmlFor="lav-resp-cargo" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">Cargo / Função</label>
                     <input
                       id="lav-resp-cargo"
                       type="text"
                       value={form.responsavelCargo}
                       onChange={(e) => setForm({ ...form, responsavelCargo: e.target.value })}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="lav-resp-reg" className="text-[11px] font-bold text-slate-200">CPF / Registro</label>
+                    <label htmlFor="lav-resp-reg" className="text-[11px] font-bold text-slate-700 dark:text-slate-200">CPF / Registro</label>
                     <input
                       id="lav-resp-reg"
                       type="text"
                       value={form.responsavelRegistro}
                       onChange={(e) => setForm({ ...form, responsavelRegistro: e.target.value })}
-                      className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-3 py-2 text-xs text-white"
+                      className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                     />
                   </div>
                 </div>
 
-                <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-200 cursor-pointer pt-1">
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer pt-1">
                   <input
                     type="checkbox"
                     checked={form.incluirFoto}
                     onChange={(e) => setForm({ ...form, incluirFoto: e.target.checked })}
-                    className="w-4 h-4 accent-[#38bdf8] cursor-pointer"
+                    className="w-4 h-4 accent-[#1877f2] dark:accent-[#38bdf8] cursor-pointer"
                   />
                   <span>Incluir registro fotográfico do veículo no laudo PDF</span>
                 </label>
               </div>
 
               {/* Action Buttons */}
-              <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-blue-900/60">
+              <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-200 dark:border-blue-900/60">
                 <button
                   type="button"
                   onClick={handleSaveAndDownload}
@@ -771,7 +771,7 @@ export const AdminCartaAvaliacao: React.FC = () => {
                 <button
                   type="button"
                   onClick={handlePrint}
-                  className="bg-[#060f24] hover:bg-white/10 border border-blue-500/35 text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+                  className="bg-slate-100 dark:bg-[#060f24] hover:bg-slate-200 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/35 text-slate-800 dark:text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
                 >
                   <Printer className="w-4 h-4" />
                   <span>Imprimir</span>
@@ -949,50 +949,50 @@ export const AdminCartaAvaliacao: React.FC = () => {
           {/* Saved Valuation Letters History (hidden on print) */}
           <section
             aria-label="Histórico de cartas de avaliação emitidas"
-            className="no-print bg-[#0b162f] rounded-3xl border border-blue-500/25 overflow-hidden"
+            className="no-print bg-white dark:bg-[#0b162f] rounded-3xl border border-slate-200 dark:border-blue-500/25 overflow-hidden shadow-sm dark:shadow-none"
           >
-            <div className="p-5 border-b border-blue-900/60 flex items-center justify-between gap-3">
+            <div className="p-5 border-b border-slate-200 dark:border-blue-900/60 flex items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-extrabold text-white">
+                <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
                   Cartas de Avaliação Emitidas ({valuationLetters.length})
                 </h2>
-                <p className="text-xs text-slate-300">
+                <p className="text-xs text-slate-600 dark:text-slate-300">
                   Reabra, imprima ou baixe novamente o PDF de qualquer laudo bancário salvo
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => saveValuationLetter(form)}
-                className="bg-[#060f24] hover:bg-white/10 border border-blue-500/30 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                className="bg-slate-100 dark:bg-[#060f24] hover:bg-slate-200 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/30 text-slate-800 dark:text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               >
-                <Save className="w-3.5 h-3.5 text-[#38bdf8]" /> Salvar Rascunho Atual
+                <Save className="w-3.5 h-3.5 text-[#1877f2] dark:text-[#38bdf8]" /> Salvar Rascunho Atual
               </button>
             </div>
 
             {valuationLetters.length === 0 ? (
-              <div className="p-8 text-center text-xs text-slate-300">
+              <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-300">
                 Nenhuma carta salva ainda. Clique em <strong>Salvar &amp; Baixar PDF Bancário</strong> para registrar seu primeiro laudo.
               </div>
             ) : (
-              <div className="divide-y divide-blue-900/50">
+              <div className="divide-y divide-slate-200 dark:divide-blue-900/50">
                 {valuationLetters.map((item) => (
                   <div
                     key={item.id}
-                    className="px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:bg-white/[0.03]"
+                    className="px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-white/[0.03]"
                   >
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="font-mono font-extrabold text-[#facc15]">{item.protocolo}</span>
-                        <span className="text-slate-500" aria-hidden="true">·</span>
-                        <span className="font-extrabold text-white">
+                        <span className="font-mono font-extrabold text-amber-600 dark:text-[#facc15]">{item.protocolo}</span>
+                        <span className="text-slate-400 dark:text-slate-500" aria-hidden="true">·</span>
+                        <span className="font-extrabold text-slate-900 dark:text-white">
                           {item.marca} {item.modelo} ({item.anoFabricacao}/{item.anoModelo})
                         </span>
-                        <span className="text-slate-500" aria-hidden="true">·</span>
-                        <span className="font-bold text-[#4ade80] tabular-nums">
+                        <span className="text-slate-400 dark:text-slate-500" aria-hidden="true">·</span>
+                        <span className="font-bold text-emerald-700 dark:text-[#4ade80] tabular-nums">
                           {formatCurrencyBRL(item.valorMercado)}
                         </span>
                       </div>
-                      <div className="text-xs text-slate-300">
+                      <div className="text-xs text-slate-600 dark:text-slate-300">
                         {item.bancoDestinatario} · Proponente: {item.proponenteNome} · Placa: {item.placa}
                       </div>
                     </div>
@@ -1001,7 +1001,7 @@ export const AdminCartaAvaliacao: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleLoadSavedLetter(item)}
-                        className="px-3 py-2 rounded-xl bg-[#060f24] hover:bg-white/10 border border-blue-500/30 text-xs font-bold text-slate-200 cursor-pointer"
+                        className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-[#060f24] hover:bg-slate-200 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/30 text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer"
                       >
                         Abrir
                       </button>
@@ -1016,7 +1016,7 @@ export const AdminCartaAvaliacao: React.FC = () => {
                         type="button"
                         onClick={() => deleteValuationLetter(item.id)}
                         aria-label={`Excluir carta ${item.protocolo}`}
-                        className="p-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/25 cursor-pointer"
+                        className="p-2 rounded-xl bg-red-50 dark:bg-red-500/10 hover:bg-red-100 dark:hover:bg-red-500/20 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-500/25 cursor-pointer"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -1035,11 +1035,11 @@ export const AdminCartaAvaliacao: React.FC = () => {
       {activeTab === 'anuncios_pdf' && (
         <section
           aria-label="Gerador de PDF de anúncios e catálogo"
-          className="bg-[#0b162f] rounded-3xl border border-blue-500/25 p-6 space-y-5"
+          className="bg-white dark:bg-[#0b162f] rounded-3xl border border-slate-200 dark:border-blue-500/25 p-6 space-y-5 shadow-sm dark:shadow-none"
         >
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-4 border-b border-blue-900/60">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-4 border-b border-slate-200 dark:border-blue-900/60">
             <div className="space-y-1.5 flex-1 max-w-xl">
-              <label htmlFor="catalog-pdf-title" className="text-xs font-bold text-slate-200">
+              <label htmlFor="catalog-pdf-title" className="text-xs font-bold text-slate-700 dark:text-slate-200">
                 Título do Catálogo em PDF (para envio a clientes, revendas ou bancos)
               </label>
               <input
@@ -1047,7 +1047,7 @@ export const AdminCartaAvaliacao: React.FC = () => {
                 type="text"
                 value={catalogTitle}
                 onChange={(e) => setCatalogTitle(e.target.value)}
-                className="w-full bg-[#060f24] border border-blue-500/30 rounded-xl px-4 py-2.5 text-xs text-white"
+                className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-4 py-2.5 text-xs text-slate-900 dark:text-white"
               />
             </div>
 
@@ -1055,7 +1055,7 @@ export const AdminCartaAvaliacao: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setSelectedPdfIds(trucks.map((t) => t.id))}
-                className="px-3.5 py-2.5 rounded-xl bg-[#060f24] hover:bg-white/10 border border-blue-500/30 text-xs font-bold text-slate-200 cursor-pointer"
+                className="px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-[#060f24] hover:bg-slate-200 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/30 text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer"
               >
                 Selecionar Todos ({trucks.length})
               </button>
@@ -1075,7 +1075,7 @@ export const AdminCartaAvaliacao: React.FC = () => {
             </div>
           </div>
 
-          <div className="divide-y divide-blue-900/50">
+          <div className="divide-y divide-slate-200 dark:divide-blue-900/50">
             {trucks.map((truck) => {
               const checked = selectedPdfIds.includes(truck.id);
               const thumb =
@@ -1085,7 +1085,7 @@ export const AdminCartaAvaliacao: React.FC = () => {
               return (
                 <div
                   key={truck.id}
-                  className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-white/[0.02] px-2 rounded-xl"
+                  className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-slate-50 dark:hover:bg-white/[0.02] px-2 rounded-xl"
                 >
                   <label className="flex items-center gap-3.5 cursor-pointer flex-1 min-w-0">
                     <input
@@ -1096,7 +1096,7 @@ export const AdminCartaAvaliacao: React.FC = () => {
                     />
                     <span className="shrink-0" aria-hidden="true">
                       {checked ? (
-                        <CheckSquare className="w-5 h-5 text-[#4ade80]" />
+                        <CheckSquare className="w-5 h-5 text-emerald-600 dark:text-[#4ade80]" />
                       ) : (
                         <Square className="w-5 h-5 text-slate-400" />
                       )}
@@ -1105,14 +1105,14 @@ export const AdminCartaAvaliacao: React.FC = () => {
                       src={thumb}
                       alt={truck.titulo}
                       referrerPolicy="no-referrer"
-                      className="w-20 h-14 rounded-xl object-cover shrink-0 bg-slate-900"
+                      className="w-20 h-14 rounded-xl object-cover shrink-0 bg-slate-100 dark:bg-slate-900"
                     />
                     <div className="min-w-0">
-                      <div className="text-sm font-extrabold text-white truncate">{truck.titulo}</div>
-                      <div className="text-xs text-slate-300 tabular-nums">
+                      <div className="text-sm font-extrabold text-slate-900 dark:text-white truncate">{truck.titulo}</div>
+                      <div className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
                         {truck.ano_fabricacao}/{truck.ano_modelo} · {truck.quilometragem.toLocaleString('pt-BR')} km ·{' '}
                         {truck.cidade}/{truck.estado} ·{' '}
-                        <span className="text-[#4ade80] font-bold">{formatCurrencyBRL(truck.preco)}</span>
+                        <span className="text-emerald-700 dark:text-[#4ade80] font-bold">{formatCurrencyBRL(truck.preco)}</span>
                       </div>
                     </div>
                   </label>

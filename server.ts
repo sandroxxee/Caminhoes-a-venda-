@@ -28,6 +28,10 @@ import {
 } from './src/utils/facebookVideoExport';
 import { validateSocialCopyAiRequest } from './src/utils/smartShare';
 import { validatePromoKitAiRequest } from './src/utils/promoKit';
+import {
+  validatePaidAdsCampaignRequest,
+  normalizePaidAdsAiResponse,
+} from './src/utils/paidAdsIntelligence';
 import { sanitizeExtractedListingFields } from './src/utils/listingDescriptionParser';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
@@ -53,7 +57,16 @@ import {
   MAX_FACEBOOK_BATCH_ADS,
   type ExtractedFacebookAd,
 } from './src/utils/facebookAdExtractor';
-import type { UserProfile, UserRole } from './src/types';
+import type { CategoriaVeiculo, TruckItem, UserProfile, UserRole } from './src/types';
+import {
+  buildRobotsTxt,
+  buildSitemapXml,
+  injectTruckOpenGraphIntoHtml,
+} from './src/utils/seoServerMeta';
+import { injectRouteSeoIntoHtml } from './src/utils/dynamicSeo';
+import { estimateHeavyVehicleFipe } from './src/utils/fipeLookup';
+import { evaluateProductionReadiness } from './src/utils/runtimeMode';
+import { INITIAL_TRUCKS } from './src/data/mockData';
 
 const execFileAsync = promisify(execFile);
 
@@ -1137,6 +1150,236 @@ async function startServer() {
     }
   });
 
+  // Paid Ads Intelligence Engine (Meta Ads FB/IG, YouTube In-Stream/Shorts, Google Search, TikTok)
+  app.post('/api/gemini/paid-ads', async (req, res) => {
+    const validated = validatePaidAdsCampaignRequest(req.body);
+    if (!validated.ok) {
+      return res.status(400).json({ error: validated.error });
+    }
+
+    const ai = getAiClient();
+    if (!ai) {
+      return res.status(400).json({
+        error:
+          'Chave GEMINI_API_KEY não configurada no servidor. Configure em Settings > Secrets para gerar campanhas de tráfego pago com IA.',
+      });
+    }
+
+    const d = validated.data;
+    const objectiveDesc =
+      d.objective === 'leads_whatsapp'
+        ? 'Gerar conversas e orçamentos qualificados direto no WhatsApp'
+        : d.objective === 'video_views_youtube'
+          ? 'Maximizar retenção de vídeo e cliques no YouTube In-Stream / Shorts'
+          : d.objective === 'remarketing_fipe'
+            ? 'Impactar novamente visitantes do portal destacando economia na Tabela FIPE'
+            : 'Gerar tráfego qualificado de compradores e transportadoras para o catálogo';
+
+    const angleDesc =
+      d.angle === 'abaixo_fipe'
+        ? 'Foco em oportunidade real abaixo da Tabela FIPE e transparência de valor'
+        : d.angle === 'frota_revenda'
+          ? 'Foco em frotistas, transportadoras, procedência verificada e estoque pronto'
+          : d.angle === 'urgencia_feirao'
+            ? 'Foco em feirão comercial, disponibilidade imediata e fechamento rápido'
+            : 'Foco institucional no maior portal especializado em veículos pesados do Brasil';
+
+    const vehiclesSummary =
+      d.scope === 'portal'
+        ? 'Campanha institucional do portal Caminhões à Venda (compra, venda, FIPE e contato direto sem intermediários para caminhões, carretas e máquinas pesadas).'
+        : d.vehicles
+            .map((v, idx) => {
+              const precoFmt = v.preco > 0 ? `R$ ${v.preco.toLocaleString('pt-BR')}` : 'Sob consulta';
+              const fipeFmt = v.precoFipe ? ` (FIPE R$ ${v.precoFipe.toLocaleString('pt-BR')})` : '';
+              return `${idx + 1}. ${v.titulo} (${v.ano}) | ${precoFmt}${fipeFmt} | ${v.quilometragem.toLocaleString('pt-BR')} km | ${v.cidadeEstado}${v.tracao ? ` | ${v.tracao}` : ''}${v.cambio ? ` | ${v.cambio}` : ''}`;
+            })
+            .join('\n');
+
+    const promptText = [
+      'Você é um Gestor de Tráfego Pago Sênior e Copywriter Brasileiro especializado em caminhões, carretas, implementos e veículos pesados.',
+      'Gere uma campanha completa de anúncios patrocinados pronta para rodar no Meta Ads (Facebook/Instagram), YouTube Ads (In-Stream Pulável e Shorts), Google Ads (Pesquisa) e TikTok Ads.',
+      d.primaryImageDataUrl
+        ? 'Analise visualmente a foto do veículo anexada para enriquecer o roteiro visual e os ganchos sem inventar dados técnicos não informados.'
+        : 'Baseie-se exclusivamente nos dados reais abaixo, sem inventar características inexistentes.',
+      '',
+      `Escopo da Campanha: ${d.scope === 'portal' ? 'Divulgação Nacional do Portal' : `Estoque Selecionado (${d.vehicles.length} veículo(s))`}`,
+      `Objetivo Principal: ${objectiveDesc}`,
+      `Ângulo Criativo: ${angleDesc}`,
+      `Orçamento Diário: R$ ${d.dailyBudgetBrl.toLocaleString('pt-BR')}/dia`,
+      `Regiões-Alvo: ${d.targetStates.length > 0 ? d.targetStates.join(', ') : 'Todo o Brasil'}`,
+      `Portal / URL Base: ${d.portalUrl}`,
+      d.whatsapp ? `WhatsApp de Atendimento: ${d.whatsapp}` : '',
+      'Dados dos Veículos / Oferta:',
+      vehiclesSummary,
+      '',
+      'REGRAS OBRIGATÓRIAS POR PLATAFORMA:',
+      '- Meta Ads: headline até 40 caracteres, linkDescription até 30 caracteres, 2 variações de primaryText altamente persuasivas (A direta comercial, B prova + oportunidade FIPE), interesses reais de transporte/caminhoneiros.',
+      '- YouTube Ads: hook0to5s impactante nos primeiros 5 segundos antes do botão Pular Anúncio, body5to20s com ficha técnica/valor/procedência, cta20to30s claro apontando para o botão/link.',
+      '- Google Ads: 5 headlines com NO MÁXIMO 30 caracteres cada; 3 descriptions com NO MÁXIMO 90 caracteres cada; keywordsExact com correspondência exata; negativeKeywords evitando miniaturas/jogos/vagas.',
+      '- TikTok Ads: gancho visual curto para vídeo vertical, legenda objetiva e hashtags brasileiras.',
+      'Responda estritamente em português do Brasil no JSON estruturado solicitado.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
+    let usedPhotoVision = false;
+
+    if (d.primaryImageDataUrl) {
+      const match = d.primaryImageDataUrl.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,(.+)$/i);
+      if (match) {
+        const mime = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
+        parts.push({
+          inlineData: {
+            mimeType: mime,
+            data: match[2].replace(/\s+/g, ''),
+          },
+        });
+        usedPhotoVision = true;
+      }
+    }
+    parts.push({ text: promptText });
+
+    try {
+      const invokePaidAdsModel = async () =>
+        ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: { parts },
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                strategySummary: {
+                  type: Type.OBJECT,
+                  properties: {
+                    recommendedObjective: { type: Type.STRING },
+                    targetAudienceSummary: { type: Type.STRING },
+                    abTestHookTip: { type: Type.STRING },
+                    conversionSetupTip: { type: Type.STRING },
+                  },
+                  required: [
+                    'recommendedObjective',
+                    'targetAudienceSummary',
+                    'abTestHookTip',
+                    'conversionSetupTip',
+                  ],
+                },
+                metaAds: {
+                  type: Type.OBJECT,
+                  properties: {
+                    primaryText: { type: Type.STRING },
+                    primaryTextAlt: { type: Type.STRING },
+                    headline: { type: Type.STRING },
+                    linkDescription: { type: Type.STRING },
+                    ctaButton: { type: Type.STRING },
+                    interests: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    placements: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  },
+                  required: [
+                    'primaryText',
+                    'primaryTextAlt',
+                    'headline',
+                    'linkDescription',
+                    'ctaButton',
+                    'interests',
+                    'placements',
+                  ],
+                },
+                youtubeAds: {
+                  type: Type.OBJECT,
+                  properties: {
+                    hook0to5s: { type: Type.STRING },
+                    body5to20s: { type: Type.STRING },
+                    cta20to30s: { type: Type.STRING },
+                    videoTitle: { type: Type.STRING },
+                    shortsTitle: { type: Type.STRING },
+                    companionBannerText: { type: Type.STRING },
+                    targetingChannelsAndKeywords: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                    },
+                  },
+                  required: [
+                    'hook0to5s',
+                    'body5to20s',
+                    'cta20to30s',
+                    'videoTitle',
+                    'shortsTitle',
+                    'companionBannerText',
+                    'targetingChannelsAndKeywords',
+                  ],
+                },
+                googleAds: {
+                  type: Type.OBJECT,
+                  properties: {
+                    headlines: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    descriptions: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    keywordsExact: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    negativeKeywords: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    sitelinks: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  },
+                  required: [
+                    'headlines',
+                    'descriptions',
+                    'keywordsExact',
+                    'negativeKeywords',
+                    'sitelinks',
+                  ],
+                },
+                tiktokAds: {
+                  type: Type.OBJECT,
+                  properties: {
+                    sparkHook: { type: Type.STRING },
+                    caption: { type: Type.STRING },
+                    hashtags: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  },
+                  required: ['sparkHook', 'caption', 'hashtags'],
+                },
+              },
+              required: ['strategySummary', 'metaAds', 'youtubeAds', 'googleAds', 'tiktokAds'],
+            },
+          },
+        });
+
+      let response;
+      try {
+        response = await invokePaidAdsModel();
+      } catch (firstErr: any) {
+        const firstStatus = Number(firstErr?.status || firstErr?.statusCode || 500);
+        if (firstStatus === 503 || firstStatus === 500) {
+          await new Promise((resolve) => setTimeout(resolve, 600));
+          response = await invokePaidAdsModel();
+        } else {
+          throw firstErr;
+        }
+      }
+
+      const rawText = (response.text || '').trim();
+      const parsed = JSON.parse(rawText) as Record<string, unknown>;
+      const normalized = normalizePaidAdsAiResponse(parsed);
+
+      return res.json({
+        ...normalized,
+        model: 'gemini-4-hydrogen',
+        usedPhotoVision,
+      });
+    } catch (error: any) {
+      const status = Number(error?.status || error?.statusCode || 500);
+      console.error('Erro ao gerar campanha de tráfego pago com Gemini:', error);
+      return res.status(status >= 400 && status < 600 ? status : 500).json({
+        error:
+          status === 403 || status === 400
+            ? 'Chave da API Gemini sem permissão ou inválida. Verifique Settings > Secrets.'
+            : status === 429
+              ? 'Limite temporário da API Gemini atingido. Aguarde alguns instantes e tente novamente.'
+              : status === 503
+                ? 'O serviço da API Gemini está temporariamente indisponível (503). Aguarde alguns instantes e tente novamente.'
+                : 'Não foi possível gerar a campanha de anúncios pagos com a IA Gemini agora.',
+      });
+    }
+  });
+
   // Image Generation using Gemini Image Model (gemini-3.1-flash-lite-image)
   app.post('/api/gemini/generate-image', async (req, res) => {
     try {
@@ -2111,6 +2354,294 @@ async function startServer() {
     });
   });
 
+  // -------------------------------------------------------------------------
+  // SEO Técnico Server-Side (/robots.txt, /sitemap.xml)
+  // -------------------------------------------------------------------------
+  async function loadPublicCatalogForServer(): Promise<TruckItem[]> {
+    const cfg = getServerSupabaseConfig();
+    if (cfg.configured && cfg.client) {
+      try {
+        const resolvedListings = await resolveSupabaseTable(
+          cfg.client,
+          undefined,
+          cfg.defaultListingsTable,
+          DEFAULT_LISTING_TABLE_CANDIDATES
+        );
+        if (resolvedListings) {
+          const { data, error } = await cfg.client
+            .from(resolvedListings.table)
+            .select('*')
+            .limit(250);
+          if (!error && Array.isArray(data) && data.length > 0) {
+            return (data as Record<string, unknown>[]).map((row, idx) =>
+              mapSupabaseRowToTruckItem(row, null, idx)
+            );
+          }
+        }
+      } catch {
+        // Fallback smoothly to demo catalog in dev
+      }
+    }
+    return INITIAL_TRUCKS;
+  }
+
+  function resolveRequestOrigin(req: express.Request): string {
+    const configuredUrl = (process.env.APP_URL || '').trim();
+    if (configuredUrl) return configuredUrl.replace(/\/+$/, '');
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim();
+    const host = String(req.headers['x-forwarded-host'] || req.get('host') || `localhost:${PORT}`);
+    return `${proto}://${host}`;
+  }
+
+  app.get('/robots.txt', (req, res) => {
+    res.type('text/plain; charset=utf-8').send(buildRobotsTxt(resolveRequestOrigin(req)));
+  });
+
+  app.get('/sitemap.xml', async (req, res) => {
+    try {
+      const catalog = await loadPublicCatalogForServer();
+      const xml = buildSitemapXml(resolveRequestOrigin(req), catalog);
+      res.type('application/xml; charset=utf-8').send(xml);
+    } catch {
+      res.type('application/xml; charset=utf-8').send(buildSitemapXml(resolveRequestOrigin(req), INITIAL_TRUCKS));
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Diagnóstico de Prontidão (Desenvolvimento AI Studio -> Produção Go-Live)
+  // -------------------------------------------------------------------------
+  app.get('/api/system/readiness', (_req, res) => {
+    const report = evaluateProductionReadiness({
+      NODE_ENV: process.env.NODE_ENV,
+      GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+      SUPABASE_URL: process.env.SUPABASE_URL,
+      SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
+      SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY,
+      SESSION_SECRET: process.env.SESSION_SECRET,
+      APP_URL: process.env.APP_URL,
+      PIX_WEBHOOK_SECRET: process.env.PIX_WEBHOOK_SECRET,
+    });
+    return res.json(report);
+  });
+
+  // -------------------------------------------------------------------------
+  // Consulta / Estimativa Tabela FIPE Caminhões & Pesados (com Cache TTL)
+  // -------------------------------------------------------------------------
+  const fipeCache = new Map<string, { expiresAt: number; payload: ReturnType<typeof estimateHeavyVehicleFipe> }>();
+
+  app.get('/api/fipe/estimate', async (req, res) => {
+    const marca = String(req.query.marca || '').trim();
+    const modelo = String(req.query.modelo || '').trim();
+    const ano = Number(req.query.ano) || undefined;
+    const perfil = String(req.query.perfil || 'caminhoes') as CategoriaVeiculo;
+
+    const cacheKey = `${perfil}:${marca.toLowerCase()}:${modelo.toLowerCase()}:${ano || ''}`;
+    const cached = fipeCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return res.json(cached.payload);
+    }
+
+    const fallback = estimateHeavyVehicleFipe({
+      marca,
+      modelo,
+      ano,
+      perfil,
+      referenceYear: 2026,
+    });
+
+    // Try live Parallelum FIPE Heavy Trucks brands API quickly (2s timeout) if marca is provided
+    if (marca && perfil === 'caminhoes') {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 2000);
+        const brandsResp = await fetch('https://parallelum.com.br/fipe/api/v1/caminhoes/marcas', {
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+
+        if (brandsResp.ok) {
+          const brands = (await brandsResp.json()) as Array<{ codigo: string; nome: string }>;
+          const brandNeedle = marca.toLowerCase().split(/\s+/)[0];
+          const matchedBrand = brands.find((b) =>
+            b.nome.toLowerCase().includes(brandNeedle)
+          );
+          if (matchedBrand && modelo) {
+            const c2 = new AbortController();
+            const t2 = setTimeout(() => c2.abort(), 2000);
+            const modelsResp = await fetch(
+              `https://parallelum.com.br/fipe/api/v1/caminhoes/marcas/${encodeURIComponent(matchedBrand.codigo)}/modelos`,
+              { signal: c2.signal }
+            );
+            clearTimeout(t2);
+            if (modelsResp.ok) {
+              const modelsJson = (await modelsResp.json()) as {
+                modelos?: Array<{ codigo: number; nome: string }>;
+              };
+              const modelNeedle = modelo.toLowerCase().replace(/[^a-z0-9]/g, '');
+              const matchedModel = (modelsJson.modelos || []).find((m) =>
+                m.nome.toLowerCase().replace(/[^a-z0-9]/g, '').includes(modelNeedle.slice(0, 5))
+              );
+              if (matchedModel && ano) {
+                const c3 = new AbortController();
+                const t3 = setTimeout(() => c3.abort(), 2000);
+                const yearsResp = await fetch(
+                  `https://parallelum.com.br/fipe/api/v1/caminhoes/marcas/${encodeURIComponent(matchedBrand.codigo)}/modelos/${matchedModel.codigo}/anos`,
+                  { signal: c3.signal }
+                );
+                clearTimeout(t3);
+                if (yearsResp.ok) {
+                  const years = (await yearsResp.json()) as Array<{ codigo: string; nome: string }>;
+                  const matchedYear = years.find((y) => y.codigo.startsWith(String(ano)));
+                  if (matchedYear) {
+                    const c4 = new AbortController();
+                    const t4 = setTimeout(() => c4.abort(), 2000);
+                    const valResp = await fetch(
+                      `https://parallelum.com.br/fipe/api/v1/caminhoes/marcas/${encodeURIComponent(matchedBrand.codigo)}/modelos/${matchedModel.codigo}/anos/${encodeURIComponent(matchedYear.codigo)}`,
+                      { signal: c4.signal }
+                    );
+                    clearTimeout(t4);
+                    if (valResp.ok) {
+                      const fipeData = (await valResp.json()) as {
+                        Valor?: string;
+                        Modelo?: string;
+                        MesReferencia?: string;
+                      };
+                      const parsedDigits = String(fipeData.Valor || '')
+                        .replace(/[^\d,]/g, '')
+                        .replace(',', '.');
+                      const parsedNumeric = Math.round(Number(parsedDigits) || 0);
+                      if (parsedNumeric > 1000) {
+                        const liveResult = {
+                          precoFipe: parsedNumeric,
+                          source: 'brasilapi' as const,
+                          referenciaLabel: `Tabela FIPE (${fipeData.MesReferencia || 'Oficial'})`,
+                          matchedModel: fipeData.Modelo || matchedModel.nome,
+                          confidence: 'alta' as const,
+                        };
+                        fipeCache.set(cacheKey, { expiresAt: Date.now() + 1000 * 60 * 30, payload: liveResult });
+                        return res.json(liveResult);
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      } catch {
+        // Silent graceful fallback to calibrated heavy-vehicle FIPE reference
+      }
+    }
+
+    fipeCache.set(cacheKey, { expiresAt: Date.now() + 1000 * 60 * 10, payload: fallback });
+    return res.json(fallback);
+  });
+
+  // -------------------------------------------------------------------------
+  // Catálogo Híbrido & Sincronização de Anúncios com Supabase (Dev -> Go-Live)
+  // -------------------------------------------------------------------------
+  app.get('/api/listings', async (_req, res) => {
+    const cfg = getServerSupabaseConfig();
+    if (!cfg.configured || !cfg.client) {
+      return res.json({
+        source: 'development-local',
+        supabaseConfigured: false,
+        listings: INITIAL_TRUCKS,
+      });
+    }
+    try {
+      const listings = await loadPublicCatalogForServer();
+      return res.json({
+        source: 'supabase',
+        supabaseConfigured: true,
+        listings,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        error: err?.message || 'Falha ao consultar anúncios no Supabase.',
+      });
+    }
+  });
+
+  app.post('/api/listings/sync', async (req, res) => {
+    const cfg = getServerSupabaseConfig();
+    if (!cfg.configured || !cfg.client) {
+      return res.json({
+        synced: false,
+        mode: 'development',
+        message: 'Em desenvolvimento: anúncio salvo localmente. Conecte o Supabase para sincronizar no banco oficial.',
+      });
+    }
+
+    const truck = req.body?.truck as Partial<TruckItem> | undefined;
+    if (!truck || !truck.id || !truck.titulo) {
+      return res.status(400).json({ error: 'Dados do anúncio inválidos para sincronização.' });
+    }
+
+    try {
+      const resolved = await resolveSupabaseTable(
+        cfg.client,
+        undefined,
+        cfg.defaultListingsTable,
+        DEFAULT_LISTING_TABLE_CANDIDATES
+      );
+      if (!resolved) {
+        return res.json({
+          synced: false,
+          mode: 'schema-pending',
+          message: 'Tabela public.anuncios não encontrada no Supabase. Execute o script SQL no Admin Técnico.',
+        });
+      }
+
+      const { error } = await cfg.client.from(resolved.table).upsert(
+        {
+          id: truck.id,
+          user_id: truck.user_id,
+          revenda_id: truck.revenda_id || null,
+          titulo: truck.titulo,
+          perfil: truck.perfil || 'caminhoes',
+          marca: truck.marca || '',
+          modelo: truck.modelo || '',
+          ano_fabricacao: truck.ano_fabricacao || 2023,
+          ano_modelo: truck.ano_modelo || truck.ano_fabricacao || 2023,
+          preco: truck.preco || 0,
+          preco_fipe: truck.preco_fipe || null,
+          quilometragem: truck.quilometragem || 0,
+          combustivel: truck.combustivel || 'Diesel S10',
+          cambio: truck.cambio || 'Automático',
+          tracao: truck.tracao || '6x2',
+          carroceria: truck.carroceria || null,
+          cor: truck.cor || null,
+          cidade: truck.cidade || '',
+          estado: truck.estado || 'SP',
+          descricao: truck.descricao || '',
+          whatsapp: truck.whatsapp || '',
+          status_publicacao: truck.status_publicacao || 'pendente',
+          status_negociacao: truck.status_negociacao || 'disponivel',
+          vendido: Boolean(truck.vendido),
+          reservado: Boolean(truck.reservado),
+          destaque: Boolean(truck.destaque),
+          verificado: Boolean(truck.verificado),
+          abaixo_fipe: Boolean(truck.abaixo_fipe),
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'id' }
+      );
+
+      if (error) {
+        return res.status(502).json({ synced: false, error: error.message });
+      }
+
+      return res.json({
+        synced: true,
+        table: resolved.table,
+        message: 'Anúncio sincronizado com o banco Supabase!',
+      });
+    } catch (err: any) {
+      return res.status(500).json({ synced: false, error: err?.message || 'Erro ao sincronizar anúncio.' });
+    }
+  });
+
   // Cache static images and 3D WebP icons so browsing doesn't re-download media
   app.use((req, res, next) => {
     if (
@@ -2156,8 +2687,30 @@ async function startServer() {
         etag: true,
       })
     );
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+    app.get('*', async (req, res) => {
+      const indexFile = path.join(distPath, 'index.html');
+      try {
+        const origin = resolveRequestOrigin(req);
+        const rawHtml = await fs.readFile(indexFile, 'utf8');
+        if (req.path.startsWith('/caminhoes/')) {
+          const truckId = decodeURIComponent(req.path.split('/')[2] || '').trim();
+          const catalog = await loadPublicCatalogForServer();
+          const matched = truckId ? catalog.find((t) => t.id === truckId) : undefined;
+          if (matched) {
+            return res
+              .type('text/html; charset=utf-8')
+              .send(injectTruckOpenGraphIntoHtml(rawHtml, matched, origin));
+          }
+          return res
+            .type('text/html; charset=utf-8')
+            .send(injectRouteSeoIntoHtml(rawHtml, req.originalUrl || req.path, { origin, trucks: catalog }));
+        }
+        return res
+          .type('text/html; charset=utf-8')
+          .send(injectRouteSeoIntoHtml(rawHtml, req.originalUrl || req.path, { origin }));
+      } catch {
+        return res.sendFile(indexFile);
+      }
     });
   }
 
