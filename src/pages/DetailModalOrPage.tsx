@@ -1,21 +1,28 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import { TruckCard } from '../components/TruckCard';
-import { OptimizedImage } from '../components/OptimizedImage';
+import { ListingImageGallery } from '../components/ListingImageGallery';
 import { 
   MapPin, Calendar, Gauge, ShieldCheck, Star, Heart, MessageSquare, Phone, 
   Share2, ArrowLeft, Eye, CheckCircle2, ChevronRight, User, Shield, Info, ExternalLink, FileText, Image as ImageIcon, X, Calculator, Globe, Facebook, Instagram, Edit3, BookmarkCheck
 } from 'lucide-react';
-import { generateTruckListingPdf } from '../utils/pdfDocuments';
 import { SmartShareModal } from '../components/SmartShareModal';
 import { TruckOpenGraphCardGenerator } from '../components/TruckOpenGraphCardGenerator';
 import { FinancingSimulatorModal } from '../components/FinancingSimulatorModal';
 import { EditTruckModal } from '../components/EditTruckModal';
+import { TruckDatasheetModal } from '../components/TruckDatasheetModal';
 import { DetailPageSkeleton } from '../components/PageSkeleton';
 import { buildTruckOpenGraphMeta, syncDocumentOpenGraphMeta } from '../utils/openGraphCard';
 import { sanitizeSafeMediaUrl } from '../utils/supabaseProfileMapper';
 import { canUserEditTruck, getEffectiveNegotiationStatus } from '../utils/truckEdit';
 import { resolveDetailLoadingState } from '../utils/skeletonState';
+import { AdSenseBannerSlot } from '../components/AdSenseBannerSlot';
+import {
+  getActiveSlotsByPlacement,
+  isTruckVipAdFree,
+  isVipAdFreeProtected,
+} from '../utils/adSenseSlots';
+import type { AdTargetingContext } from '../types';
 
 const brlFormatter = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
 
@@ -26,9 +33,12 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
   const {
     currentUser,
     userRole,
+    permissions,
     trucks,
     users,
     siteSettings,
+    adSenseConfig,
+    vipUserIds,
     favorites,
     toggleFavorite,
     trackView,
@@ -49,14 +59,13 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
   const sellerInstagram = sanitizeSafeMediaUrl(sellerProfile?.instagram_url);
   const sellerSite = sanitizeSafeMediaUrl(sellerProfile?.empresa_url);
   const [selectedImgIndex, setSelectedImgIndex] = useState(0);
-  const [fullscreenModal, setFullscreenModal] = useState(false);
   const [contactMessage, setContactMessage] = useState('');
   const [showContactModal, setShowContactModal] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [showOgModal, setShowOgModal] = useState(false);
   const [showFinancingModal, setShowFinancingModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
-  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [showDatasheetModal, setShowDatasheetModal] = useState(false);
 
   useEffect(() => {
     if (truck) {
@@ -105,8 +114,33 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
     `Olá! Vi seu anúncio "${truck.titulo}" no portal Caminhões à Venda e gostaria de negociar.`
   )}`;
 
-  const handleShare = () => {
-    setShowShareModal(true);
+  const handleShare = async () => {
+    if (permissions.canUseMarketingTools) {
+      setShowShareModal(true);
+      return;
+    }
+    const shareUrl =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}/caminhoes/${truck.id}`
+        : `https://caminhoesavenda.com/caminhoes/${truck.id}`;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.share) {
+        await navigator.share({
+          title: truck.titulo,
+          text: `${truck.titulo} — ${formatPrice(truck.preco)}`,
+          url: shareUrl,
+        });
+        return;
+      }
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        showToast('Link do anúncio copiado para compartilhar!', 'success');
+        return;
+      }
+    } catch {
+      // User cancelled native share or clipboard unavailable
+    }
+    showToast(`Compartilhe este anúncio: ${shareUrl}`, 'info');
   };
 
   const handleSendProposal = (e: React.FormEvent) => {
@@ -136,25 +170,17 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
           <ArrowLeft className="w-4 h-4" /> Voltar para listagem
         </button>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={downloadingPdf}
-            onClick={async () => {
-              setDownloadingPdf(true);
-              try {
-                await generateTruckListingPdf(truck, siteSettings);
-                showToast('Ficha técnica do anúncio baixada em PDF!', 'success');
-              } catch {
-                showToast('Não foi possível gerar o PDF do anúncio.', 'error');
-              } finally {
-                setDownloadingPdf(false);
-              }
-            }}
-            className="btn-modern-cta btn-modern-cta-blue p-2.5 bg-[#1877f2] hover:bg-[#0f5fc8] disabled:opacity-60 text-white rounded-xl shadow-xs flex items-center gap-1.5 text-xs font-bold cursor-pointer whitespace-nowrap"
-          >
-            <FileText className="w-4 h-4" />
-            <span>{downloadingPdf ? 'Gerando PDF...' : 'Baixar PDF'}</span>
-          </button>
+          {permissions.canDownloadPdfReports && (
+            <button
+              type="button"
+              data-testid="detail-datasheet-pdf-btn"
+              onClick={() => setShowDatasheetModal(true)}
+              className="btn-modern-cta btn-modern-cta-blue p-2.5 bg-[#1877f2] hover:bg-[#0f5fc8] text-white rounded-xl shadow-xs flex items-center gap-1.5 text-xs font-bold cursor-pointer whitespace-nowrap"
+            >
+              <FileText className="w-4 h-4" />
+              <span>Ficha Técnica PDF</span>
+            </button>
+          )}
           <button
             type="button"
             data-testid="open-financing-modal-btn"
@@ -172,18 +198,20 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
             <Heart className={`w-4 h-4 ${isFavorite ? 'text-red-500 fill-red-500' : ''}`} />
             <span>{isFavorite ? 'Favoritado' : 'Favoritar'}</span>
           </button>
+          {permissions.canUseMarketingTools && (
+            <button
+              type="button"
+              data-testid="open-og-card-modal-btn"
+              onClick={() => setShowOgModal(true)}
+              className="btn-modern-pill p-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap"
+            >
+              <ImageIcon className="w-4 h-4 text-emerald-500" />
+              <span>Cartão OG</span>
+            </button>
+          )}
           <button
             type="button"
-            data-testid="open-og-card-modal-btn"
-            onClick={() => setShowOgModal(true)}
-            className="btn-modern-pill p-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap"
-          >
-            <ImageIcon className="w-4 h-4 text-emerald-500" />
-            <span>Cartão OG</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleShare}
+            onClick={() => void handleShare()}
             className="btn-modern-pill p-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
             <Share2 className="w-4 h-4 text-[#1877f2]" />
@@ -221,44 +249,13 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         {/* Left Column: Gallery & Description */}
         <div className="lg:col-span-2 space-y-6">
-          {/* Main Gallery */}
-          <div className="bg-white dark:bg-slate-800 rounded-3xl p-4 border border-slate-200 dark:border-slate-700 shadow-sm space-y-4">
-            <div className="relative aspect-[16/10] rounded-2xl overflow-hidden bg-slate-900 group cursor-pointer" onClick={() => setFullscreenModal(true)}>
-              <OptimizedImage
-                src={images[selectedImgIndex]?.image_url}
-                alt={truck.titulo}
-                variant="detail"
-                priority
-                wrapperClassName="w-full h-full"
-                className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
-              />
-              <div className="absolute bottom-3 right-3 bg-black/70 text-white text-xs px-3 py-1.5 rounded-xl font-bold flex items-center gap-1.5">
-                <Eye className="w-3.5 h-3.5" /> Clique para ampliar
-              </div>
-            </div>
-
-            {/* Thumbnails */}
-            <div className="flex items-center gap-3 overflow-x-auto pb-2">
-              {images.map((img, idx) => (
-                <button
-                  key={img.id || idx}
-                  type="button"
-                  onClick={() => setSelectedImgIndex(idx)}
-                  className={`relative w-20 h-14 rounded-xl overflow-hidden shrink-0 border-2 transition cursor-pointer ${
-                    selectedImgIndex === idx ? 'border-[#1877f2] scale-105' : 'border-transparent opacity-70 hover:opacity-100'
-                  }`}
-                >
-                  <OptimizedImage
-                    src={img.image_url}
-                    alt={`${truck.titulo} - foto ${idx + 1}`}
-                    variant="thumb"
-                    wrapperClassName="w-full h-full"
-                    className="w-full h-full object-cover"
-                  />
-                </button>
-              ))}
-            </div>
-          </div>
+          {/* Main Responsive Uncropped Gallery + Lightbox */}
+          <ListingImageGallery
+            images={images}
+            title={truck.titulo}
+            selectedIndex={selectedImgIndex}
+            onSelectedIndexChange={setSelectedImgIndex}
+          />
 
           {/* Title & Price Card */}
           <div className="bg-white dark:bg-slate-800 rounded-3xl p-6 border border-slate-200 dark:border-slate-700 shadow-sm space-y-4">
@@ -362,6 +359,50 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
               {truck.descricao}
             </p>
           </div>
+
+          {/* Contextual Segmented Ad Slot — automatically suppressed on Destaque VIP listings */}
+          {(() => {
+            const isVipListing = isTruckVipAdFree(truck, vipUserIds);
+            const detailTargeting: AdTargetingContext = {
+              categoria: truck.perfil,
+              precoReferencia: truck.preco,
+              isVipAdFree: isVipListing,
+            };
+            const vipBlocked = isVipAdFreeProtected(adSenseConfig, detailTargeting);
+            const detailSlots = getActiveSlotsByPlacement(
+              adSenseConfig,
+              'listing_detail',
+              detailTargeting
+            );
+
+            if (vipBlocked) {
+              if (adSenseConfig.habilitado && (userRole === 'admin' || canEditListing)) {
+                return (
+                  <div
+                    data-testid="vip-adfree-shield"
+                    className="flex items-center gap-2.5 rounded-2xl border border-amber-300/70 dark:border-amber-500/35 bg-amber-50/70 dark:bg-amber-950/25 px-4 py-3 text-xs font-semibold text-amber-900 dark:text-amber-200"
+                  >
+                    <ShieldCheck className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                    <span>
+                      Blindagem Destaque VIP ativa: banners de terceiros e concorrentes bloqueados automaticamente nesta página.
+                    </span>
+                  </div>
+                );
+              }
+              return null;
+            }
+
+            if (detailSlots.length === 0) return null;
+
+            return (
+              <AdSenseBannerSlot
+                slot={detailSlots[0]}
+                settings={adSenseConfig}
+                occurrenceIndex={1}
+                targeting={detailTargeting}
+              />
+            );
+          })()}
         </div>
 
         {/* Right Column: Contact & Seller Box */}
@@ -398,15 +439,17 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
                 <MessageSquare className="w-4 h-4" /> Enviar Proposta por Chat
               </button>
 
+              {permissions.canUseMarketingTools && (
                 <button
-                type="button"
-                data-testid="open-smart-share-sidebar-btn"
-                onClick={() => setShowShareModal(true)}
-                className="w-full bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/35 text-sky-700 dark:text-sky-300 py-3 px-4 rounded-2xl text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer transition"
-              >
-                <Share2 className="w-4 h-4 text-[#38bdf8]" />
-                <span>Kit Redes Sociais (Foto + Legenda IA)</span>
-              </button>
+                  type="button"
+                  data-testid="open-smart-share-sidebar-btn"
+                  onClick={() => setShowShareModal(true)}
+                  className="w-full bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/35 text-sky-700 dark:text-sky-300 py-3 px-4 rounded-2xl text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer transition"
+                >
+                  <Share2 className="w-4 h-4 text-[#38bdf8]" />
+                  <span>Kit Redes Sociais (Foto + Legenda IA)</span>
+                </button>
+              )}
 
               {(sellerFacebook || sellerInstagram || sellerSite) && (
                 <div
@@ -481,24 +524,6 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
         </div>
       )}
 
-      {/* Fullscreen Gallery Modal */}
-      {fullscreenModal && (
-        <div className="fixed inset-0 z-50 bg-black/95 flex flex-col justify-between p-6">
-          <div className="flex justify-between items-center text-white">
-            <span className="text-xs font-semibold">{truck.titulo} ({selectedImgIndex + 1}/{images.length})</span>
-            <button
-              onClick={() => setFullscreenModal(false)}
-              className="bg-white/10 hover:bg-white/20 text-white px-4 py-2 rounded-xl text-xs font-bold"
-            >
-              Fechar [ESC]
-            </button>
-          </div>
-          <div className="flex-1 flex items-center justify-center p-4">
-            <img src={images[selectedImgIndex]?.image_url} alt="" className="max-h-[80vh] max-w-full object-contain rounded-xl" />
-          </div>
-        </div>
-      )}
-
       {/* Chat Proposal Modal */}
       {showContactModal && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
@@ -534,7 +559,7 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
         </div>
       )}
       {/* Smart Social Share Studio Modal (Facebook, Instagram, WhatsApp + Visual Card + AI) */}
-      {showShareModal && (
+      {permissions.canUseMarketingTools && showShareModal && (
         <SmartShareModal
           truck={truck}
           siteSettings={siteSettings}
@@ -545,7 +570,7 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
       )}
 
       {/* Dynamic Open Graph 1200x630 Card Modal */}
-      {showOgModal && (
+      {permissions.canUseMarketingTools && showOgModal && (
         <div
           role="dialog"
           aria-modal="true"
@@ -604,6 +629,21 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
           allowAdminFlags={userRole === 'admin'}
           onSave={updateTruck}
           onClose={() => setShowEditModal(false)}
+        />
+      )}
+
+      {/* Technical Datasheet PDF + QR Code Modal (hidden from unauthenticated visitors) */}
+      {permissions.canDownloadPdfReports && showDatasheetModal && (
+        <TruckDatasheetModal
+          truck={truck}
+          siteSettings={siteSettings}
+          defaultSellerName={sellerProfile?.empresa_nome || sellerProfile?.nome}
+          defaultSellerPhone={sellerProfile?.whatsapp || sellerProfile?.telefone || truck.whatsapp}
+          onClose={() => setShowDatasheetModal(false)}
+          onSuccess={(filename) => {
+            showToast(`Ficha Técnica (${filename}) baixada em PDF com QR Code!`, 'success');
+          }}
+          onError={(msg) => showToast(msg, 'error')}
         />
       )}
     </div>

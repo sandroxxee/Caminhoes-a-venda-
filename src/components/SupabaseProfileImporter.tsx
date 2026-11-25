@@ -41,6 +41,8 @@ export const SupabaseProfileImporter: React.FC = () => {
     navigate,
     showToast,
     supabaseTestSession,
+    supabaseCatalogMeta,
+    refreshSupabaseCatalog,
     importSupabaseProfileForTest,
     clearSupabaseTestImport,
   } = useApp();
@@ -107,16 +109,16 @@ export const SupabaseProfileImporter: React.FC = () => {
     showToast('Arquivo supabase_profiles_redes_rls.sql baixado!', 'success');
   };
 
-  const loadStatus = useCallback(async () => {
+  const loadStatus = useCallback(async (forceRefresh = false) => {
     setLoadingStatus(true);
     setErrorMsg(null);
-    const res = await fetchSupabaseStatus();
+    const res = await fetchSupabaseStatus({ refresh: forceRefresh });
     setStatus(res);
     setLoadingStatus(false);
   }, []);
 
   useEffect(() => {
-    void loadStatus();
+    void loadStatus(false);
   }, [loadStatus]);
 
   const handleListProfiles = async () => {
@@ -195,7 +197,7 @@ export const SupabaseProfileImporter: React.FC = () => {
           <div className="space-y-0.5">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
-                Puxar Perfil &amp; Anúncios do Supabase
+                Catálogo ao Vivo &amp; Perfis do Supabase
               </h2>
               {loadingStatus ? (
                 <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">Verificando...</span>
@@ -210,21 +212,138 @@ export const SupabaseProfileImporter: React.FC = () => {
               )}
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-300">
-              Importa um perfil real do seu Supabase junto com os anúncios e fotos vinculados para testar painel, PDFs, vídeos e divulgação sem alterar seu banco.
+              Os anúncios do seu Supabase são carregados automaticamente no portal. Escolha a tabela de origem ou sincronize novamente a qualquer momento.
             </p>
           </div>
         </div>
 
         <button
           type="button"
-          onClick={() => void loadStatus()}
-          disabled={loadingStatus}
+          onClick={() => {
+            void loadStatus(true);
+            void refreshSupabaseCatalog({ silent: false, forceRefresh: true });
+          }}
+          disabled={loadingStatus || supabaseCatalogMeta.loading}
           className="px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#050c1d] hover:bg-blue-50 dark:hover:bg-blue-950/60 border border-slate-300 dark:border-blue-500/30 text-xs font-bold text-blue-700 dark:text-[#38bdf8] inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${loadingStatus ? 'animate-spin' : ''}`} />
-          Testar Conexão
+          <RefreshCw className={`w-3.5 h-3.5 ${loadingStatus || supabaseCatalogMeta.loading ? 'animate-spin' : ''}`} />
+          Sincronizar Agora
         </button>
       </div>
+
+      {/* Live Supabase Catalog Banner (Active Site Feed) */}
+      {isConfigured && (
+        <div
+          data-testid="supabase-live-catalog-banner"
+          className="rounded-xl bg-blue-50/70 dark:bg-[#050c1d] border border-blue-200 dark:border-blue-500/35 p-4 space-y-3"
+        >
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="space-y-1 text-xs">
+              <div className="font-extrabold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
+                <Truck className="w-4 h-4 text-blue-600 dark:text-[#38bdf8] shrink-0" />
+                <span>
+                  Catálogo ao Vivo no Site:{' '}
+                  <strong className="text-emerald-700 dark:text-[#4ade80]">
+                    {supabaseCatalogMeta.loading
+                      ? 'Carregando...'
+                      : `${supabaseCatalogMeta.loadedCount} anúncio(s) ativo(s)`}
+                  </strong>
+                  {supabaseCatalogMeta.listingsTable && (
+                    <span className="text-slate-600 dark:text-slate-300 font-semibold">
+                      {' '}
+                      · tabela <code className="text-blue-700 dark:text-[#38bdf8]">{supabaseCatalogMeta.listingsTable}</code>
+                    </span>
+                  )}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                {supabaseCatalogMeta.loadedCount > 0
+                  ? 'Estes anúncios reais do seu banco Supabase já estão visíveis na Home, em Listagem (/caminhoes) e em Todos os Anúncios.'
+                  : 'Se seus anúncios estiverem em outra tabela do Supabase, clique na tabela desejada abaixo para carregar imediatamente.'}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => navigate('/caminhoes')}
+                className="px-3 py-1.5 rounded-lg bg-[#1d4ed8] hover:bg-[#2563eb] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <ExternalLink className="w-3.5 h-3.5" /> Ver no Site
+              </button>
+              <button
+                type="button"
+                disabled={supabaseCatalogMeta.loading}
+                onClick={() =>
+                  void refreshSupabaseCatalog({
+                    listingsTable: customListingsTable.trim() || undefined,
+                    imagesTable: customImagesTable.trim() || undefined,
+                    silent: false,
+                    forceRefresh: true,
+                  })
+                }
+                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <DownloadCloud className="w-3.5 h-3.5" />
+                {supabaseCatalogMeta.loading ? 'Sincronizando...' : 'Recarregar Anúncios'}
+              </button>
+            </div>
+          </div>
+
+          <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={supabaseCatalogMeta.includeDemo}
+              onChange={(e) =>
+                void refreshSupabaseCatalog({
+                  includeDemo: e.target.checked,
+                  silent: false,
+                })
+              }
+              className="rounded border-slate-300 dark:border-blue-500/40 bg-white dark:bg-[#09132b] accent-blue-600"
+            />
+            <span>Misturar anúncios de demonstração junto com os anúncios reais do Supabase</span>
+          </label>
+
+          {(status?.availableTables || supabaseCatalogMeta.availableTables).length > 0 && (
+            <div className="pt-2 border-t border-blue-200/70 dark:border-blue-500/20 space-y-1.5">
+              <div className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                Tabelas detectadas no seu Supabase (clique para usar como tabela de anúncios):
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {(status?.availableTables && status.availableTables.length > 0
+                  ? status.availableTables
+                  : supabaseCatalogMeta.availableTables
+                ).map((tbl) => {
+                  const isActive = supabaseCatalogMeta.listingsTable === tbl.name;
+                  return (
+                    <button
+                      key={tbl.name}
+                      type="button"
+                      disabled={supabaseCatalogMeta.loading}
+                      onClick={() => {
+                        setCustomListingsTable(tbl.name);
+                        void refreshSupabaseCatalog({
+                          listingsTable: tbl.name,
+                          silent: false,
+                        });
+                      }}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-bold border transition-colors cursor-pointer ${
+                        isActive
+                          ? 'bg-emerald-600 text-white border-emerald-500'
+                          : 'bg-white dark:bg-[#09132b] text-slate-800 dark:text-slate-200 border-slate-300 dark:border-blue-500/30 hover:border-blue-500 dark:hover:border-[#38bdf8]'
+                      }`}
+                    >
+                      {tbl.name}
+                      {typeof tbl.count === 'number' ? ` (${tbl.count})` : ''}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Active Test Session Banner */}
       {supabaseTestSession && (

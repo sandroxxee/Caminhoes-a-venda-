@@ -5,6 +5,7 @@ import {
   ArrowRight,
   FileCheck2,
   FileSignature,
+  FileText,
   Calculator,
   LogOut,
   Shield,
@@ -34,6 +35,8 @@ import {
   Icon3DFavorites,
   Icon3DVideoStudio,
   Icon3DStore,
+  Icon3DSparklesAI,
+  Icon3DMegaphone,
 } from '../components/Icons3D';
 import { SupabaseProfileImporter } from '../components/SupabaseProfileImporter';
 import { SalesReceiptModal } from '../components/SalesReceiptModal';
@@ -41,6 +44,7 @@ import { SalesContractModal } from '../components/SalesContractModal';
 import { FinancingSimulatorModal } from '../components/FinancingSimulatorModal';
 import { FacebookAdExtractor } from '../components/FacebookAdExtractor';
 import { EditTruckModal } from '../components/EditTruckModal';
+import { TruckDatasheetModal } from '../components/TruckDatasheetModal';
 import { OptimizedImage } from '../components/OptimizedImage';
 import type { TruckItem } from '../types';
 import { formatBRL } from '../utils/massBroadcast';
@@ -91,6 +95,7 @@ export const PanelPage: React.FC = () => {
   const [showFinancingModal, setShowFinancingModal] = useState(false);
   const [showFacebookExtractorModal, setShowFacebookExtractorModal] = useState(false);
   const [editingTruck, setEditingTruck] = useState<TruckItem | null>(null);
+  const [datasheetTruck, setDatasheetTruck] = useState<TruckItem | null>(null);
   const [listingStatusFilter, setListingStatusFilter] = useState<string>('todos');
 
   const filteredMyTrucks = useMemo(() => {
@@ -403,9 +408,57 @@ export const PanelPage: React.FC = () => {
       <div
         data-testid="panel-quick-menu"
         className={`grid grid-cols-1 md:grid-cols-2 ${
-          permissions.canManageOwnListings ? 'lg:grid-cols-4' : 'lg:grid-cols-3'
+          permissions.canManageOwnListings ? 'lg:grid-cols-3' : 'lg:grid-cols-4'
         } gap-5`}
       >
+        <button
+          type="button"
+          data-testid="panel-card-artes-reels"
+          onClick={() => navigate('/painel/artes')}
+          onPointerEnter={() => prefetch('/painel/artes')}
+          className="btn-modern-cat text-left bg-white dark:bg-[#0b162f] p-5 rounded-3xl border border-blue-200 dark:border-blue-500/40 shadow-sm flex items-center justify-between gap-3 group cursor-pointer"
+        >
+          <div className="flex items-center gap-3.5 relative z-10 min-w-0">
+            <div className="icon-3d-stage w-14 h-14 shrink-0">
+              <Icon3DSparklesAI className="w-11 h-11 group-hover:scale-115 group-hover:-translate-y-0.5 transition-transform duration-200" />
+            </div>
+            <div className="space-y-0.5 min-w-0">
+              <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white text-crisp group-hover:text-[#1d4ed8] dark:group-hover:text-[#fde047] transition-colors truncate">
+                Artes, Status &amp; Reels IA
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-200 font-medium">
+                Status 9:16, Instagram 1:1 / 4:5, WhatsApp e Reels no mesmo padrão
+              </p>
+            </div>
+          </div>
+          <ArrowRight className="w-5 h-5 text-[#1877f2] dark:text-[#38bdf8] group-hover:translate-x-1 transition-transform shrink-0 relative z-10" />
+        </button>
+
+        {permissions.canPublishListings && (
+          <button
+            type="button"
+            data-testid="panel-card-divulgacao-massa"
+            onClick={() => navigate('/painel/divulgacao')}
+            onPointerEnter={() => prefetch('/painel/divulgacao')}
+            className="btn-modern-cat text-left bg-white dark:bg-[#0b162f] p-5 rounded-3xl border border-emerald-200 dark:border-emerald-500/35 shadow-sm flex items-center justify-between gap-3 group cursor-pointer"
+          >
+            <div className="flex items-center gap-3.5 relative z-10 min-w-0">
+              <div className="icon-3d-stage w-14 h-14 shrink-0">
+                <Icon3DMegaphone className="w-11 h-11 group-hover:scale-115 group-hover:-translate-y-0.5 transition-transform duration-200" />
+              </div>
+              <div className="space-y-0.5 min-w-0">
+                <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white text-crisp group-hover:text-emerald-700 dark:group-hover:text-[#4ade80] transition-colors truncate">
+                  Divulgação em Massa
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-200 font-medium">
+                  WhatsApp em fila, E-mail, Redes, CSV e Tráfego Pago IA
+                </p>
+              </div>
+            </div>
+            <ArrowRight className="w-5 h-5 text-emerald-600 dark:text-[#4ade80] group-hover:translate-x-1 transition-transform shrink-0 relative z-10" />
+          </button>
+        )}
+
         {permissions.canManageOwnListings && (
           <button
             type="button"
@@ -795,6 +848,25 @@ export const PanelPage: React.FC = () => {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto justify-start lg:justify-end">
+                      <button
+                        type="button"
+                        data-testid={`panel-quick-artes-${truck.id}`}
+                        onClick={() => navigate(`/painel/artes?truckId=${encodeURIComponent(truck.id)}`)}
+                        onPointerEnter={() => prefetch('/painel/artes')}
+                        className="px-3 py-2 rounded-xl text-xs font-extrabold bg-[#1877f2] hover:bg-[#0f5fc8] text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" /> Artes / Reels
+                      </button>
+
+                      <button
+                        type="button"
+                        data-testid={`panel-quick-ficha-pdf-${truck.id}`}
+                        onClick={() => setDatasheetTruck(truck)}
+                        className="px-3 py-2 rounded-xl text-xs font-extrabold bg-indigo-50 dark:bg-indigo-500/20 hover:bg-indigo-100 dark:hover:bg-indigo-500/30 border border-indigo-200 dark:border-indigo-400/40 text-indigo-700 dark:text-indigo-200 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      >
+                        <FileText className="w-3.5 h-3.5" /> Ficha PDF
+                      </button>
+
                       <button
                         type="button"
                         data-testid={`panel-quick-edit-${truck.id}`}
@@ -1289,7 +1361,7 @@ export const PanelPage: React.FC = () => {
         <div
           className={`grid grid-cols-1 gap-5 ${
             permissions.canIssueSalesDocuments
-              ? 'md:grid-cols-2 lg:grid-cols-4'
+              ? 'md:grid-cols-2 lg:grid-cols-3'
               : permissions.canPublishListings
               ? 'md:grid-cols-2'
               : 'md:grid-cols-1 max-w-md'
@@ -1316,6 +1388,35 @@ export const PanelPage: React.FC = () => {
                 </div>
               </div>
               <ArrowRight className="w-5 h-5 text-slate-500 dark:text-slate-300 group-hover:text-[#1877f2] dark:group-hover:text-[#60a5fa] group-hover:translate-x-1 transition-transform shrink-0" />
+            </button>
+          )}
+          {permissions.canIssueSalesDocuments && (
+            <button
+              type="button"
+              data-testid="panel-menu-ficha-tecnica"
+              onClick={() => {
+                if (!activeToolTruck) {
+                  showToast('Cadastre ou importe um veículo para gerar a Ficha Técnica em PDF.', 'warning');
+                  return;
+                }
+                setDatasheetTruck(activeToolTruck);
+              }}
+              className="btn-modern-cat text-left bg-white dark:bg-[#0b162f] p-5 rounded-3xl border border-slate-200 dark:border-indigo-500/35 hover:border-indigo-500 dark:hover:border-indigo-400/70 shadow-sm flex items-center justify-between gap-3 group cursor-pointer transition-colors"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-500/20 border border-indigo-200 dark:border-indigo-400/40 flex items-center justify-center shrink-0">
+                  <FileText className="w-6 h-6 text-indigo-700 dark:text-indigo-300" />
+                </div>
+                <div className="space-y-0.5 min-w-0">
+                  <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white group-hover:text-indigo-700 dark:group-hover:text-indigo-300 transition-colors truncate">
+                    Ficha Técnica (PDF + QR)
+                  </h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 font-medium">
+                    Fotos, detalhes técnicos e QR Code do anúncio
+                  </p>
+                </div>
+              </div>
+              <ArrowRight className="w-5 h-5 text-slate-500 dark:text-slate-300 group-hover:text-indigo-700 dark:group-hover:text-indigo-300 group-hover:translate-x-1 transition-transform shrink-0" />
             </button>
           )}
           {permissions.canIssueSalesDocuments && (
@@ -1468,6 +1569,20 @@ export const PanelPage: React.FC = () => {
           allowAdminFlags={userRole === 'admin'}
           onSave={updateTruck}
           onClose={() => setEditingTruck(null)}
+        />
+      )}
+
+      {datasheetTruck && (
+        <TruckDatasheetModal
+          truck={datasheetTruck}
+          siteSettings={siteSettings}
+          defaultSellerName={currentUser?.empresa_nome || currentUser?.nome}
+          defaultSellerPhone={currentUser?.whatsapp || currentUser?.telefone}
+          onClose={() => setDatasheetTruck(null)}
+          onSuccess={(filename) => {
+            showToast(`Ficha Técnica (${filename}) baixada em PDF com QR Code!`, 'success');
+          }}
+          onError={(msg) => showToast(msg, 'error')}
         />
       )}
     </div>

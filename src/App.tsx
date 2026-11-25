@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, Suspense, lazy } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { Header } from './components/Header';
 import { Navbar } from './components/Navbar';
@@ -9,6 +9,8 @@ import { routeLoaders, scheduleIdleRoutePrefetch } from './utils/routePrefetch';
 import { checkRouteAccess } from './utils/accessControl';
 import { RouteLoadingSkeleton } from './components/PageSkeleton';
 import { applyDynamicSeoMeta, resolveRouteSeoMeta } from './utils/dynamicSeo';
+import { COOKIE_CONSENT_EVENT, ensureAdSenseScriptLoaded } from './utils/adSenseLoader';
+import { isValidAdSlotId, isValidPublisherId } from './utils/adSenseSlots';
 
 // Keep Home eager for fastest initial paint; lazy-load all other routes on demand
 import { Home } from './pages/Home';
@@ -29,6 +31,9 @@ const RegisterPage = lazy(() => routeLoaders.register().then((m) => ({ default: 
 const PanelPage = lazy(() => routeLoaders.panel().then((m) => ({ default: m.PanelPage })));
 const PanelAnunciosPage = lazy(() =>
   routeLoaders['panel-anuncios']().then((m) => ({ default: m.PanelAnunciosPage }))
+);
+const PanelCreativeStudioPage = lazy(() =>
+  routeLoaders['panel-artes']().then((m) => ({ default: m.PanelCreativeStudioPage }))
 );
 const PanelMensagensPage = lazy(() =>
   routeLoaders['panel-mensagens']().then((m) => ({ default: m.PanelMensagensPage }))
@@ -74,7 +79,17 @@ const InstitutionalPage = lazy(() =>
 // Route-aware skeleton fallback replaces the generic spinner during lazy page loading
 
 const RouterContent: React.FC = () => {
-  const { activeRoute, navigate, showToast, globalBanner, currentUser, userRole, trucks, siteSettings } = useApp();
+  const {
+    activeRoute,
+    navigate,
+    showToast,
+    globalBanner,
+    adSenseConfig,
+    currentUser,
+    userRole,
+    trucks,
+    siteSettings,
+  } = useApp();
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const [cookiesAccepted, setCookiesAccepted] = useState(
     () => localStorage.getItem('cv_cookie_consent') === 'true'
@@ -97,25 +112,59 @@ const RouterContent: React.FC = () => {
     return scheduleIdleRoutePrefetch();
   }, []);
 
+  // Load Google AdSense async script once globally when enabled, valid, and LGPD consent is satisfied
+  useEffect(() => {
+    if (!adSenseConfig.habilitado) return;
+    if (!isValidPublisherId(adSenseConfig.publisherId)) return;
+    if (adSenseConfig.respeitarCookies && !cookiesAccepted) return;
+
+    const hasLiveSlot = adSenseConfig.slots.some(
+      (slot) => slot.ativo && isValidAdSlotId(slot.slotId)
+    );
+    if (!adSenseConfig.autoAds && !hasLiveSlot) return;
+
+    void ensureAdSenseScriptLoaded(adSenseConfig.publisherId);
+  }, [adSenseConfig, cookiesAccepted]);
+
   const handleAcceptCookies = useCallback(() => {
     localStorage.setItem('cv_cookie_consent', 'true');
     setCookiesAccepted(true);
+    window.dispatchEvent(new Event(COOKIE_CONSENT_EVENT));
   }, []);
 
   const rawRoute = activeRoute || window.location.pathname + window.location.search;
   const currentPath = rawRoute.split('?')[0];
   const routeAccess = checkRouteAccess(currentPath, currentUser, userRole);
 
-  // Dynamic SEO engine: injects optimized <title>, description, canonical, robots, OG/Twitter & JSON-LD per route
+  // Only subscribe SEO updates to the active detail truck when on /caminhoes/:id
+  const activeDetailTruck = useMemo(() => {
+    if (!currentPath.startsWith('/caminhoes/')) return null;
+    const id = currentPath.split('/')[2];
+    return id ? trucks.find((t) => t.id === id) ?? null : null;
+  }, [currentPath, trucks]);
+
+  // Dynamic SEO engine: deferred to browser idle time so navigation and catalog sync stay 60fps
   useEffect(() => {
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://caminhoesavenda.com';
-    const seoMeta = resolveRouteSeoMeta(rawRoute, {
-      origin,
-      trucks,
-      siteSettings,
-    });
-    applyDynamicSeoMeta(seoMeta);
-  }, [rawRoute, trucks, siteSettings]);
+    const run = () => {
+      const origin = typeof window !== 'undefined' ? window.location.origin : 'https://caminhoesavenda.com';
+      const seoMeta = resolveRouteSeoMeta(rawRoute, {
+        origin,
+        trucks: activeDetailTruck ? [activeDetailTruck] : [],
+        siteSettings,
+      });
+      applyDynamicSeoMeta(seoMeta);
+    };
+    const w = typeof window !== 'undefined' ? (window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    }) : null;
+    if (w?.requestIdleCallback) {
+      const id = w.requestIdleCallback(run, { timeout: 600 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const timer = setTimeout(run, 0);
+    return () => clearTimeout(timer);
+  }, [rawRoute, activeDetailTruck, siteSettings]);
 
   // Automatic redirect for granularly protected routes (e.g., /painel/anuncios -> /login)
   useEffect(() => {
@@ -230,6 +279,8 @@ const RouterContent: React.FC = () => {
     if (currentPath === '/cadastro') return <RegisterPage />;
     if (currentPath === '/painel') return <PanelPage />;
     if (currentPath === '/painel/anuncios') return <PanelAnunciosPage />;
+    if (currentPath === '/painel/artes') return <PanelCreativeStudioPage />;
+    if (currentPath === '/painel/divulgacao') return <AdminDivulgacao mode="panel" />;
     if (currentPath === '/painel/mensagens') return <PanelMensagensPage />;
     if (currentPath === '/painel/favoritos') return <PanelFavoritosPage />;
     if (currentPath === '/admin') return <AdminDashboard />;

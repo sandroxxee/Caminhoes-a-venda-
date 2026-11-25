@@ -154,7 +154,7 @@ export type BroadcastChannel =
   | 'portais_externos'
   | 'cartao_og'
   | 'trafego_pago';
-export type AudienceSegment = 'todos' | 'compradores' | 'vendedores' | 'revendas' | 'personalizada';
+export type AudienceSegment = 'todos' | 'supabase' | 'compradores' | 'vendedores' | 'revendas' | 'personalizada';
 
 export interface BroadcastCampaign {
   id: string;
@@ -237,4 +237,85 @@ export interface BankValuationLetter {
   created_at: string;
 }
 
+export type AdSenseFormat = 'auto' | 'fluid' | 'horizontal' | 'rectangle';
 
+export type AdSensePlacement =
+  | 'listings_in_feed'
+  | 'listings_top'
+  | 'home_between_sections'
+  | 'listing_detail';
+
+export interface AdTargetingContext {
+  categoria?: CategoriaVeiculo | 'todos';
+  precoMinFiltro?: number;
+  precoMaxFiltro?: number;
+  precoReferencia?: number;
+  isVipAdFree?: boolean;
+}
+
+export interface AdSenseSlotConfig {
+  id: string;
+  nome: string;
+  slotId: string;
+  placement: AdSensePlacement;
+  formato: AdSenseFormat;
+  layoutKey?: string;
+  fullWidthResponsive: boolean;
+  ativo: boolean;
+  ordem: number;
+  intervaloCards: number;
+  maxPorPagina: number;
+  rotuloPatrocinado: string;
+  categoriasAlvo?: CategoriaVeiculo[];
+  precoMin?: number;
+  precoMax?: number;
+  updated_at?: string;
+}
+
+export type DirectSponsorCategory =
+  | 'seguradora'
+  | 'consorcio'
+  | 'financiadora'
+  | 'revenda'
+  | 'pecas_servicos'
+  | 'outro';
+
+export type DirectSponsorPlacement = AdSensePlacement | 'all';
+
+export type DirectSponsorMode = 'fallback_only' | 'priority_direct';
+
+export interface DirectSponsorBanner {
+  id: string;
+  nomeAnunciante: string;
+  categoria: DirectSponsorCategory;
+  titulo: string;
+  subtitulo?: string;
+  ctaTexto: string;
+  destinoUrl: string;
+  imagemUrl?: string;
+  placement: DirectSponsorPlacement;
+  modoExibicao: DirectSponsorMode;
+  prioridade: number;
+  temaCor: 'azul' | 'verde' | 'dourado' | 'escuro';
+  ativo: boolean;
+  categoriasAlvo?: CategoriaVeiculo[];
+  precoMin?: number;
+  precoMax?: number;
+  dataInicio?: string;
+  dataFim?: string;
+  impressoes: number;
+  cliques: number;
+  updated_at?: string;
+}
+
+export interface AdSenseSettings {
+  habilitado: boolean;
+  publisherId: string;
+  autoAds: boolean;
+  modoPreviewAdmin: boolean;
+  respeitarCookies: boolean;
+  bloquearAnunciosEmDestaqueVip?: boolean;
+  slots: AdSenseSlotConfig[];
+  directSponsors?: DirectSponsorBanner[];
+  updated_at?: string;
+}

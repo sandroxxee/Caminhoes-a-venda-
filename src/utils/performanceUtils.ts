@@ -208,6 +208,7 @@ export type RouteChunkKey =
   | 'register'
   | 'panel'
   | 'panel-anuncios'
+  | 'panel-artes'
   | 'panel-mensagens'
   | 'panel-favoritos'
   | 'admin'
@@ -247,6 +248,8 @@ export function resolveRoutePrefetchKey(route: string): RouteChunkKey | null {
   if (cleanPath === '/cadastro') return 'register';
   if (cleanPath === '/painel') return 'panel';
   if (cleanPath === '/painel/anuncios') return 'panel-anuncios';
+  if (cleanPath === '/painel/artes') return 'panel-artes';
+  if (cleanPath === '/painel/divulgacao') return 'admin-divulgacao';
   if (cleanPath === '/painel/mensagens') return 'panel-mensagens';
   if (cleanPath === '/painel/favoritos') return 'panel-favoritos';
   if (cleanPath === '/admin') return 'admin';

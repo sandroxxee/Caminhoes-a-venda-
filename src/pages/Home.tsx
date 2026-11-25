@@ -10,10 +10,17 @@ import {
   Icon3DTrustBrazil,
 } from '../components/Icons3D';
 import { Search, Check, ArrowRight, ChevronsRight } from 'lucide-react';
+import { AdSenseBannerSlot } from '../components/AdSenseBannerSlot';
+import { getActiveSlotsByPlacement } from '../utils/adSenseSlots';
 
 export const Home: React.FC = memo(() => {
-  const { trucks, navigate, prefetch, siteSettings } = useApp();
+  const { trucks, navigate, prefetch, siteSettings, adSenseConfig } = useApp();
   const [searchTerm, setSearchTerm] = useState('');
+
+  const homeAdSlots = useMemo(
+    () => getActiveSlotsByPlacement(adSenseConfig, 'home_between_sections'),
+    [adSenseConfig]
+  );
 
   const featuredTrucks = useMemo(
     () => trucks.filter(t => t.status_publicacao === 'aprovado' && !t.vendido).slice(0, 4),
@@ -142,6 +149,19 @@ export const Home: React.FC = memo(() => {
         </div>
       </section>
 
+      {homeAdSlots.length > 0 && (
+        <section className="site-container pt-7 space-y-4">
+          {homeAdSlots.slice(0, 2).map((slot) => (
+            <AdSenseBannerSlot
+              key={`home-${slot.id}`}
+              slot={slot}
+              settings={adSenseConfig}
+              occurrenceIndex={1}
+            />
+          ))}
+        </section>
+      )}
+
       {/* TRUST STRIP + SLANTED YELLOW "ANUNCIE GRÁTIS" BANNER IN A SINGLE UNIFIED BAR */}
       <section className="site-container pt-9 cv-auto">
         <div className="bg-slate-50 border border-slate-200/90 shadow-sm dark:border-transparent dark:bg-gradient-to-r dark:from-[#071128] dark:via-[#0a1836] dark:to-[#08132c] rounded-2xl dark:shadow-[0_10px_35px_rgba(0,0,0,0.55)] overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
@@ -212,6 +232,7 @@ export const Home: React.FC = memo(() => {
                 src="/src/assets/images/truck_banner_side_1794670549725.jpg"
                 alt="Anuncie Grátis seu Caminhão"
                 variant="card"
+                fit="cover"
                 wrapperClassName="w-full h-full rounded-lg shadow-md"
                 className="w-full h-full object-cover transform-gpu group-hover:scale-105 transition-transform duration-200"
               />

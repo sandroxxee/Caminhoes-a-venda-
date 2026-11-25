@@ -30,6 +30,8 @@ test('getRolePermissions strictly differentiates Visitante, Comprador, Vendedor,
   assert.equal(visitor.canAccessPanel, false);
   assert.equal(visitor.canPublishListings, false);
   assert.equal(visitor.canManageAdsPanel, false);
+  assert.equal(visitor.canDownloadPdfReports, false);
+  assert.equal(visitor.canUseMarketingTools, false);
   assert.equal(visitor.canAccessAdmin, false);
   assert.equal(visitor.headerCtaRoute, '/cadastro');
 
@@ -39,6 +41,8 @@ test('getRolePermissions strictly differentiates Visitante, Comprador, Vendedor,
   assert.equal(buyer.canUseFavorites, true);
   assert.equal(buyer.canUseChat, true);
   assert.equal(buyer.canSimulateFinancing, true);
+  assert.equal(buyer.canDownloadPdfReports, true);
+  assert.equal(buyer.canUseMarketingTools, false);
   assert.equal(buyer.canPublishListings, false);
   assert.equal(buyer.canManageAdsPanel, false);
   assert.equal(buyer.canIssueSalesDocuments, false);
@@ -48,6 +52,8 @@ test('getRolePermissions strictly differentiates Visitante, Comprador, Vendedor,
   assert.equal(seller.canPublishListings, true);
   assert.equal(seller.canManageAdsPanel, false);
   assert.equal(seller.canIssueSalesDocuments, true);
+  assert.equal(seller.canDownloadPdfReports, true);
+  assert.equal(seller.canUseMarketingTools, true);
   assert.equal(seller.canManageCompanyStorefront, false);
   assert.equal(seller.canAccessAdmin, false);
 
@@ -55,6 +61,8 @@ test('getRolePermissions strictly differentiates Visitante, Comprador, Vendedor,
   assert.equal(dealer.canPublishListings, true);
   assert.equal(dealer.canManageAdsPanel, true);
   assert.equal(dealer.canIssueSalesDocuments, true);
+  assert.equal(dealer.canDownloadPdfReports, true);
+  assert.equal(dealer.canUseMarketingTools, true);
   assert.equal(dealer.canManageCompanyStorefront, true);
   assert.equal(dealer.canAccessAdmin, false);
 
@@ -63,6 +71,8 @@ test('getRolePermissions strictly differentiates Visitante, Comprador, Vendedor,
   assert.equal(admin.canManageAdsPanel, false);
   assert.equal(admin.canUseSupabaseAdminTools, true);
   assert.equal(admin.canIssueSalesDocuments, true);
+  assert.equal(admin.canDownloadPdfReports, true);
+  assert.equal(admin.canUseMarketingTools, true);
 });
 
 test('checkRouteAccess redirects unauthenticated and non-revenda users from /painel/anuncios to /login', () => {

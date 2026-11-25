@@ -5,6 +5,7 @@ import { SalesReceiptModal } from '../components/SalesReceiptModal';
 import { SalesContractModal } from '../components/SalesContractModal';
 import { FinancingSimulatorModal } from '../components/FinancingSimulatorModal';
 import { EditTruckModal } from '../components/EditTruckModal';
+import { TruckDatasheetModal } from '../components/TruckDatasheetModal';
 import {
   canAccessAdsManagementPanel,
   buildLoginRedirectUrl,
@@ -20,9 +21,11 @@ import {
   ArrowLeft,
   FileCheck2,
   FileSignature,
+  FileText,
   Calculator,
   Edit3,
   BookmarkCheck,
+  Sparkles,
 } from 'lucide-react';
 
 export const PanelAnunciosPage: React.FC = () => {
@@ -43,6 +46,7 @@ export const PanelAnunciosPage: React.FC = () => {
   const [contractTruck, setContractTruck] = useState<TruckItem | null>(null);
   const [financingTruck, setFinancingTruck] = useState<TruckItem | null>(null);
   const [editingTruck, setEditingTruck] = useState<TruckItem | null>(null);
+  const [datasheetTruck, setDatasheetTruck] = useState<TruckItem | null>(null);
 
   const hasRevendaAccess = canAccessAdsManagementPanel(currentUser, userRole);
 
@@ -94,7 +98,7 @@ export const PanelAnunciosPage: React.FC = () => {
           </button>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">Meus Anúncios</h1>
           <p className="text-xs text-slate-600 dark:text-slate-300">
-            Gerencie seus veículos, emita recibos/contratos em PDF e simule financiamentos
+            Gerencie seus veículos, baixe Fichas Técnicas em PDF com QR Code, emita recibos/contratos e simule financiamentos
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -109,6 +113,13 @@ export const PanelAnunciosPage: React.FC = () => {
             <option value="pendentes">Pendentes de Moderação</option>
             <option value="vendidos">Vendidos</option>
           </select>
+          <button
+            type="button"
+            onClick={() => navigate('/painel/artes')}
+            className="bg-slate-900 dark:bg-blue-600/25 hover:bg-slate-800 dark:hover:bg-blue-600/35 border border-slate-800 dark:border-blue-400/40 text-white px-4 py-2.5 rounded-xl text-xs font-extrabold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+          >
+            <Sparkles className="w-4 h-4 text-[#38bdf8]" /> Artes &amp; Reels IA
+          </button>
           <button
             type="button"
             onClick={() => navigate('/anunciar')}
@@ -207,6 +218,26 @@ export const PanelAnunciosPage: React.FC = () => {
                 </div>
 
                 <div className="flex items-center gap-2 w-full lg:w-auto justify-start lg:justify-end flex-wrap">
+                  <button
+                    type="button"
+                    data-testid={`panel-anuncio-artes-${truck.id}`}
+                    onClick={() => navigate(`/painel/artes?truckId=${encodeURIComponent(truck.id)}`)}
+                    className="px-3 py-2 rounded-xl text-xs font-extrabold bg-[#1877f2] hover:bg-[#0f5fc8] text-white inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Arte / Reels</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid={`panel-anuncio-ficha-pdf-${truck.id}`}
+                    onClick={() => setDatasheetTruck(truck)}
+                    className="px-3 py-2 rounded-xl text-xs font-extrabold bg-indigo-50 dark:bg-indigo-500/20 hover:bg-indigo-100 dark:hover:bg-indigo-500/30 border border-indigo-200 dark:border-indigo-400/40 text-indigo-700 dark:text-indigo-200 inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>Ficha PDF</span>
+                  </button>
+
                   {canIssueSalesDocuments && (
                     <>
                       <button
@@ -353,6 +384,20 @@ export const PanelAnunciosPage: React.FC = () => {
           allowAdminFlags={false}
           onSave={updateTruck}
           onClose={() => setEditingTruck(null)}
+        />
+      )}
+
+      {datasheetTruck && (
+        <TruckDatasheetModal
+          truck={datasheetTruck}
+          siteSettings={siteSettings}
+          defaultSellerName={currentUser?.empresa_nome || currentUser?.nome}
+          defaultSellerPhone={currentUser?.whatsapp || currentUser?.telefone}
+          onClose={() => setDatasheetTruck(null)}
+          onSuccess={(filename) => {
+            showToast(`Ficha Técnica (${filename}) baixada em PDF com QR Code!`, 'success');
+          }}
+          onError={(msg) => showToast(msg, 'error')}
         />
       )}
     </div>

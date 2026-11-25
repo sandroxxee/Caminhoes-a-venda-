@@ -13,6 +13,7 @@ export const DEFAULT_PROFILE_TABLE_CANDIDATES = [
   'usuarios',
   'users',
   'vendedores',
+  'clientes',
 ] as const;
 
 export const DEFAULT_LISTING_TABLE_CANDIDATES = [
@@ -21,6 +22,11 @@ export const DEFAULT_LISTING_TABLE_CANDIDATES = [
   'trucks',
   'veiculos',
   'listings',
+  'vehicles',
+  'ads',
+  'ofertas',
+  'estoque',
+  'produtos',
 ] as const;
 
 export const DEFAULT_IMAGE_TABLE_CANDIDATES = [
@@ -28,7 +34,11 @@ export const DEFAULT_IMAGE_TABLE_CANDIDATES = [
   'caminhao_imagens',
   'truck_images',
   'veiculo_imagens',
+  'vehicle_images',
+  'listing_images',
   'imagens',
+  'fotos',
+  'photos',
 ] as const;
 
 const FALLBACK_TRUCK_IMAGE = '/src/assets/images/truck_actros_white_1794670547112.jpg';
@@ -51,6 +61,26 @@ const PRIVATE_HOST_PATTERNS = [
 
 export function isValidSqlIdentifier(value: unknown): value is string {
   return typeof value === 'string' && SQL_IDENTIFIER_REGEX.test(value.trim());
+}
+
+/**
+ * Extracts validated SQL table names from a PostgREST OpenAPI specification object.
+ * Ignores RPC endpoints (/rpc/*) and root path (/).
+ */
+export function extractDiscoveredTableNamesFromOpenApi(spec: unknown): string[] {
+  if (!spec || typeof spec !== 'object') return [];
+  const paths = (spec as Record<string, unknown>).paths;
+  if (!paths || typeof paths !== 'object') return [];
+
+  const names: string[] = [];
+  for (const rawPath of Object.keys(paths as Record<string, unknown>)) {
+    if (!rawPath.startsWith('/') || rawPath === '/' || rawPath.startsWith('/rpc/')) continue;
+    const candidate = rawPath.slice(1).trim();
+    if (isValidSqlIdentifier(candidate) && !names.includes(candidate)) {
+      names.push(candidate);
+    }
+  }
+  return names;
 }
 
 /**
@@ -90,10 +120,42 @@ export function validateSupabaseUrl(
   };
 }
 
+const STORAGE_BUCKET_REGEX = /^[a-zA-Z0-9._-]{1,64}$/;
+const SAFE_MEDIA_EXT_REGEX = /\.(?:jpe?g|png|webp|gif|avif|mp4|mov|webm)$/i;
+
 /**
- * Allows only safe http(s) URLs or local asset paths, blocking javascript:/data: injection.
+ * Extracts a Supabase Storage bucket name from a full public/signed Storage URL.
  */
-export function sanitizeSafeMediaUrl(value: unknown): string | undefined {
+export function extractSupabaseStorageBucketFromUrl(
+  value: unknown,
+  supabaseBaseUrl?: string
+): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return undefined;
+    if (supabaseBaseUrl) {
+      const base = new URL(supabaseBaseUrl);
+      if (parsed.host.toLowerCase() !== base.host.toLowerCase()) return undefined;
+    }
+    const match = parsed.pathname.match(/^\/storage\/v1\/object\/(?:public|sign)\/([a-zA-Z0-9._-]{1,64})\//);
+    return match ? match[1] : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Allows only safe http(s) URLs, Supabase Storage public/bucket-relative paths, or local asset paths,
+ * blocking javascript:/data: injection and path traversal.
+ */
+export function sanitizeSafeMediaUrl(
+  value: unknown,
+  supabaseBaseUrl?: string,
+  storageBucket?: string
+): string | undefined {
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim();
   if (!trimmed || trimmed.length > 2048) return undefined;
@@ -102,14 +164,69 @@ export function sanitizeSafeMediaUrl(value: unknown): string | undefined {
     return trimmed;
   }
 
+  // Resolve relative Supabase Storage public paths when a validated base URL is available
+  if (
+    supabaseBaseUrl &&
+    (trimmed.startsWith('/storage/v1/object/public/') ||
+      trimmed.startsWith('storage/v1/object/public/'))
+  ) {
+    const normalizedBase = supabaseBaseUrl.replace(/\/+$/, '');
+    const normalizedPath = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+    try {
+      const resolved = new URL(`${normalizedBase}${normalizedPath}`);
+      if (resolved.protocol === 'https:') {
+        return resolved.toString();
+      }
+    } catch {
+      return undefined;
+    }
+  }
+
+  // Try standard absolute http(s) URL first
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
       return parsed.toString();
     }
-  } catch {
+    // Reject all other URI schemes (javascript:, data:, file:, vbscript:, etc.)
     return undefined;
+  } catch {
+    // Not an absolute URL; check if it's a safe bucket-relative Supabase Storage path
   }
+
+  if (
+    supabaseBaseUrl &&
+    storageBucket &&
+    STORAGE_BUCKET_REGEX.test(storageBucket) &&
+    !trimmed.startsWith('/') &&
+    !/[:\\?#<>"'\u0000-\u001f]/.test(trimmed)
+  ) {
+    const rawSegments = trimmed.split('/');
+    const hasInvalidSegment = rawSegments.some((seg) => !seg || seg === '.' || seg === '..');
+    const lastSeg = rawSegments[rawSegments.length - 1] || '';
+    if (!hasInvalidSegment && SAFE_MEDIA_EXT_REGEX.test(lastSeg)) {
+      const segments =
+        rawSegments.length >= 2 && rawSegments[0] === storageBucket
+          ? rawSegments.slice(1)
+          : rawSegments;
+      const normalizedBase = supabaseBaseUrl.replace(/\/+$/, '');
+      const encodedPath = segments.map((s) => encodeURIComponent(s)).join('/');
+      try {
+        const resolved = new URL(
+          `${normalizedBase}/storage/v1/object/public/${storageBucket}/${encodedPath}`
+        );
+        if (
+          resolved.protocol === 'https:' &&
+          resolved.pathname.startsWith(`/storage/v1/object/public/${storageBucket}/`)
+        ) {
+          return resolved.toString();
+        }
+      } catch {
+        return undefined;
+      }
+    }
+  }
+
   return undefined;
 }
 
@@ -280,52 +397,125 @@ export function mapSupabaseRowToUserProfile(row: Record<string, unknown>, index 
 function extractImagesFromRow(
   row: Record<string, unknown>,
   truckId: string,
-  extraImages?: readonly Record<string, unknown>[]
+  extraImages?: readonly Record<string, unknown>[],
+  options?: { supabaseBaseUrl?: string; storageBucket?: string }
 ): TruckItem['imagens'] {
   const urls: string[] = [];
 
   const pushIfSafe = (candidate: unknown) => {
-    const safe = sanitizeSafeMediaUrl(candidate);
+    const safe = sanitizeSafeMediaUrl(candidate, options?.supabaseBaseUrl, options?.storageBucket);
     if (safe && !urls.includes(safe)) {
       urls.push(safe);
     }
   };
 
-  // 1. Related image rows from separate table (e.g. anuncio_imagens)
+  const pushFromCollection = (field: unknown) => {
+    let items: unknown[] | null = null;
+    if (Array.isArray(field)) {
+      items = field;
+    } else if (typeof field === 'string') {
+      const trimmed = field.trim();
+      if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+        try {
+          const parsed = JSON.parse(trimmed);
+          if (Array.isArray(parsed)) items = parsed;
+        } catch {
+          // ignore malformed JSON
+        }
+      } else if (trimmed.includes('http') && (trimmed.includes(',') || trimmed.includes('\n'))) {
+        items = trimmed.split(/[,\n]+/).map((s) => s.trim());
+      } else if (trimmed) {
+        pushIfSafe(trimmed);
+      }
+    }
+
+    if (!items) return;
+    for (const item of items) {
+      if (typeof item === 'string') {
+        pushIfSafe(item);
+      } else if (item && typeof item === 'object') {
+        const obj = item as Record<string, unknown>;
+        pushIfSafe(
+          obj.image_url ??
+            obj.url_imagem ??
+            obj.foto_url ??
+            obj.url ??
+            obj.src ??
+            obj.publicUrl ??
+            obj.public_url ??
+            obj.file_url ??
+            obj.storage_path ??
+            obj.path
+        );
+      }
+    }
+  };
+
+  // 1. Related image rows from separate table (e.g. truck_images / anuncio_imagens)
   if (Array.isArray(extraImages)) {
-    const sorted = [...extraImages].sort(
-      (a, b) => pickNumber(a, ['ordem', 'order', 'position'], 999) - pickNumber(b, ['ordem', 'order', 'position'], 999)
-    );
+    const sorted = [...extraImages].sort((a, b) => {
+      const aPrimary = pickBoolean(a, ['principal', 'is_primary', 'primary', 'is_cover', 'capa'], false)
+        ? 0
+        : 1;
+      const bPrimary = pickBoolean(b, ['principal', 'is_primary', 'primary', 'is_cover', 'capa'], false)
+        ? 0
+        : 1;
+      if (aPrimary !== bPrimary) return aPrimary - bPrimary;
+      return (
+        pickNumber(a, ['ordem', 'order', 'position'], 999) -
+        pickNumber(b, ['ordem', 'order', 'position'], 999)
+      );
+    });
     for (const imgRow of sorted) {
-      pushIfSafe(imgRow.image_url ?? imgRow.url ?? imgRow.src ?? imgRow.path);
+      pushIfSafe(
+        imgRow.image_url ??
+          imgRow.url_imagem ??
+          imgRow.foto_url ??
+          imgRow.url ??
+          imgRow.src ??
+          imgRow.publicUrl ??
+          imgRow.public_url ??
+          imgRow.file_url ??
+          imgRow.storage_path ??
+          imgRow.path
+      );
     }
   }
 
-  // 2. Inline array columns (imagens, images, fotos, photos, gallery)
-  for (const arrayKey of ['imagens', 'images', 'fotos', 'photos', 'gallery']) {
-    const field = row[arrayKey];
-    if (Array.isArray(field)) {
-      for (const item of field) {
-        if (typeof item === 'string') {
-          pushIfSafe(item);
-        } else if (item && typeof item === 'object') {
-          const obj = item as Record<string, unknown>;
-          pushIfSafe(obj.image_url ?? obj.url ?? obj.src ?? obj.publicUrl);
-        }
-      }
+  // 2. Inline array / JSON-array columns
+  for (const arrayKey of [
+    'imagens',
+    'images',
+    'fotos',
+    'photos',
+    'gallery',
+    'imagens_urls',
+    'fotos_urls',
+    'images_urls',
+    'image_urls',
+    'media',
+    'midias',
+  ]) {
+    if (row[arrayKey] !== undefined && row[arrayKey] !== null) {
+      pushFromCollection(row[arrayKey]);
     }
   }
 
   // 3. Single primary image columns
   for (const singleKey of [
     'image_url',
+    'imagem_url',
+    'foto_url',
     'foto_principal',
     'imagem_principal',
     'cover_url',
+    'capa',
+    'foto_capa',
     'thumbnail',
     'photo_url',
     'foto',
     'imagem',
+    'url_imagem',
   ]) {
     pushIfSafe(row[singleKey]);
   }
@@ -349,7 +539,8 @@ export function mapSupabaseRowToTruckItem(
   row: Record<string, unknown>,
   ownerProfile?: UserProfile | null,
   index = 0,
-  extraImages?: readonly Record<string, unknown>[]
+  extraImages?: readonly Record<string, unknown>[],
+  options?: { supabaseBaseUrl?: string; storageBucket?: string }
 ): TruckItem {
   const nowIso = new Date().toISOString();
   const currentYear = new Date().getFullYear();
@@ -397,13 +588,13 @@ export function mapSupabaseRowToTruckItem(
   const whatsapp = pickString(
     row,
     ['whatsapp', 'telefone', 'phone', 'contato_whatsapp'],
-    ownerProfile?.telefone || '5511999990000'
+    ownerProfile?.whatsapp || ownerProfile?.telefone || '5511999990000'
   ).replace(/[^\d+()\s-]/g, '');
 
   const descricao = pickString(
     row,
     ['descricao', 'description', 'detalhes', 'observacoes', 'obs'],
-    `${titulo} importado do Supabase para validação no portal.`
+    `${titulo} disponível no portal.`
   );
 
   const views = Math.max(0, Math.round(pickNumber(row, ['views', 'visualizacoes', 'view_count'], 0)));
@@ -414,7 +605,17 @@ export function mapSupabaseRowToTruckItem(
 
   const createdAt = pickString(row, ['created_at', 'criado_em', 'inserted_at'], nowIso);
   const updatedAt = pickString(row, ['updated_at', 'atualizado_em'], createdAt);
-  const videoUrl = sanitizeSafeMediaUrl(row.video_url ?? row.video);
+  const videoUrl = sanitizeSafeMediaUrl(
+    row.video_url ?? row.video,
+    options?.supabaseBaseUrl,
+    options?.storageBucket
+  );
+
+  const explicitTracao = pickString(row, ['tracao', 'eixos', 'traction', 'axle'], '');
+  const inferredTracaoMatch = !explicitTracao
+    ? `${titulo} ${modelo}`.match(/\b([468]x[246])\b/i)
+    : null;
+  const tracao = explicitTracao || (inferredTracaoMatch ? inferredTracaoMatch[1].toLowerCase() : undefined);
 
   return {
     id,
@@ -433,7 +634,7 @@ export function mapSupabaseRowToTruckItem(
     estado,
     perfil: normalizeCategoria(categoriaRaw),
     carroceria: pickString(row, ['carroceria', 'body_type', 'implemento'], '') || undefined,
-    tracao: pickString(row, ['tracao', 'eixos', 'traction', 'axle'], '') || undefined,
+    tracao,
     motor: pickString(row, ['motor', 'engine', 'potencia'], '') || undefined,
     cambio: pickString(row, ['cambio', 'transmission', 'marchas'], '') || undefined,
     combustivel: pickString(row, ['combustivel', 'fuel'], 'Diesel') || 'Diesel',
@@ -458,7 +659,7 @@ export function mapSupabaseRowToTruckItem(
     created_at: createdAt,
     updated_at: updatedAt,
     published_at: pickString(row, ['published_at', 'publicado_em'], createdAt),
-    imagens: extractImagesFromRow(row, id, extraImages),
+    imagens: extractImagesFromRow(row, id, extraImages, options),
   };
 }
 

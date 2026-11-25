@@ -26,6 +26,7 @@ import {
   buildWhatsAppShareUrl,
   buildFacebookSharerUrl,
   buildShareCardFilename,
+  buildShareCardSpecItems,
   formatSharePriceBRL,
   formatShareKm,
 } from '../utils/smartShare';
@@ -52,7 +53,7 @@ const CHANNEL_TABS: readonly { id: ShareChannel; label: string; hint: string }[]
 ] as const;
 
 const CARD_STYLES: readonly { id: ShareCardStyle; label: string }[] = [
-  { id: 'editorial', label: 'Editorial' },
+  { id: 'concessionaria', label: 'Concessionária' },
   { id: 'faixa', label: 'Faixa Comercial' },
   { id: 'limpo', label: 'Foto Limpa' },
 ] as const;
@@ -101,7 +102,7 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
   const [channel, setChannel] = useState<ShareChannel>('whatsapp');
   const [tone, setTone] = useState<ShareTone>('direto');
   const [aspect, setAspect] = useState<ShareCardAspect>('4:5');
-  const [cardStyle, setCardStyle] = useState<ShareCardStyle>('editorial');
+  const [cardStyle, setCardStyle] = useState<ShareCardStyle>('concessionaria');
 
   const [selectedPhoto, setSelectedPhoto] = useState<string>(
     initialPhotoUrl || listingPhotos[0]
@@ -109,13 +110,15 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
   const [customPhotos, setCustomPhotos] = useState<string[]>([]);
   const [customHighlight, setCustomHighlight] = useState<string>('');
   const [badgeText, setBadgeText] = useState<string>(
-    truck.abaixo_fipe ? 'ABAIXO DA FIPE' : truck.verificado ? 'REVISADO' : 'DISPONÍVEL'
+    truck.abaixo_fipe ? 'ABAIXO DA FIPE' : 'PRONTO PARA RODAR'
   );
 
   const [showPrice, setShowPrice] = useState(true);
   const [showBadge, setShowBadge] = useState(true);
   const [showWhatsapp, setShowWhatsapp] = useState(true);
   const [showQuickCaptionOnCard, setShowQuickCaptionOnCard] = useState(false);
+  const [showThumbnails, setShowThumbnails] = useState(true);
+  const [showQrCode, setShowQrCode] = useState(true);
 
   const smartDefault = useMemo(
     () =>
@@ -169,6 +172,26 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
       .join(' · ');
   }, [truck]);
 
+  const allPhotos = useMemo(
+    () => [...customPhotos, ...listingPhotos],
+    [customPhotos, listingPhotos]
+  );
+
+  const extraPhotoUrls = useMemo(
+    () => allPhotos.filter((url) => url !== selectedPhoto).slice(0, 3),
+    [allPhotos, selectedPhoto]
+  );
+
+  const structuredSpecItems = useMemo(
+    () => buildShareCardSpecItems(truck),
+    [truck]
+  );
+
+  const yearLabel = useMemo(() => {
+    const yearVal = truck.ano_modelo || truck.ano_fabricacao;
+    return yearVal ? `Ano ${yearVal}` : '';
+  }, [truck.ano_modelo, truck.ano_fabricacao]);
+
   // Render high-res share card preview whenever photo or visual options change
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -178,20 +201,26 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
 
     renderShareCardToCanvas(canvas, {
       imageSrc: selectedPhoto,
+      extraImageSrcs: extraPhotoUrls,
       aspect,
       style: cardStyle,
       title: truck.titulo,
+      yearText: yearLabel,
       priceText: formatSharePriceBRL(truck.preco),
       specsLine,
+      specItems: structuredSpecItems,
       locationLine: `${truck.cidade} - ${truck.estado}`,
       quickCaption: customHighlight.trim() || quickPhotoText,
       badgeText,
       whatsappText: contactPhone,
       brandName: siteSettings.site_name || 'Caminhões à Venda',
+      listingUrl,
       showPrice,
       showBadge,
       showWhatsapp,
       showQuickCaption: showQuickCaptionOnCard,
+      showThumbnails,
+      showQrCode,
     })
       .catch(() => {
         if (!cancelled) {
@@ -207,28 +236,30 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
     };
   }, [
     selectedPhoto,
+    extraPhotoUrls,
     aspect,
     cardStyle,
     truck.titulo,
     truck.preco,
     truck.cidade,
     truck.estado,
+    yearLabel,
     specsLine,
+    structuredSpecItems,
+    customHighlight,
     quickPhotoText,
     badgeText,
     contactPhone,
     siteSettings.site_name,
+    listingUrl,
     showPrice,
     showBadge,
     showWhatsapp,
     showQuickCaptionOnCard,
+    showThumbnails,
+    showQrCode,
     onNotify,
   ]);
-
-  const allPhotos = useMemo(
-    () => [...customPhotos, ...listingPhotos],
-    [customPhotos, listingPhotos]
-  );
 
   const handleChannelSwitch = (nextChannel: ShareChannel) => {
     setChannel(nextChannel);
@@ -449,10 +480,10 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
                 data-testid="smart-share-canvas"
                 className={`rounded-lg shadow-lg max-w-full ${
                   aspect === '9:16'
-                    ? 'max-h-[340px] w-auto'
+                    ? 'max-h-[430px] w-auto'
                     : aspect === '4:5'
-                      ? 'max-h-[320px] w-auto'
-                      : 'max-h-[290px] w-auto'
+                      ? 'max-h-[390px] w-auto'
+                      : 'max-h-[340px] w-auto'
                 }`}
               />
               {renderingCard && (
@@ -464,8 +495,36 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
 
             {/* Photo Picker Strip */}
             <div className="space-y-1.5">
-              <div className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                Fotos disponíveis ({allPhotos.length}) — clique para trocar no card
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="font-bold text-slate-600 dark:text-slate-300">
+                  Fotos disponíveis ({allPhotos.length}) — clique para trocar no card
+                </span>
+                {allPhotos.length >= 2 && (
+                  <div className="inline-flex rounded-lg bg-slate-200/80 dark:bg-[#071024] p-0.5 border border-slate-200 dark:border-blue-500/25">
+                    <button
+                      type="button"
+                      onClick={() => setShowThumbnails(false)}
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold transition cursor-pointer ${
+                        !showThumbnails
+                          ? 'bg-slate-900 dark:bg-[#1877f2] text-white'
+                          : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      Só 1 Foto
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowThumbnails(true)}
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold transition cursor-pointer ${
+                        showThumbnails
+                          ? 'bg-slate-900 dark:bg-[#1877f2] text-white'
+                          : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      +3 Fotos
+                    </button>
+                  </div>
+                )}
               </div>
               <div className="flex items-center gap-2 overflow-x-auto pb-1">
                 {allPhotos.map((url, idx) => {
@@ -603,6 +662,26 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
                     className="accent-[#1877f2] dark:accent-[#38bdf8]"
                   />
                   Selo no topo
+                </label>
+                {allPhotos.length >= 2 && (
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={showThumbnails}
+                      onChange={(e) => setShowThumbnails(e.target.checked)}
+                      className="accent-[#1877f2] dark:accent-[#38bdf8]"
+                    />
+                    Miniaturas extras
+                  </label>
+                )}
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={showQrCode}
+                    onChange={(e) => setShowQrCode(e.target.checked)}
+                    className="accent-[#1877f2] dark:accent-[#38bdf8]"
+                  />
+                  QR Code do anúncio
                 </label>
               </div>
 

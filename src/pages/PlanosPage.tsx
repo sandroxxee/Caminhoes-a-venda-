@@ -24,7 +24,7 @@ const brlFormatter = new Intl.NumberFormat('pt-BR', {
 });
 
 export const PlanosPage: React.FC = () => {
-  const { planos, navigate, showToast, currentUser } = useApp();
+  const { planos, activatePlanForCurrentUser, navigate, showToast, currentUser } = useApp();
 
   const [billingCycle, setBillingCycle] = useState<BillingCycle>('mensal');
   const [checkoutPlan, setCheckoutPlan] = useState<PlanItem | null>(null);
@@ -96,8 +96,13 @@ export const PlanosPage: React.FC = () => {
   const handleSimulatePayment = () => {
     if (!checkoutPlan) return;
     setConfirmedPlanId(checkoutPlan.id);
+    if (checkoutPlan.destaque_automatico) {
+      activatePlanForCurrentUser(checkoutPlan);
+    }
     showToast(
-      `Pagamento PIX simulado aprovado! Plano "${checkoutPlan.nome}" (${billingCycle}) ativado.`,
+      checkoutPlan.destaque_automatico
+        ? `Plano "${checkoutPlan.nome}" (${billingCycle}) ativado! Seus anúncios agora têm blindagem VIP sem banners concorrentes.`
+        : `Pagamento PIX simulado aprovado! Plano "${checkoutPlan.nome}" (${billingCycle}) ativado.`,
       'success'
     );
     setCheckoutPlan(null);

@@ -479,6 +479,14 @@ export function resolveRouteSeoMeta(
       title: 'Gestão de Estoque da Revenda',
       description: 'Edite preços, fotos, status reservado e destaques do estoque da sua revenda no portal.',
     },
+    '/painel/artes': {
+      title: 'Estúdio de Artes, Status e Reels IA',
+      description: 'Crie artes padronizadas para Status 9:16, Instagram 1:1 e 4:5, WhatsApp 16:9 e Reels animados com IA a partir das fotos reais dos seus anúncios.',
+    },
+    '/painel/divulgacao': {
+      title: 'Divulgação em Massa do Meu Estoque',
+      description: 'Dispare campanhas pelo WhatsApp, E-mail Marketing, Redes Sociais, CSV e Tráfego Pago IA para acelerar a venda do seu estoque.',
+    },
     '/painel/mensagens': {
       title: 'Central de Mensagens e Leads',
       description: 'Responda interessados em seus caminhões e acompanhe negociações comerciais em andamento.',

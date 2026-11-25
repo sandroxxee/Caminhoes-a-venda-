@@ -132,7 +132,8 @@ export function getAudienceRecipients(
   users: UserProfile[],
   partners: PartnerStore[],
   segment: AudienceSegment,
-  customRaw = ''
+  customRaw = '',
+  externalRecipients: BroadcastRecipient[] = []
 ): BroadcastRecipient[] {
   const activeUsers = users.filter((u) => u.ativo);
   const activePartners = partners.filter((p) => p.ativo);
@@ -153,6 +154,19 @@ export function getAudienceRecipients(
     return results;
   }
 
+  if (segment === 'supabase') {
+    externalRecipients.forEach(pushUnique);
+    if (customRaw.trim()) {
+      parseCustomContacts(customRaw).forEach(pushUnique);
+    }
+    return results;
+  }
+
+  if (segment === 'todos') {
+    // Prioritize real Supabase contacts first when targeting the entire active base
+    externalRecipients.forEach(pushUnique);
+  }
+
   if (segment === 'todos' || segment === 'compradores') {
     activeUsers
       .filter((u) => segment === 'todos' || u.role === 'comprador')
@@ -168,6 +182,9 @@ export function getAudienceRecipients(
   }
 
   if (segment === 'vendedores') {
+    externalRecipients
+      .filter((r) => /anunciante|vendedor/i.test(r.origem))
+      .forEach(pushUnique);
     activeUsers
       .filter((u) => u.role === 'vendedor')
       .forEach((u) =>
@@ -182,6 +199,9 @@ export function getAudienceRecipients(
   }
 
   if (segment === 'todos' || segment === 'revendas') {
+    externalRecipients
+      .filter((r) => /revenda/i.test(r.origem))
+      .forEach(pushUnique);
     activeUsers
       .filter((u) => u.role === 'revenda')
       .forEach((u) =>

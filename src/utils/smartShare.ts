@@ -1,9 +1,10 @@
 import type { TruckItem } from '../types';
+import { inferImplementFromTruckText } from './truckSpecIcons';
 
 export type ShareChannel = 'whatsapp' | 'facebook' | 'instagram';
 export type ShareTone = 'direto' | 'oferta' | 'curto-foto' | 'premium';
 export type ShareCardAspect = '1:1' | '4:5' | '9:16';
-export type ShareCardStyle = 'editorial' | 'faixa' | 'limpo';
+export type ShareCardStyle = 'concessionaria' | 'editorial' | 'faixa' | 'limpo';
 
 export interface SmartSocialCopyOptions {
   channel: ShareChannel;
@@ -72,6 +73,37 @@ export function formatSharePriceBRL(price: number): string {
 export function formatShareKm(km: number): string {
   if (!Number.isFinite(km) || km <= 0) return '0 km (Zero)';
   return `${Math.round(km).toLocaleString('pt-BR')} km`;
+}
+
+/**
+ * Builds crisp, dealership-ready spec badges for the horizontal icon bar in share posters,
+ * prioritizing Body/Implement, Fuel/Engine, KM/Transmission/Drivetrain, and City/UF.
+ */
+export function buildShareCardSpecItems(truck: TruckItem): string[] {
+  const candidates: string[] = [];
+  const implementText =
+    truck.carroceria?.trim() ||
+    inferImplementFromTruckText(`${truck.titulo || ''} ${truck.descricao || ''}`);
+  if (implementText) {
+    candidates.push(implementText);
+  }
+  const fuelText = truck.combustivel?.trim() || 'Diesel';
+  candidates.push(fuelText);
+  if (truck.cambio?.trim()) {
+    candidates.push(truck.cambio.trim());
+  } else if (Number.isFinite(truck.quilometragem) && truck.quilometragem > 0) {
+    candidates.push(formatShareKm(truck.quilometragem));
+  }
+  if (truck.tracao?.trim()) {
+    candidates.push(truck.tracao.trim());
+  }
+  if (truck.motor?.trim() && !candidates.includes(truck.motor.trim())) {
+    candidates.push(truck.motor.trim());
+  }
+  if (truck.cidade?.trim() && truck.estado?.trim()) {
+    candidates.push(`${truck.cidade.trim()}/${truck.estado.trim().toUpperCase()}`);
+  }
+  return Array.from(new Set(candidates)).slice(0, 6);
 }
 
 export function normalizeSlugToken(value: string): string {

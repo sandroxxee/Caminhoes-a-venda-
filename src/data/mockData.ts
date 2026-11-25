@@ -140,12 +140,18 @@ export const INITIAL_PLANOS: PlanItem[] = [
   },
   {
     id: 'plano-destaque',
-    nome: 'Destaque Ouro',
+    nome: 'Destaque VIP Ouro',
     preco: 149.90,
     duracao_dias: 30,
     limite_anuncios: 5,
     destaque_automatico: true,
-    recursos: ['Até 5 Anúncios em Destaque', 'Selo Verificado Prioritário', 'Exibição no topo das buscas', 'Estatísticas avançadas', 'Exportação para WhatsApp / Instagram'],
+    recursos: [
+      'Até 5 Anúncios em Destaque VIP',
+      'Página do anúncio 100% sem banners concorrentes',
+      'Selo Verificado Prioritário',
+      'Exibição no topo das buscas',
+      'Estatísticas avançadas e exportação social',
+    ],
     ativo: true
   },
   {
@@ -155,7 +161,13 @@ export const INITIAL_PLANOS: PlanItem[] = [
     duracao_dias: 30,
     limite_anuncios: 50,
     destaque_automatico: true,
-    recursos: ['Até 50 Anúncios Simultâneos', 'Vitrine Exclusiva com Logo e Banner', 'Gestão de múltiplos vendedores', 'API de integração de estoque', 'Atendimento dedicado via WhatsApp'],
+    recursos: [
+      'Até 50 Anúncios Simultâneos',
+      'Vitrine e anúncios 100% sem banners concorrentes',
+      'Vitrine Exclusiva com Logo e Banner',
+      'Gestão de múltiplos vendedores e estoque',
+      'Atendimento dedicado via WhatsApp',
+    ],
     ativo: true
   }
 ];

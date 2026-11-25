@@ -19,8 +19,9 @@ import {
 } from '../components/Icons3D';
 
 export const AdminDashboard: React.FC = () => {
-  const { trucks, partners, users, auditLogs, campaigns, valuationLetters, navigate, prefetch } = useApp();
+  const { trucks, partners, users, auditLogs, campaigns, valuationLetters, adSenseConfig, navigate, prefetch } = useApp();
   const metrics = computePlatformMetrics(trucks, partners);
+  const activeAdSlots = adSenseConfig.slots.filter((s) => s.ativo).length;
 
   const adminMenu = [
     {
@@ -30,8 +31,14 @@ export const AdminDashboard: React.FC = () => {
       path: '/admin/pendentes',
     },
     {
-      title: 'Central de Publicidade',
-      desc: `${metrics.publishedCount} anúncios reais • selecionar veículo, mídia e iniciar campanhas`,
+      title: 'Estúdio de Artes, Status & Reels IA',
+      desc: 'Kit 4 formatos no mesmo padrão (Status 9:16, Instagram 1:1 / 4:5, WhatsApp) + Reels animado e textos IA',
+      icon: Icon3DSparklesAI,
+      path: '/painel/artes',
+    },
+    {
+      title: 'Central de Publicidade & AdSense',
+      desc: `${activeAdSlots}/${adSenseConfig.slots.length} slots AdSense (${adSenseConfig.habilitado ? 'ativo' : 'pausado'}) • campanhas e anúncios reais`,
       icon: Icon3DSparklesAI,
       path: '/admin/publicidade',
     },
@@ -128,13 +135,23 @@ export const AdminDashboard: React.FC = () => {
             Módulos operacionais completos: moderação, catálogo, usuários, métricas, aparência, auditoria e IA Gemini.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => navigate('/')}
-          className="btn-modern-pill bg-white/15 hover:bg-white/25 text-white px-5 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 cursor-pointer"
-        >
-          <Home className="w-4 h-4" /> Ver Site Público
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => navigate('/painel')}
+            onPointerEnter={() => prefetch('/painel')}
+            className="btn-modern-pill bg-white/10 hover:bg-white/20 border border-white/20 text-white px-4 py-2.5 rounded-xl text-xs font-bold cursor-pointer"
+          >
+            Minha Conta &amp; Documentos
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="btn-modern-pill bg-white/15 hover:bg-white/25 text-white px-5 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 cursor-pointer"
+          >
+            <Home className="w-4 h-4" /> Ver Site Público
+          </button>
+        </div>
       </div>
 
       {/* Quick KPI stats */}

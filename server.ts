@@ -4,6 +4,7 @@ import path from 'path';
 import os from 'os';
 import crypto from 'crypto';
 import fs from 'fs/promises';
+import { gzipSync } from 'zlib';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { fileURLToPath } from 'url';
@@ -28,6 +29,7 @@ import {
 } from './src/utils/facebookVideoExport';
 import { validateSocialCopyAiRequest } from './src/utils/smartShare';
 import { validatePromoKitAiRequest } from './src/utils/promoKit';
+import { validateCreativeStudioAiRequest } from './src/utils/socialCreativeStudio';
 import {
   validatePaidAdsCampaignRequest,
   normalizePaidAdsAiResponse,
@@ -39,11 +41,18 @@ import {
   DEFAULT_LISTING_TABLE_CANDIDATES,
   DEFAULT_IMAGE_TABLE_CANDIDATES,
   isValidSqlIdentifier,
+  extractDiscoveredTableNamesFromOpenApi,
+  extractSupabaseStorageBucketFromUrl,
   validateSupabaseUrl,
   mapSupabaseRowToUserProfile,
   mapSupabaseRowToTruckItem,
   validatePullProfileRequest,
 } from './src/utils/supabaseProfileMapper';
+import {
+  classifySupabaseError,
+  sanitizeDiagnosticRow,
+  type SupabaseTableProbeResult,
+} from './src/utils/supabaseTest';
 import {
   validateRegistrationPayload,
   validateProfileUpdatePayload,
@@ -57,7 +66,28 @@ import {
   MAX_FACEBOOK_BATCH_ADS,
   type ExtractedFacebookAd,
 } from './src/utils/facebookAdExtractor';
-import type { CategoriaVeiculo, TruckItem, UserProfile, UserRole } from './src/types';
+import type {
+  AdSenseSettings,
+  BroadcastCampaign,
+  CategoriaVeiculo,
+  GlobalBannerConfig,
+  TruckItem,
+  UserProfile,
+  UserRole,
+} from './src/types';
+import {
+  generateAdsTxtSnippet,
+  validateAdSenseSettings,
+} from './src/utils/adSenseSlots';
+import {
+  validateEmailDispatchPayload,
+  validateWhatsAppDispatchPayload,
+  validateCampaignInput,
+  validateGlobalBannerInput,
+  validateBulkTruckUpdateInput,
+  validateWebhookHttpsUrl,
+  extractRecipientsFromSupabaseData,
+} from './src/utils/broadcastEngine';
 import {
   buildRobotsTxt,
   buildSitemapXml,
@@ -67,6 +97,7 @@ import { injectRouteSeoIntoHtml } from './src/utils/dynamicSeo';
 import { estimateHeavyVehicleFipe } from './src/utils/fipeLookup';
 import { evaluateProductionReadiness } from './src/utils/runtimeMode';
 import { INITIAL_TRUCKS } from './src/data/mockData';
+import { SwrCache } from './src/utils/supabaseCatalogCache';
 
 const execFileAsync = promisify(execFile);
 
@@ -98,13 +129,32 @@ const videoAccountPool = new VideoAccountPool(
 interface ServerSupabaseConfig {
   configured: boolean;
   error?: string;
+  url?: string;
   host?: string;
+  apiKey?: string;
   keyMode?: 'service_role' | 'anon';
   client?: SupabaseClient;
   defaultProfilesTable?: string;
   defaultListingsTable?: string;
   defaultImagesTable?: string;
 }
+
+interface DiscoveredTableInfo {
+  name: string;
+  count: number | null;
+}
+
+let cachedSupabaseClientKey = '';
+let cachedSupabaseClientInstance: SupabaseClient | null = null;
+
+// Server-side metadata caches so Supabase queries never repeat discovery/FK/bucket probes
+const discoveredTablesCache = new SwrCache<DiscoveredTableInfo[]>({
+  freshTtlMs: 5 * 60_000,
+  staleTtlMs: 30 * 60_000,
+});
+const imageFkColumnCache = new Map<string, string>();
+const storageBucketCache = new Map<string, string>();
+const listingsOrderSupportCache = new Map<string, boolean>();
 
 function getServerSupabaseConfig(): ServerSupabaseConfig {
   const rawUrl = process.env.SUPABASE_URL || '';
@@ -144,15 +194,21 @@ function getServerSupabaseConfig(): ServerSupabaseConfig {
     };
   }
 
-  const client = createClient(urlCheck.url, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  const clientCacheKey = `${urlCheck.url}::${key}`;
+  if (!cachedSupabaseClientInstance || cachedSupabaseClientKey !== clientCacheKey) {
+    cachedSupabaseClientInstance = createClient(urlCheck.url, key, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    cachedSupabaseClientKey = clientCacheKey;
+  }
 
   return {
     configured: true,
+    url: urlCheck.url,
     host: urlCheck.host,
+    apiKey: key,
     keyMode: serviceKey ? 'service_role' : 'anon',
-    client,
+    client: cachedSupabaseClientInstance,
     defaultProfilesTable,
     defaultListingsTable,
     defaultImagesTable,
@@ -174,34 +230,131 @@ function isMissingTableOrColumnError(err: { code?: string; message?: string } | 
   );
 }
 
+async function discoverSupabasePublicTablesUncached(
+  cfg: ServerSupabaseConfig
+): Promise<DiscoveredTableInfo[]> {
+  if (!cfg.configured || !cfg.client || !cfg.url || !cfg.apiKey) return [];
+
+  let tableNames: string[] = [];
+  try {
+    const resp = await fetch(`${cfg.url}/rest/v1/`, {
+      method: 'GET',
+      signal: AbortSignal.timeout(4500),
+      headers: {
+        apikey: cfg.apiKey,
+        Authorization: `Bearer ${cfg.apiKey}`,
+        Accept: 'application/openapi+json, application/json',
+      },
+    });
+    if (resp.ok) {
+      const spec = await resp.json().catch(() => null);
+      tableNames = extractDiscoveredTableNamesFromOpenApi(spec);
+    }
+  } catch {
+    // OpenAPI endpoint may be disabled; fall back to probing known candidate names
+  }
+
+  if (tableNames.length === 0) {
+    tableNames = Array.from(
+      new Set<string>([
+        ...(cfg.defaultListingsTable ? [cfg.defaultListingsTable] : []),
+        ...(cfg.defaultProfilesTable ? [cfg.defaultProfilesTable] : []),
+        ...(cfg.defaultImagesTable ? [cfg.defaultImagesTable] : []),
+        ...DEFAULT_LISTING_TABLE_CANDIDATES,
+        ...DEFAULT_PROFILE_TABLE_CANDIDATES,
+        ...DEFAULT_IMAGE_TABLE_CANDIDATES,
+      ])
+    );
+  }
+
+  const bounded = tableNames.slice(0, 25);
+  const results = await Promise.all(
+    bounded.map(async (name): Promise<DiscoveredTableInfo | null> => {
+      try {
+        const { count, error } = await cfg.client!
+          .from(name)
+          .select('*', { count: 'exact', head: true });
+        if (error) return null;
+        return { name, count: typeof count === 'number' ? count : null };
+      } catch {
+        return null;
+      }
+    })
+  );
+
+  return results
+    .filter((entry): entry is DiscoveredTableInfo => entry !== null)
+    .sort((a, b) => (b.count ?? -1) - (a.count ?? -1) || a.name.localeCompare(b.name));
+}
+
+async function discoverSupabasePublicTables(
+  cfg: ServerSupabaseConfig,
+  options?: { forceRefresh?: boolean }
+): Promise<DiscoveredTableInfo[]> {
+  if (!cfg.configured || !cfg.url) return [];
+  const cacheKey = `${cfg.url}::${cfg.keyMode || 'anon'}`;
+  const { value } = await discoveredTablesCache.getOrFetch(
+    cacheKey,
+    () => discoverSupabasePublicTablesUncached(cfg),
+    { forceRefresh: options?.forceRefresh }
+  );
+  return value;
+}
+
 async function resolveSupabaseTable(
   client: SupabaseClient,
   explicitTable: string | undefined,
   envDefault: string | undefined,
-  candidates: readonly string[]
+  candidates: readonly string[],
+  discoveredTables?: readonly DiscoveredTableInfo[]
 ): Promise<{ table: string; count: number | null } | null> {
-  const ordered: string[] = [];
-  for (const name of [explicitTable, envDefault, ...candidates]) {
-    if (name && isValidSqlIdentifier(name) && !ordered.includes(name)) {
-      ordered.push(name);
+  // 1. Explicit table or env default always wins if it exists
+  for (const preferred of [explicitTable, envDefault]) {
+    if (preferred && isValidSqlIdentifier(preferred)) {
+      const fromCache = discoveredTables?.find((t) => t.name === preferred);
+      if (fromCache) {
+        return { table: fromCache.name, count: fromCache.count };
+      }
+      const { count, error } = await client
+        .from(preferred)
+        .select('*', { count: 'exact', head: true });
+      if (!error) {
+        return { table: preferred, count: typeof count === 'number' ? count : null };
+      }
+      if (!isMissingTableOrColumnError(error)) {
+        throw new Error(`Erro ao consultar tabela "${preferred}" no Supabase: ${error.message}`);
+      }
     }
   }
 
-  for (const table of ordered) {
+  // 2. Otherwise inspect all matching candidates and prefer the one with the most rows
+  const matches: Array<{ table: string; count: number | null; order: number }> = [];
+  for (let i = 0; i < candidates.length; i++) {
+    const table = candidates[i];
+    if (!isValidSqlIdentifier(table)) continue;
+
+    if (discoveredTables && discoveredTables.length > 0) {
+      const found = discoveredTables.find((t) => t.name === table);
+      if (found) {
+        matches.push({ table: found.name, count: found.count, order: i });
+      }
+      continue;
+    }
+
     const { count, error } = await client
       .from(table)
-      .select('*', { head: true, count: 'exact' })
-      .limit(1);
+      .select('*', { count: 'exact', head: true });
 
     if (!error) {
-      return { table, count: typeof count === 'number' ? count : null };
-    }
-    if (!isMissingTableOrColumnError(error)) {
+      matches.push({ table, count: typeof count === 'number' ? count : null, order: i });
+    } else if (!isMissingTableOrColumnError(error)) {
       throw new Error(`Erro ao consultar tabela "${table}" no Supabase: ${error.message}`);
     }
   }
 
-  return null;
+  if (matches.length === 0) return null;
+  matches.sort((a, b) => (b.count ?? -1) - (a.count ?? -1) || a.order - b.order);
+  return { table: matches[0].table, count: matches[0].count };
 }
 
 const LISTING_OWNER_FK_COLUMNS = [
@@ -218,8 +371,124 @@ const IMAGE_LISTING_FK_COLUMNS = [
   'truck_id',
   'caminhao_id',
   'veiculo_id',
+  'vehicle_id',
   'listing_id',
+  'ad_id',
 ] as const;
+
+async function fetchRelatedImagesForListings(
+  client: SupabaseClient,
+  imagesTable: string,
+  listingIds: readonly string[],
+  cacheScope = 'default'
+): Promise<Map<string, Record<string, unknown>[]>> {
+  const imagesByListingId = new Map<string, Record<string, unknown>[]>();
+  if (!listingIds.length || !isValidSqlIdentifier(imagesTable)) return imagesByListingId;
+
+  const uniqueIds = Array.from(new Set(listingIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return imagesByListingId;
+
+  const fkCacheKey = `${cacheScope}::${imagesTable}`;
+  const cachedFk = imageFkColumnCache.get(fkCacheKey);
+  const candidateFkCols = cachedFk
+    ? [cachedFk, ...IMAGE_LISTING_FK_COLUMNS.filter((c) => c !== cachedFk)]
+    : [...IMAGE_LISTING_FK_COLUMNS];
+
+  const batches: string[][] = [];
+  for (let offset = 0; offset < uniqueIds.length; offset += 100) {
+    batches.push(uniqueIds.slice(offset, offset + 100));
+  }
+
+  for (const fkCol of candidateFkCols) {
+    // Query all ID batches in parallel for maximum throughput
+    const batchResults = await Promise.all(
+      batches.map((batch) =>
+        client.from(imagesTable).select('*').in(fkCol, batch).limit(1000)
+      )
+    );
+
+    const firstError = batchResults.find((r) => r.error)?.error || null;
+    if (!firstError) {
+      imageFkColumnCache.set(fkCacheKey, fkCol);
+      for (const res of batchResults) {
+        if (!Array.isArray(res.data)) continue;
+        for (const imgRow of res.data as Record<string, unknown>[]) {
+          const key = String(imgRow[fkCol] ?? '').trim();
+          if (!key) continue;
+          const bucket = imagesByListingId.get(key) || [];
+          bucket.push(imgRow);
+          imagesByListingId.set(key, bucket);
+        }
+      }
+      break;
+    }
+
+    if (!isMissingTableOrColumnError(firstError)) {
+      break;
+    }
+  }
+
+  return imagesByListingId;
+}
+
+async function resolveSupabaseStorageBucket(
+  cfg: ServerSupabaseConfig,
+  imagesTable: string | null | undefined,
+  imagesByListingId: Map<string, Record<string, unknown>[]>
+): Promise<string | undefined> {
+  const envBucket = (process.env.SUPABASE_STORAGE_BUCKET || '').trim();
+  if (envBucket && /^[a-zA-Z0-9._-]{1,64}$/.test(envBucket)) {
+    return envBucket;
+  }
+
+  const bucketCacheKey = `${cfg.host || 'default'}::${imagesTable || 'inline'}`;
+  const cachedBucket = storageBucketCache.get(bucketCacheKey);
+  if (cachedBucket) {
+    return cachedBucket;
+  }
+
+  // 1. Infer bucket directly from existing full Supabase Storage URLs in the image rows
+  for (const rows of imagesByListingId.values()) {
+    for (const imgRow of rows) {
+      const candidate =
+        imgRow.image_url ?? imgRow.url_imagem ?? imgRow.foto_url ?? imgRow.url ?? imgRow.public_url;
+      const inferred = extractSupabaseStorageBucketFromUrl(candidate, cfg.url);
+      if (inferred) {
+        storageBucketCache.set(bucketCacheKey, inferred);
+        return inferred;
+      }
+    }
+  }
+
+  // 2. Ask Supabase Storage API for public buckets (available when service_role is configured)
+  const expectedFromTable = imagesTable ? imagesTable.replace(/_/g, '-') : undefined;
+  if (cfg.client) {
+    try {
+      const { data: buckets, error } = await cfg.client.storage.listBuckets();
+      if (!error && Array.isArray(buckets) && buckets.length > 0) {
+        if (expectedFromTable) {
+          const exact = buckets.find((b) => b.name === expectedFromTable || b.name === imagesTable);
+          if (exact) {
+            storageBucketCache.set(bucketCacheKey, exact.name);
+            return exact.name;
+          }
+        }
+        const publicBucket = buckets.find((b) => b.public);
+        if (publicBucket) {
+          storageBucketCache.set(bucketCacheKey, publicBucket.name);
+          return publicBucket.name;
+        }
+      }
+    } catch {
+      // Ignore if anon key does not permit listBuckets
+    }
+  }
+
+  if (expectedFromTable) {
+    storageBucketCache.set(bucketCacheKey, expectedFromTable);
+  }
+  return expectedFromTable;
+}
 
 // ---------------------------------------------------------------------------
 // Secure Server-Side Auth & Session Utilities (scrypt + HMAC-SHA256)
@@ -998,6 +1267,181 @@ async function startServer() {
   });
 
   // Multi-channel AI Promo Kit (generates Facebook, Instagram & WhatsApp captions in one call)
+  // AI Creative Director for Ad Artworks, WhatsApp Status, Instagram Square & Reels
+  app.post('/api/gemini/creative-studio', async (req, res) => {
+    const validated = validateCreativeStudioAiRequest(req.body);
+    if (!validated.ok) {
+      return res.status(400).json({ error: validated.error });
+    }
+
+    const ai = getAiClient();
+    if (!ai) {
+      return res.status(400).json({
+        error:
+          'Chave GEMINI_API_KEY não configurada no servidor. Configure em Settings > Secrets para ativar a IA criativa.',
+      });
+    }
+
+    const d = validated.data;
+    const objectiveGuide =
+      d.objective === 'abaixo-fipe'
+        ? 'Destaque economia real, oportunidade comercial e valor abaixo da média de mercado/FIPE.'
+        : d.objective === 'revenda-premium'
+          ? 'Tom consultivo de concessionária destacando procedência, revisão, confiança e atendimento especializado.'
+          : d.objective === 'financiamento'
+            ? 'Enfatize facilidade de negociação, simulação de financiamento e possibilidade de entrada/troca sem prometer taxas fixas.'
+            : 'Tom direto e persuasivo para fechar negócio rápido via WhatsApp e Instagram.';
+
+    const promptText = [
+      'Você é um diretor de criação e especialista brasileiro em anúncios de caminhões e veículos pesados para WhatsApp Status, Instagram Feed (1:1 e 4:5) e Reels (9:16).',
+      objectiveGuide,
+      'Use estritamente os dados reais abaixo. Nunca invente ano, quilometragem, preço ou acessórios inexistentes.',
+      'Regras de comprimento para caber perfeitamente em artes visuais:',
+      '- kicker: 2 a 4 palavras curtas em português (máx 28 caracteres), ex: "OPORTUNIDADE VERIFICADA"',
+      '- headline: título forte e limpo para arte (máx 42 caracteres)',
+      '- subheadline: linha complementar objetiva (máx 68 caracteres)',
+      '- specChips: exatamente 4 itens técnicos ultracurtos (máx 16 caracteres cada), ex: ["Ano 2020", "Tração 6x2", "Chapecó/SC", "Revisado"]',
+      '- ctaText: chamada direta para WhatsApp (máx 38 caracteres)',
+      '- reelsScenes: exatamente 4 frases curtas de impacto para aparecerem na tela durante o vídeo Reels (máx 40 caracteres cada): Cena 1 gancho visual, Cena 2 diferenciais, Cena 3 preço/oportunidade, Cena 4 CTA WhatsApp.',
+      '- captions: 3 legendas prontas para copiar e colar: whatsapp (com *negrito*, sem hashtags), instagramFeed (gancho na 1ª linha + bullets + 6 hashtags), reelsStatus (curta para Reels/Status com 4 hashtags).',
+      '',
+      `Veículo: ${d.title}`,
+      `Marca / Modelo: ${d.brand} ${d.model}`,
+      d.yearText ? `Ano: ${d.yearText}` : '',
+      `Preço: ${d.priceText}`,
+      d.fipeText ? `Comparativo FIPE / Selo: ${d.fipeText}` : '',
+      d.kmText ? `Quilometragem: ${d.kmText}` : '',
+      d.traction ? `Tração: ${d.traction}` : '',
+      d.bodyType ? `Carroceria / Implemento: ${d.bodyType}` : '',
+      `Localização: ${d.cityState}`,
+      d.brandName ? `Loja / Portal: ${d.brandName}` : '',
+      d.whatsapp ? `WhatsApp: ${d.whatsapp}` : '',
+      d.listingUrl ? `Link: ${d.listingUrl}` : '',
+      d.description ? `Descrição original: ${d.description}` : '',
+      'Responda estritamente em JSON válido seguindo o schema.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    try {
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: promptText,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              kicker: { type: Type.STRING },
+              headline: { type: Type.STRING },
+              subheadline: { type: Type.STRING },
+              specChips: { type: Type.ARRAY, items: { type: Type.STRING } },
+              ctaText: { type: Type.STRING },
+              reelsScenes: { type: Type.ARRAY, items: { type: Type.STRING } },
+              captions: {
+                type: Type.OBJECT,
+                properties: {
+                  whatsapp: { type: Type.STRING },
+                  instagramFeed: { type: Type.STRING },
+                  reelsStatus: { type: Type.STRING },
+                },
+                required: ['whatsapp', 'instagramFeed', 'reelsStatus'],
+              },
+            },
+            required: [
+              'kicker',
+              'headline',
+              'subheadline',
+              'specChips',
+              'ctaText',
+              'reelsScenes',
+              'captions',
+            ],
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text || '{}').trim());
+      return res.json({
+        kicker: String(parsed.kicker || 'OPORTUNIDADE').trim().slice(0, 34),
+        headline: String(parsed.headline || d.title).trim().slice(0, 64),
+        subheadline: String(parsed.subheadline || '').trim().slice(0, 90),
+        specChips: Array.isArray(parsed.specChips)
+          ? parsed.specChips
+              .map((item: unknown) => String(item || '').trim().slice(0, 22))
+              .filter(Boolean)
+              .slice(0, 4)
+          : [],
+        ctaText: String(parsed.ctaText || 'Chame no WhatsApp').trim().slice(0, 50),
+        reelsScenes: Array.isArray(parsed.reelsScenes)
+          ? parsed.reelsScenes
+              .map((item: unknown) => String(item || '').trim().slice(0, 48))
+              .filter(Boolean)
+              .slice(0, 4)
+          : [],
+        captions: {
+          whatsapp: String(parsed.captions?.whatsapp || '').trim(),
+          instagramFeed: String(parsed.captions?.instagramFeed || '').trim(),
+          reelsStatus: String(parsed.captions?.reelsStatus || '').trim(),
+        },
+        model: 'gemini-4-hydrogen',
+      });
+    } catch (err: any) {
+      const msg = err?.message || 'Não foi possível gerar o pacote criativo com a IA agora.';
+      return res.status(502).json({ error: msg });
+    }
+  });
+
+  // Strict same-Supabase public image CORS proxy for Canvas PNG & Reels export (zero SSRF)
+  app.get('/api/media/image-proxy', async (req, res) => {
+    const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+    const cfg = getServerSupabaseConfig();
+    if (!rawUrl || !cfg.configured || !cfg.host) {
+      return res.status(400).json({ error: 'URL de mídia inválida ou Supabase não configurado.' });
+    }
+
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      return res.status(400).json({ error: 'Formato de URL inválido.' });
+    }
+
+    if (
+      parsed.protocol !== 'https:' ||
+      parsed.hostname.toLowerCase() !== cfg.host.toLowerCase() ||
+      !parsed.pathname.startsWith('/storage/v1/object/public/')
+    ) {
+      return res.status(403).json({
+        error: 'Proxy de imagem restrito às mídias públicas do projeto Supabase conectado.',
+      });
+    }
+
+    try {
+      const upstream = await fetch(parsed.toString(), {
+        method: 'GET',
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!upstream.ok) {
+        return res.status(upstream.status).end();
+      }
+      const contentType = upstream.headers.get('content-type') || '';
+      if (!contentType.toLowerCase().startsWith('image/')) {
+        return res.status(415).json({ error: 'Tipo de arquivo não suportado pelo proxy de imagem.' });
+      }
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      if (buf.length > 10 * 1024 * 1024) {
+        return res.status(413).json({ error: 'Imagem excede o limite de 10 MB.' });
+      }
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      return res.send(buf);
+    } catch {
+      return res.status(502).end();
+    }
+  });
+
   app.post('/api/gemini/promo-kit', async (req, res) => {
     const validated = validatePromoKitAiRequest(req.body);
     if (!validated.ok) {
@@ -1835,12 +2279,14 @@ async function startServer() {
   );
 
   // Supabase Integration: Connection Status (never exposes secret keys)
-  app.get('/api/supabase/status', async (_req, res) => {
+  app.get('/api/supabase/status', async (req, res) => {
     const cfg = getServerSupabaseConfig();
+    const forceRefresh = req.query.refresh === 'true' || req.query.refresh === '1';
     if (!cfg.configured || !cfg.client) {
       return res.json({
         configured: false,
         error: cfg.error,
+        availableTables: [],
         detectedTables: {
           profiles: cfg.defaultProfilesTable || null,
           listings: cfg.defaultListingsTable || null,
@@ -1850,24 +2296,28 @@ async function startServer() {
     }
 
     try {
+      const availableTables = await discoverSupabasePublicTables(cfg, { forceRefresh });
       const [profilesFound, listingsFound, imagesFound] = await Promise.all([
         resolveSupabaseTable(
           cfg.client,
           undefined,
           cfg.defaultProfilesTable,
-          DEFAULT_PROFILE_TABLE_CANDIDATES
+          DEFAULT_PROFILE_TABLE_CANDIDATES,
+          availableTables
         ),
         resolveSupabaseTable(
           cfg.client,
           undefined,
           cfg.defaultListingsTable,
-          DEFAULT_LISTING_TABLE_CANDIDATES
+          DEFAULT_LISTING_TABLE_CANDIDATES,
+          availableTables
         ),
         resolveSupabaseTable(
           cfg.client,
           undefined,
           cfg.defaultImagesTable,
-          DEFAULT_IMAGE_TABLE_CANDIDATES
+          DEFAULT_IMAGE_TABLE_CANDIDATES,
+          availableTables
         ),
       ]);
 
@@ -1875,12 +2325,14 @@ async function startServer() {
         configured: true,
         host: cfg.host,
         keyMode: cfg.keyMode,
+        availableTables,
         detectedTables: {
           profiles: profilesFound?.table || null,
           profilesCount: profilesFound?.count ?? null,
           listings: listingsFound?.table || null,
           listingsCount: listingsFound?.count ?? null,
           images: imagesFound?.table || null,
+          imagesCount: imagesFound?.count ?? null,
         },
       });
     } catch (err: any) {
@@ -1891,6 +2343,155 @@ async function startServer() {
         error: err?.message || 'Falha ao verificar tabelas no projeto Supabase.',
       });
     }
+  });
+
+  // Supabase Integration: 1-row diagnostic probe per table (classifies credentials vs RLS vs query structure)
+  app.get('/api/supabase/diagnostic', async (req, res) => {
+    const testedAt = new Date().toISOString();
+    const rawTablesParam = typeof req.query.tables === 'string' ? req.query.tables : 'anuncios,trucks';
+    const requestedTables = Array.from(
+      new Set(
+        rawTablesParam
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean)
+      )
+    ).slice(0, 6);
+
+    const tablesToCheck = requestedTables.length > 0 ? requestedTables : ['anuncios', 'trucks'];
+    const invalidTable = tablesToCheck.find((t) => !isValidSqlIdentifier(t));
+    if (invalidTable) {
+      return res.status(400).json({
+        ok: false,
+        configured: false,
+        testedAt,
+        source: 'server-api',
+        summaryCategory: 'estrutura',
+        summaryHint: `Nome de tabela inválido: "${invalidTable}". Use apenas letras, números e underline.`,
+        tables: [],
+      });
+    }
+
+    const blockedPrivateTables = new Set<string>([
+      ...DEFAULT_PROFILE_TABLE_CANDIDATES,
+      'auth',
+      'sessions',
+      'tokens',
+      'payments',
+      'pagamentos',
+      'leads',
+      'messages',
+      'mensagens',
+      'audit_logs',
+    ]);
+    const forbiddenTable = tablesToCheck.find((t) => blockedPrivateTables.has(t.toLowerCase()));
+    if (forbiddenTable) {
+      return res.status(403).json({
+        ok: false,
+        configured: true,
+        testedAt,
+        source: 'server-api',
+        summaryCategory: 'rls',
+        summaryHint: `Tabela "${forbiddenTable}" contém dados privados e não pode ser exposta pelo diagnóstico público. Teste tabelas de catálogo como "anuncios" ou "trucks".`,
+        tables: [],
+      });
+    }
+
+    const cfg = getServerSupabaseConfig();
+    if (!cfg.configured || !cfg.client) {
+      return res.json({
+        ok: false,
+        configured: false,
+        testedAt,
+        source: 'server-api',
+        summaryCategory: 'credenciais',
+        summaryHint: `Erro de CREDENCIAIS: ${cfg.error || 'SUPABASE_URL ou chave do Supabase não configurada.'}`,
+        tables: [],
+      });
+    }
+
+    const results: SupabaseTableProbeResult[] = [];
+    for (const table of tablesToCheck) {
+      try {
+        const { data, count, error, status } = await cfg.client
+          .from(table)
+          .select('*', { count: 'exact' })
+          .limit(1);
+
+        if (error) {
+          const classified = classifySupabaseError({ ...error, status }, cfg.keyMode);
+          results.push({
+            table,
+            ok: false,
+            category: classified.category,
+            rowCount: null,
+            columns: [],
+            sampleRow: null,
+            errorCode: error.code || String(status || ''),
+            errorMessage: error.message,
+            hint: classified.hint,
+          });
+        } else {
+          const firstRow =
+            Array.isArray(data) && data.length > 0 ? (data[0] as Record<string, unknown>) : null;
+          if (!firstRow) {
+            results.push({
+              table,
+              ok: false,
+              category: cfg.keyMode === 'anon' ? 'rls' : 'vazia',
+              rowCount: typeof count === 'number' ? count : 0,
+              columns: [],
+              sampleRow: null,
+              hint:
+                cfg.keyMode === 'anon'
+                  ? 'Consulta sem erro, mas 0 linhas retornadas. Com chave anon, revise a política RLS de SELECT.'
+                  : 'Consulta executada com sucesso, mas a tabela possui 0 registros.',
+            });
+          } else {
+            results.push({
+              table,
+              ok: true,
+              category: 'ok',
+              rowCount: typeof count === 'number' ? count : data.length,
+              columns: Object.keys(firstRow),
+              sampleRow: sanitizeDiagnosticRow(firstRow),
+              hint: `Sucesso! 1 linha lida de "${table}" (total na tabela: ${count ?? data.length}).`,
+            });
+          }
+        }
+      } catch (err: any) {
+        const classified = classifySupabaseError({ message: err?.message }, cfg.keyMode);
+        results.push({
+          table,
+          ok: false,
+          category: classified.category,
+          rowCount: null,
+          columns: [],
+          sampleRow: null,
+          errorMessage: err?.message || 'Erro inesperado ao consultar tabela.',
+          hint: classified.hint,
+        });
+      }
+    }
+
+    const anyOk = results.some((r) => r.ok);
+    const firstFailure = results.find((r) => !r.ok);
+    return res.json({
+      ok: anyOk,
+      configured: true,
+      host: cfg.host,
+      keyMode: cfg.keyMode,
+      testedAt,
+      source: 'server-api',
+      summaryCategory: anyOk ? 'ok' : firstFailure?.category || 'desconhecido',
+      summaryHint: anyOk
+        ? `Conexão OK! Tabela(s) retornando dados: ${results
+            .filter((r) => r.ok)
+            .map((r) => `${r.table} (${r.rowCount ?? 1} reg.)`)
+            .join(', ')}.`
+        : firstFailure?.hint || 'Nenhuma tabela retornou registros.',
+      tables: results,
+    });
   });
 
   // Supabase Integration: List available profiles for selection
@@ -2073,41 +2674,29 @@ async function startServer() {
         DEFAULT_IMAGE_TABLE_CANDIDATES
       );
 
-      const imagesByListingId = new Map<string, Record<string, unknown>[]>();
-      if (resolvedImages && rawListingRows.length > 0) {
-        const listingIds = rawListingRows
-          .map((r) => String(r.id ?? r.anuncio_id ?? r.truck_id ?? '').trim())
-          .filter(Boolean);
+      const imagesByListingId =
+        resolvedImages && rawListingRows.length > 0
+          ? await fetchRelatedImagesForListings(
+              cfg.client,
+              resolvedImages.table,
+              rawListingRows.map((r) => String(r.id ?? r.anuncio_id ?? r.truck_id ?? '').trim()),
+              cfg.host || 'default'
+            )
+          : new Map<string, Record<string, unknown>[]>();
 
-        if (listingIds.length > 0) {
-          for (const fkCol of IMAGE_LISTING_FK_COLUMNS) {
-            const { data, error } = await cfg.client
-              .from(resolvedImages.table)
-              .select('*')
-              .in(fkCol, listingIds)
-              .limit(500);
-
-            if (!error && Array.isArray(data)) {
-              for (const imgRow of data as Record<string, unknown>[]) {
-                const key = String(imgRow[fkCol] ?? '').trim();
-                if (!key) continue;
-                const bucket = imagesByListingId.get(key) || [];
-                bucket.push(imgRow);
-                imagesByListingId.set(key, bucket);
-              }
-              break;
-            }
-            if (error && !isMissingTableOrColumnError(error)) {
-              break;
-            }
-          }
-        }
-      }
+      const storageBucket = await resolveSupabaseStorageBucket(
+        cfg,
+        resolvedImages?.table,
+        imagesByListingId
+      );
 
       const mappedTrucks = rawListingRows.map((row, idx) => {
         const rawId = String(row.id ?? row.anuncio_id ?? row.truck_id ?? '').trim();
         const extraImgs = rawId ? imagesByListingId.get(rawId) : undefined;
-        return mapSupabaseRowToTruckItem(row, mappedProfile, idx, extraImgs);
+        return mapSupabaseRowToTruckItem(row, mappedProfile, idx, extraImgs, {
+          supabaseBaseUrl: cfg.url,
+          storageBucket,
+        });
       });
 
       return res.json({
@@ -2355,32 +2944,204 @@ async function startServer() {
   });
 
   // -------------------------------------------------------------------------
-  // SEO Técnico Server-Side (/robots.txt, /sitemap.xml)
+  // SEO Técnico Server-Side (/robots.txt, /sitemap.xml) & Live Supabase Catalog
   // -------------------------------------------------------------------------
-  async function loadPublicCatalogForServer(): Promise<TruckItem[]> {
+  interface LiveCatalogResult {
+    source: 'supabase' | 'development-local';
+    supabaseConfigured: boolean;
+    host?: string;
+    listingsTable: string | null;
+    imagesTable: string | null;
+    totalCount: number;
+    availableTables: DiscoveredTableInfo[];
+    listings: TruckItem[];
+    error?: string;
+  }
+
+  interface CachedCatalogPayload {
+    result: LiveCatalogResult;
+    jsonBuffer: Buffer;
+    gzipBuffer: Buffer;
+    etag: string;
+  }
+
+  const catalogSwrCache = new SwrCache<CachedCatalogPayload>({
+    freshTtlMs: 60_000, // 60s fresh instant cache (< 2ms response)
+    staleTtlMs: 10 * 60_000, // 10 min stale-while-revalidate (instant + background refresh)
+  });
+
+  async function fetchSupabaseCatalogFresh(options?: {
+    listingsTable?: string;
+    imagesTable?: string;
+    limit?: number;
+    forceRefreshSchema?: boolean;
+  }): Promise<LiveCatalogResult> {
     const cfg = getServerSupabaseConfig();
-    if (cfg.configured && cfg.client) {
-      try {
-        const resolvedListings = await resolveSupabaseTable(
-          cfg.client,
-          undefined,
-          cfg.defaultListingsTable,
-          DEFAULT_LISTING_TABLE_CANDIDATES
-        );
-        if (resolvedListings) {
-          const { data, error } = await cfg.client
-            .from(resolvedListings.table)
-            .select('*')
-            .limit(250);
-          if (!error && Array.isArray(data) && data.length > 0) {
-            return (data as Record<string, unknown>[]).map((row, idx) =>
-              mapSupabaseRowToTruckItem(row, null, idx)
-            );
-          }
-        }
-      } catch {
-        // Fallback smoothly to demo catalog in dev
+    if (!cfg.configured || !cfg.client) {
+      return {
+        source: 'development-local',
+        supabaseConfigured: false,
+        listingsTable: null,
+        imagesTable: null,
+        totalCount: INITIAL_TRUCKS.length,
+        availableTables: [],
+        listings: INITIAL_TRUCKS,
+      };
+    }
+
+    const limit = Math.max(1, Math.min(500, Math.round(Number(options?.limit) || 250)));
+    const availableTables = await discoverSupabasePublicTables(cfg, {
+      forceRefresh: options?.forceRefreshSchema,
+    });
+
+    const [resolvedListings, resolvedImages] = await Promise.all([
+      resolveSupabaseTable(
+        cfg.client,
+        options?.listingsTable,
+        cfg.defaultListingsTable,
+        DEFAULT_LISTING_TABLE_CANDIDATES,
+        availableTables
+      ),
+      resolveSupabaseTable(
+        cfg.client,
+        options?.imagesTable,
+        cfg.defaultImagesTable,
+        DEFAULT_IMAGE_TABLE_CANDIDATES,
+        availableTables
+      ),
+    ]);
+
+    if (!resolvedListings) {
+      return {
+        source: 'supabase',
+        supabaseConfigured: true,
+        host: cfg.host,
+        listingsTable: null,
+        imagesTable: resolvedImages?.table || null,
+        totalCount: 0,
+        availableTables,
+        listings: [],
+        error:
+          'Nenhuma tabela de anúncios encontrada automaticamente no Supabase. Selecione a tabela no Painel Técnico.',
+      };
+    }
+
+    // Order newest first; remember whether created_at exists to avoid repeated fallback round-trips
+    const orderCacheKey = `${cfg.host || 'default'}::${resolvedListings.table}`;
+    const supportsCreatedAt = listingsOrderSupportCache.get(orderCacheKey);
+    let rows: Record<string, unknown>[] = [];
+
+    if (supportsCreatedAt === false) {
+      const fallbackQuery = await cfg.client
+        .from(resolvedListings.table)
+        .select('*')
+        .limit(limit);
+      if (fallbackQuery.error) {
+        throw new Error(fallbackQuery.error.message);
       }
+      rows = Array.isArray(fallbackQuery.data)
+        ? (fallbackQuery.data as Record<string, unknown>[])
+        : [];
+    } else {
+      const orderedQuery = await cfg.client
+        .from(resolvedListings.table)
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(limit);
+
+      if (!orderedQuery.error && Array.isArray(orderedQuery.data)) {
+        listingsOrderSupportCache.set(orderCacheKey, true);
+        rows = orderedQuery.data as Record<string, unknown>[];
+      } else if (isMissingTableOrColumnError(orderedQuery.error)) {
+        listingsOrderSupportCache.set(orderCacheKey, false);
+        const fallbackQuery = await cfg.client
+          .from(resolvedListings.table)
+          .select('*')
+          .limit(limit);
+        if (fallbackQuery.error) {
+          throw new Error(fallbackQuery.error.message);
+        }
+        rows = Array.isArray(fallbackQuery.data)
+          ? (fallbackQuery.data as Record<string, unknown>[])
+          : [];
+      } else if (orderedQuery.error) {
+        throw new Error(orderedQuery.error.message);
+      }
+    }
+
+    // Attach separate image table rows (e.g. truck_images / anuncio_imagens) in parallel using cached FK
+    const imagesByListingId =
+      resolvedImages && rows.length > 0
+        ? await fetchRelatedImagesForListings(
+            cfg.client,
+            resolvedImages.table,
+            rows.map((r) => String(r.id ?? r.anuncio_id ?? r.truck_id ?? '').trim()),
+            cfg.host || 'default'
+          )
+        : new Map<string, Record<string, unknown>[]>();
+
+    const storageBucket = await resolveSupabaseStorageBucket(
+      cfg,
+      resolvedImages?.table,
+      imagesByListingId
+    );
+
+    const mapped = rows.map((row, idx) => {
+      const rawId = String(row.id ?? row.anuncio_id ?? row.truck_id ?? '').trim();
+      const extraImgs = rawId ? imagesByListingId.get(rawId) : undefined;
+      return mapSupabaseRowToTruckItem(row, null, idx, extraImgs, {
+        supabaseBaseUrl: cfg.url,
+        storageBucket,
+      });
+    });
+
+    return {
+      source: 'supabase',
+      supabaseConfigured: true,
+      host: cfg.host,
+      listingsTable: resolvedListings.table,
+      imagesTable: resolvedImages?.table || null,
+      totalCount: resolvedListings.count ?? mapped.length,
+      availableTables,
+      listings: mapped,
+    };
+  }
+
+  async function loadSupabaseCatalogCached(options?: {
+    listingsTable?: string;
+    imagesTable?: string;
+    limit?: number;
+    forceRefresh?: boolean;
+  }): Promise<{ payload: CachedCatalogPayload; cacheState: 'hit' | 'stale' | 'miss' }> {
+    const limit = Math.max(1, Math.min(500, Math.round(Number(options?.limit) || 250)));
+    const cacheKey = `${options?.listingsTable || 'auto'}::${options?.imagesTable || 'auto'}::${limit}`;
+    const lookup = await catalogSwrCache.getOrFetch(
+      cacheKey,
+      async () => {
+        const result = await fetchSupabaseCatalogFresh({
+          listingsTable: options?.listingsTable,
+          imagesTable: options?.imagesTable,
+          limit,
+          forceRefreshSchema: options?.forceRefresh,
+        });
+        const jsonBuffer = Buffer.from(JSON.stringify(result), 'utf8');
+        const gzipBuffer = gzipSync(jsonBuffer, { level: 6 });
+        const etag = `"cat-${crypto.createHash('sha1').update(jsonBuffer).digest('base64url').slice(0, 16)}"`;
+        return { result, jsonBuffer, gzipBuffer, etag };
+      },
+      { forceRefresh: options?.forceRefresh }
+    );
+    return { payload: lookup.value, cacheState: lookup.cacheState };
+  }
+
+  async function loadPublicCatalogForServer(): Promise<TruckItem[]> {
+    try {
+      const { payload } = await loadSupabaseCatalogCached({ limit: 250 });
+      if (payload.result.source === 'supabase' && payload.result.listings.length > 0) {
+        return payload.result.listings;
+      }
+    } catch {
+      // Fallback smoothly to demo catalog
     }
     return INITIAL_TRUCKS;
   }
@@ -2540,22 +3301,59 @@ async function startServer() {
   // -------------------------------------------------------------------------
   // Catálogo Híbrido & Sincronização de Anúncios com Supabase (Dev -> Go-Live)
   // -------------------------------------------------------------------------
-  app.get('/api/listings', async (_req, res) => {
-    const cfg = getServerSupabaseConfig();
-    if (!cfg.configured || !cfg.client) {
-      return res.json({
-        source: 'development-local',
-        supabaseConfigured: false,
-        listings: INITIAL_TRUCKS,
-      });
+  app.get('/api/listings', async (req, res) => {
+    const tableParam =
+      typeof req.query.table === 'string' && req.query.table.trim() && req.query.table !== 'auto'
+        ? req.query.table.trim()
+        : undefined;
+    const imagesTableParam =
+      typeof req.query.imagesTable === 'string' &&
+      req.query.imagesTable.trim() &&
+      req.query.imagesTable !== 'auto'
+        ? req.query.imagesTable.trim()
+        : undefined;
+    const forceRefresh = req.query.refresh === 'true' || req.query.refresh === '1';
+
+    if (tableParam && !isValidSqlIdentifier(tableParam)) {
+      return res.status(400).json({ error: 'Nome da tabela de anúncios inválido.' });
     }
+    if (imagesTableParam && !isValidSqlIdentifier(imagesTableParam)) {
+      return res.status(400).json({ error: 'Nome da tabela de imagens inválido.' });
+    }
+
+    const rawLimit = Number(req.query.limit ?? 250);
+    const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(500, Math.round(rawLimit))) : 250;
+
     try {
-      const listings = await loadPublicCatalogForServer();
-      return res.json({
-        source: 'supabase',
-        supabaseConfigured: true,
-        listings,
+      const { payload, cacheState } = await loadSupabaseCatalogCached({
+        listingsTable: tableParam,
+        imagesTable: imagesTableParam,
+        limit,
+        forceRefresh,
       });
+
+      res.setHeader('ETag', payload.etag);
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.setHeader('X-Catalog-Cache', cacheState);
+      res.setHeader(
+        'Cache-Control',
+        forceRefresh ? 'no-cache' : 'public, max-age=30, stale-while-revalidate=300'
+      );
+
+      if (!forceRefresh && req.headers['if-none-match'] === payload.etag) {
+        return res.status(304).end();
+      }
+
+      const acceptEncoding = String(req.headers['accept-encoding'] || '');
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      if (acceptEncoding.includes('gzip')) {
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Content-Length', String(payload.gzipBuffer.length));
+        return res.status(200).send(payload.gzipBuffer);
+      }
+
+      res.setHeader('Content-Length', String(payload.jsonBuffer.length));
+      return res.status(200).send(payload.jsonBuffer);
     } catch (err: any) {
       return res.status(500).json({
         error: err?.message || 'Falha ao consultar anúncios no Supabase.',
@@ -2632,6 +3430,8 @@ async function startServer() {
         return res.status(502).json({ synced: false, error: error.message });
       }
 
+      catalogSwrCache.invalidateAll();
+
       return res.json({
         synced: true,
         table: resolved.table,
@@ -2639,6 +3439,835 @@ async function startServer() {
       });
     } catch (err: any) {
       return res.status(500).json({ synced: false, error: err?.message || 'Erro ao sincronizar anúncio.' });
+    }
+  });
+
+  // ============================================================================
+  // MASS BROADCAST & PROMOTION ENGINE (/api/broadcast/*)
+  // Real server persistence + Supabase contact extraction + Email/WhatsApp dispatch
+  // ============================================================================
+  interface BroadcastLocalStore {
+    campaigns: BroadcastCampaign[];
+    globalBanner: GlobalBannerConfig | null;
+    adSenseConfig: AdSenseSettings | null;
+  }
+
+  const BROADCAST_DATA_DIR = path.resolve(__dirname, 'data');
+  const BROADCAST_STORE_FILE = path.resolve(BROADCAST_DATA_DIR, 'broadcast-store.json');
+  const isStorePathSafe =
+    BROADCAST_STORE_FILE.startsWith(__dirname + path.sep) &&
+    path.dirname(BROADCAST_STORE_FILE) === BROADCAST_DATA_DIR;
+
+  async function readBroadcastStore(): Promise<BroadcastLocalStore> {
+    if (!isStorePathSafe) return { campaigns: [], globalBanner: null, adSenseConfig: null };
+    try {
+      const raw = await fs.readFile(BROADCAST_STORE_FILE, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<BroadcastLocalStore>;
+      const parsedAdSense =
+        parsed.adSenseConfig && typeof parsed.adSenseConfig === 'object'
+          ? validateAdSenseSettings(parsed.adSenseConfig)
+          : null;
+      return {
+        campaigns: Array.isArray(parsed.campaigns) ? parsed.campaigns.slice(0, 100) : [],
+        globalBanner:
+          parsed.globalBanner && typeof parsed.globalBanner === 'object'
+            ? (parsed.globalBanner as GlobalBannerConfig)
+            : null,
+        adSenseConfig: parsedAdSense && parsedAdSense.ok ? parsedAdSense.value : null,
+      };
+    } catch {
+      return { campaigns: [], globalBanner: null, adSenseConfig: null };
+    }
+  }
+
+  async function writeBroadcastStore(store: BroadcastLocalStore): Promise<void> {
+    if (!isStorePathSafe) return;
+    await fs.mkdir(BROADCAST_DATA_DIR, { recursive: true });
+    const tmpFile = path.resolve(
+      BROADCAST_DATA_DIR,
+      `broadcast-store.${process.pid}.${Date.now()}.tmp`
+    );
+    if (!tmpFile.startsWith(BROADCAST_DATA_DIR + path.sep)) return;
+    await fs.writeFile(
+      tmpFile,
+      JSON.stringify(
+        {
+          campaigns: store.campaigns.slice(0, 100),
+          globalBanner: store.globalBanner,
+          adSenseConfig: store.adSenseConfig,
+        },
+        null,
+        2
+      ),
+      'utf8'
+    );
+    await fs.rename(tmpFile, BROADCAST_STORE_FILE);
+  }
+
+  function getBroadcastProvidersConfig() {
+    const resendApiKey = (process.env.RESEND_API_KEY || '').trim();
+    const resendFromEmail =
+      (process.env.RESEND_FROM_EMAIL || '').trim() || 'ofertas@caminhoesavenda.com';
+    const waCloudToken = (process.env.WHATSAPP_CLOUD_TOKEN || '').trim();
+    const waPhoneNumberId = (process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
+    const waWebhookRaw = (process.env.WHATSAPP_WEBHOOK_URL || '').trim();
+    const waWebhookValidated = waWebhookRaw ? validateWebhookHttpsUrl(waWebhookRaw) : null;
+    const waWebhookUrl = waWebhookValidated && waWebhookValidated.ok ? waWebhookValidated.url : '';
+    const waWebhookSecret = (process.env.WHATSAPP_WEBHOOK_SECRET || '').trim();
+
+    const emailConfigured = resendApiKey.length > 0;
+    const waMetaConfigured = waCloudToken.length > 0 && waPhoneNumberId.length > 0;
+    const waWebhookConfigured = waWebhookUrl.length > 0;
+
+    return {
+      resendApiKey,
+      resendFromEmail,
+      emailConfigured,
+      waCloudToken,
+      waPhoneNumberId,
+      waMetaConfigured,
+      waWebhookUrl,
+      waWebhookSecret,
+      waWebhookConfigured,
+      waProvider: (waMetaConfigured
+        ? 'meta-cloud'
+        : waWebhookConfigured
+          ? 'webhook'
+          : 'assisted') as 'meta-cloud' | 'webhook' | 'assisted',
+    };
+  }
+
+  app.get('/api/broadcast/providers', async (_req, res) => {
+    const cfg = getServerSupabaseConfig();
+    const providers = getBroadcastProvidersConfig();
+    let supabaseCampaignsTable: string | null = null;
+
+    if (cfg.configured && cfg.client) {
+      try {
+        const tables = await discoverSupabasePublicTables(cfg);
+        const match = tables.find(
+          (t) => t.name === 'campanhas_divulgacao' || t.name === 'broadcast_campaigns'
+        );
+        if (match) supabaseCampaignsTable = match.name;
+      } catch {
+        // Optional discovery
+      }
+    }
+
+    return res.json({
+      email: {
+        configured: providers.emailConfigured,
+        provider: providers.emailConfigured ? 'resend' : 'assisted',
+        fromEmail: providers.emailConfigured ? providers.resendFromEmail : undefined,
+      },
+      whatsapp: {
+        configured: providers.waMetaConfigured || providers.waWebhookConfigured,
+        provider: providers.waProvider,
+      },
+      persistence: {
+        serverStore: isStorePathSafe,
+        supabaseConfigured: cfg.configured,
+        supabaseCampaignsTable,
+      },
+    });
+  });
+
+  app.get('/api/broadcast/state', async (_req, res) => {
+    const localStore = await readBroadcastStore();
+    const cfg = getServerSupabaseConfig();
+    let campaigns = localStore.campaigns;
+    let source: 'supabase' | 'server-store' = 'server-store';
+
+    if (cfg.configured && cfg.client) {
+      try {
+        const tables = await discoverSupabasePublicTables(cfg);
+        const campTable = tables.find(
+          (t) => t.name === 'campanhas_divulgacao' || t.name === 'broadcast_campaigns'
+        );
+        if (campTable) {
+          const { data, error } = await cfg.client
+            .from(campTable.name)
+            .select('*')
+            .order('created_at', { ascending: false })
+            .limit(80);
+          if (!error && Array.isArray(data) && data.length > 0) {
+            const seen = new Set<string>();
+            const merged: BroadcastCampaign[] = [];
+            for (const row of data) {
+              const v = validateCampaignInput(row);
+              if (v.ok && !seen.has(v.value.id)) {
+                seen.add(v.value.id);
+                merged.push(v.value);
+              }
+            }
+            for (const c of localStore.campaigns) {
+              if (!seen.has(c.id)) {
+                seen.add(c.id);
+                merged.push(c);
+              }
+            }
+            campaigns = merged.slice(0, 100);
+            source = 'supabase';
+          }
+        }
+      } catch {
+        // Fall back seamlessly to local server store
+      }
+    }
+
+    let adSenseConfig = localStore.adSenseConfig;
+    if (!adSenseConfig && cfg.configured && cfg.client) {
+      try {
+        const tables = await discoverSupabasePublicTables(cfg);
+        const cfgTable = tables.find((t) => t.name === 'portal_config');
+        if (cfgTable) {
+          const { data } = await cfg.client
+            .from(cfgTable.name)
+            .select('value')
+            .eq('key', 'adsense_config')
+            .maybeSingle();
+          if (data?.value) {
+            const v = validateAdSenseSettings(data.value);
+            if (v.ok) adSenseConfig = v.value;
+          }
+        }
+      } catch {
+        // Optional Supabase portal_config hydration
+      }
+    }
+
+    return res.json({
+      campaigns,
+      globalBanner: localStore.globalBanner,
+      adSenseConfig,
+      source,
+    });
+  });
+
+  app.post('/api/broadcast/campaigns', async (req, res) => {
+    const validated = validateCampaignInput(req.body);
+    if (!validated.ok) {
+      return res.status(400).json({ error: validated.error });
+    }
+    const campaign = validated.value;
+
+    try {
+      const store = await readBroadcastStore();
+      store.campaigns = [
+        campaign,
+        ...store.campaigns.filter((c) => c.id !== campaign.id),
+      ].slice(0, 100);
+      await writeBroadcastStore(store);
+
+      let syncedToSupabase = false;
+      const cfg = getServerSupabaseConfig();
+      if (cfg.configured && cfg.client) {
+        try {
+          const tables = await discoverSupabasePublicTables(cfg);
+          const campTable = tables.find(
+            (t) => t.name === 'campanhas_divulgacao' || t.name === 'broadcast_campaigns'
+          );
+          if (campTable) {
+            const { error } = await cfg.client
+              .from(campTable.name)
+              .upsert(campaign, { onConflict: 'id' });
+            if (!error) syncedToSupabase = true;
+          }
+        } catch {
+          // Best-effort Supabase mirror
+        }
+      }
+
+      return res.status(201).json({ ok: true, campaign, syncedToSupabase });
+    } catch (err: any) {
+      return res.status(500).json({
+        error: err?.message || 'Erro ao salvar campanha no servidor.',
+      });
+    }
+  });
+
+  app.delete('/api/broadcast/campaigns/:id', async (req, res) => {
+    const rawId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    if (!/^[a-zA-Z0-9_-]{3,80}$/.test(rawId)) {
+      return res.status(400).json({ error: 'ID de campanha inválido.' });
+    }
+
+    try {
+      const store = await readBroadcastStore();
+      store.campaigns = store.campaigns.filter((c) => c.id !== rawId);
+      await writeBroadcastStore(store);
+
+      const cfg = getServerSupabaseConfig();
+      if (cfg.configured && cfg.client) {
+        try {
+          const tables = await discoverSupabasePublicTables(cfg);
+          const campTable = tables.find(
+            (t) => t.name === 'campanhas_divulgacao' || t.name === 'broadcast_campaigns'
+          );
+          if (campTable) {
+            await cfg.client.from(campTable.name).delete().eq('id', rawId);
+          }
+        } catch {
+          // Best-effort
+        }
+      }
+
+      return res.json({ ok: true, id: rawId });
+    } catch (err: any) {
+      return res.status(500).json({
+        error: err?.message || 'Erro ao remover campanha.',
+      });
+    }
+  });
+
+  app.put('/api/broadcast/banner', async (req, res) => {
+    const validated = validateGlobalBannerInput(req.body);
+    if (!validated.ok) {
+      return res.status(400).json({ error: validated.error });
+    }
+    const banner = validated.value;
+
+    try {
+      const store = await readBroadcastStore();
+      store.globalBanner = banner;
+      await writeBroadcastStore(store);
+
+      let syncedToSupabase = false;
+      const cfg = getServerSupabaseConfig();
+      if (cfg.configured && cfg.client) {
+        try {
+          const tables = await discoverSupabasePublicTables(cfg);
+          const cfgTable = tables.find((t) => t.name === 'portal_config');
+          if (cfgTable) {
+            const { error } = await cfg.client
+              .from(cfgTable.name)
+              .upsert(
+                { key: 'global_banner', value: banner, updated_at: banner.updated_at },
+                { onConflict: 'key' }
+              );
+            if (!error) syncedToSupabase = true;
+          }
+        } catch {
+          // Best-effort
+        }
+      }
+
+      return res.json({ ok: true, globalBanner: banner, syncedToSupabase });
+    } catch (err: any) {
+      return res.status(500).json({
+        error: err?.message || 'Erro ao salvar faixa promocional.',
+      });
+    }
+  });
+
+  app.get('/api/adsense/config', async (_req, res) => {
+    try {
+      const store = await readBroadcastStore();
+      return res.json({ ok: true, adSenseConfig: store.adSenseConfig });
+    } catch (err: any) {
+      return res.status(500).json({
+        ok: false,
+        error: err?.message || 'Erro ao ler configuração do Google AdSense.',
+      });
+    }
+  });
+
+  app.put('/api/adsense/config', async (req, res) => {
+    const validated = validateAdSenseSettings(req.body);
+    if (!validated.ok) {
+      return res.status(400).json({ error: validated.error });
+    }
+    const adSenseConfig = validated.value;
+
+    try {
+      const store = await readBroadcastStore();
+      const prevSponsorsById = new Map(
+        (store.adSenseConfig?.directSponsors || []).map((s) => [s.id, s])
+      );
+      if (Array.isArray(adSenseConfig.directSponsors)) {
+        adSenseConfig.directSponsors = adSenseConfig.directSponsors.map((sponsor) => {
+          const prev = prevSponsorsById.get(sponsor.id);
+          if (!prev) return sponsor;
+          return {
+            ...sponsor,
+            impressoes: Math.max(prev.impressoes || 0, sponsor.impressoes || 0),
+            cliques: Math.max(prev.cliques || 0, sponsor.cliques || 0),
+          };
+        });
+      }
+      store.adSenseConfig = adSenseConfig;
+      await writeBroadcastStore(store);
+
+      let syncedToSupabase = false;
+      const cfg = getServerSupabaseConfig();
+      if (cfg.configured && cfg.client) {
+        try {
+          const tables = await discoverSupabasePublicTables(cfg);
+          const cfgTable = tables.find((t) => t.name === 'portal_config');
+          if (cfgTable) {
+            const { error } = await cfg.client
+              .from(cfgTable.name)
+              .upsert(
+                { key: 'adsense_config', value: adSenseConfig, updated_at: adSenseConfig.updated_at },
+                { onConflict: 'key' }
+              );
+            if (!error) syncedToSupabase = true;
+          }
+        } catch {
+          // Best-effort Supabase mirror
+        }
+      }
+
+      return res.json({ ok: true, adSenseConfig, syncedToSupabase });
+    } catch (err: any) {
+      return res.status(500).json({
+        error: err?.message || 'Erro ao salvar configuração do Google AdSense.',
+      });
+    }
+  });
+
+  const sponsorEventCooldown = new Map<string, number>();
+
+  app.post('/api/adsense/sponsors/:id/event', async (req, res) => {
+    const rawId = typeof req.params?.id === 'string' ? req.params.id.trim() : '';
+    const rawType = typeof req.body?.type === 'string' ? req.body.type.trim() : '';
+
+    if (!/^[a-zA-Z0-9_-]{3,64}$/.test(rawId)) {
+      return res.status(400).json({ ok: false, error: 'Identificador do patrocinador inválido.' });
+    }
+    if (rawType !== 'impression' && rawType !== 'click') {
+      return res.status(400).json({ ok: false, error: 'Tipo de evento inválido.' });
+    }
+
+    const clientIp =
+      (typeof req.headers['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0]?.trim()
+        : req.socket?.remoteAddress) || 'unknown';
+    const throttleKey = `${clientIp}:${rawId}:${rawType}`;
+    const nowMs = Date.now();
+    const lastMs = sponsorEventCooldown.get(throttleKey) || 0;
+    if (nowMs - lastMs < 1500) {
+      return res.json({ ok: true, throttled: true });
+    }
+    sponsorEventCooldown.set(throttleKey, nowMs);
+    if (sponsorEventCooldown.size > 2000) {
+      for (const [key, ts] of sponsorEventCooldown.entries()) {
+        if (nowMs - ts > 60_000) sponsorEventCooldown.delete(key);
+      }
+    }
+
+    try {
+      const store = await readBroadcastStore();
+      const sponsors = store.adSenseConfig?.directSponsors;
+      if (!Array.isArray(sponsors)) {
+        return res.status(404).json({ ok: false, error: 'Patrocinador não encontrado.' });
+      }
+      const target = sponsors.find((s) => s.id === rawId);
+      if (!target) {
+        return res.status(404).json({ ok: false, error: 'Patrocinador não encontrado.' });
+      }
+
+      if (rawType === 'impression') {
+        target.impressoes = Math.min(100_000_000, Math.max(0, Number(target.impressoes) || 0) + 1);
+      } else {
+        target.cliques = Math.min(100_000_000, Math.max(0, Number(target.cliques) || 0) + 1);
+      }
+      await writeBroadcastStore(store);
+
+      return res.json({
+        ok: true,
+        id: target.id,
+        impressoes: target.impressoes,
+        cliques: target.cliques,
+      });
+    } catch {
+      return res.status(500).json({ ok: false, error: 'Erro ao registrar métrica do patrocinador.' });
+    }
+  });
+
+  app.get('/ads.txt', async (_req, res) => {
+    try {
+      const store = await readBroadcastStore();
+      const line = generateAdsTxtSnippet(store.adSenseConfig?.publisherId || '');
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      if (line) {
+        return res.send(`${line}\n`);
+      }
+      return res.send(
+        '# Google AdSense ads.txt - Configure o Publisher ID em /admin/publicidade\n'
+      );
+    } catch {
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      return res.send('# Google AdSense ads.txt indisponivel no momento\n');
+    }
+  });
+
+  app.get('/api/broadcast/recipients', async (_req, res) => {
+    const cfg = getServerSupabaseConfig();
+    if (!cfg.configured || !cfg.client) {
+      return res.json({
+        recipients: [],
+        counts: { profiles: 0, listingSellers: 0, total: 0 },
+        supabaseConfigured: false,
+      });
+    }
+
+    try {
+      const { payload } = await loadSupabaseCatalogCached({ limit: 250 });
+      const listings = payload.result.source === 'supabase' ? payload.result.listings : [];
+      let profiles: UserProfile[] = [];
+
+      const resolvedProfiles = await resolveSupabaseTable(
+        cfg.client,
+        undefined,
+        cfg.defaultProfilesTable,
+        DEFAULT_PROFILE_TABLE_CANDIDATES,
+        payload.result.availableTables
+      );
+
+      if (resolvedProfiles) {
+        const { data, error } = await cfg.client
+          .from(resolvedProfiles.table)
+          .select('*')
+          .limit(250);
+        if (!error && Array.isArray(data)) {
+          profiles = data.map((row, idx) =>
+            mapSupabaseRowToUserProfile(row as Record<string, unknown>, idx)
+          );
+        }
+      }
+
+      const recipients = extractRecipientsFromSupabaseData(profiles, listings);
+      const profilesCount = recipients.filter((r) => r.id.startsWith('sb-prof-')).length;
+      const sellersCount = recipients.filter((r) => r.id.startsWith('sb-seller-')).length;
+
+      return res.json({
+        recipients,
+        counts: {
+          profiles: profilesCount,
+          listingSellers: sellersCount,
+          total: recipients.length,
+        },
+        supabaseConfigured: true,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        recipients: [],
+        counts: { profiles: 0, listingSellers: 0, total: 0 },
+        supabaseConfigured: true,
+        error: err?.message || 'Erro ao buscar contatos reais no Supabase.',
+      });
+    }
+  });
+
+  app.post('/api/broadcast/send-email', async (req, res) => {
+    const validated = validateEmailDispatchPayload(req.body);
+    if (!validated.ok) {
+      return res.status(400).json({ error: validated.error });
+    }
+    const { subject, html, text, recipients } = validated.value;
+    const providers = getBroadcastProvidersConfig();
+
+    if (!providers.emailConfigured) {
+      return res.json({
+        ok: true,
+        configured: false,
+        mode: 'assisted',
+        provider: 'assisted',
+        sentCount: 0,
+        failedCount: 0,
+        totalRequested: recipients.length,
+        message:
+          'Envio assistido pronto: abra seu cliente de e-mail com CCO ou baixe o HTML. Para envio 100% automático pelo servidor, adicione RESEND_API_KEY nas configurações.',
+      });
+    }
+
+    let sentCount = 0;
+    let failedCount = 0;
+    const errors: string[] = [];
+
+    for (const recipient of recipients) {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 10_000);
+        const resp = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${providers.resendApiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: providers.resendFromEmail,
+            to: [recipient.email],
+            subject,
+            html: html || undefined,
+            text,
+          }),
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+
+        if (resp.ok) {
+          sentCount += 1;
+        } else {
+          failedCount += 1;
+          const errBody = await resp.json().catch(() => ({} as Record<string, unknown>));
+          const errMsg =
+            typeof errBody?.message === 'string' ? errBody.message : `HTTP ${resp.status}`;
+          if (errors.length < 5) errors.push(`${recipient.email}: ${errMsg}`);
+        }
+      } catch (err: any) {
+        failedCount += 1;
+        if (errors.length < 5) {
+          errors.push(`${recipient.email}: ${err?.message || 'falha de rede'}`);
+        }
+      }
+    }
+
+    return res.json({
+      ok: sentCount > 0,
+      configured: true,
+      mode: 'automatic',
+      provider: 'resend',
+      sentCount,
+      failedCount,
+      totalRequested: recipients.length,
+      message:
+        failedCount === 0
+          ? `${sentCount} e-mail(s) enviados automaticamente via Resend!`
+          : `${sentCount} enviado(s) e ${failedCount} com falha via Resend.`,
+      errors: errors.length > 0 ? errors : undefined,
+    });
+  });
+
+  app.post('/api/broadcast/send-whatsapp', async (req, res) => {
+    const validated = validateWhatsAppDispatchPayload(req.body);
+    if (!validated.ok) {
+      return res.status(400).json({ error: validated.error });
+    }
+    const { message, campaignName, recipients } = validated.value;
+    const providers = getBroadcastProvidersConfig();
+
+    if (providers.waMetaConfigured) {
+      let sentCount = 0;
+      let failedCount = 0;
+      const errors: string[] = [];
+      const endpoint = `https://graph.facebook.com/v20.0/${encodeURIComponent(
+        providers.waPhoneNumberId
+      )}/messages`;
+
+      for (const recipient of recipients) {
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 10_000);
+          const resp = await fetch(endpoint, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${providers.waCloudToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              messaging_product: 'whatsapp',
+              recipient_type: 'individual',
+              to: recipient.phone,
+              type: 'text',
+              text: {
+                preview_url: true,
+                body: message,
+              },
+            }),
+            signal: controller.signal,
+          });
+          clearTimeout(timer);
+
+          if (resp.ok) {
+            sentCount += 1;
+          } else {
+            failedCount += 1;
+            const errData = await resp.json().catch(() => ({} as any));
+            const errMsg = errData?.error?.message || `HTTP ${resp.status}`;
+            if (errors.length < 5) errors.push(`${recipient.nome}: ${errMsg}`);
+          }
+        } catch (err: any) {
+          failedCount += 1;
+          if (errors.length < 5) {
+            errors.push(`${recipient.nome}: ${err?.message || 'falha de rede'}`);
+          }
+        }
+      }
+
+      return res.json({
+        ok: sentCount > 0,
+        configured: true,
+        mode: 'automatic',
+        provider: 'meta-cloud',
+        sentCount,
+        failedCount,
+        totalRequested: recipients.length,
+        message:
+          failedCount === 0
+            ? `${sentCount} mensagem(ns) enviadas automaticamente via WhatsApp Cloud API!`
+            : `${sentCount} enviada(s) e ${failedCount} com falha via WhatsApp Cloud API.`,
+        errors: errors.length > 0 ? errors : undefined,
+      });
+    }
+
+    if (providers.waWebhookConfigured) {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 12_000);
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+        };
+        if (providers.waWebhookSecret) {
+          headers['X-Webhook-Secret'] = providers.waWebhookSecret;
+        }
+        const resp = await fetch(providers.waWebhookUrl, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            event: 'whatsapp_mass_broadcast',
+            campaignName,
+            message,
+            recipients,
+            timestamp: new Date().toISOString(),
+          }),
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+
+        if (resp.ok) {
+          return res.json({
+            ok: true,
+            configured: true,
+            mode: 'automatic',
+            provider: 'webhook',
+            sentCount: recipients.length,
+            failedCount: 0,
+            totalRequested: recipients.length,
+            message: `Lote de ${recipients.length} contato(s) entregue ao Webhook WhatsApp!`,
+          });
+        }
+
+        return res.status(502).json({
+          ok: false,
+          configured: true,
+          mode: 'automatic',
+          provider: 'webhook',
+          sentCount: 0,
+          failedCount: recipients.length,
+          totalRequested: recipients.length,
+          error: `Webhook retornou HTTP ${resp.status}.`,
+        });
+      } catch (err: any) {
+        return res.status(502).json({
+          ok: false,
+          configured: true,
+          mode: 'automatic',
+          provider: 'webhook',
+          sentCount: 0,
+          failedCount: recipients.length,
+          totalRequested: recipients.length,
+          error: err?.message || 'Falha ao acionar Webhook WhatsApp.',
+        });
+      }
+    }
+
+    return res.json({
+      ok: true,
+      configured: false,
+      mode: 'assisted',
+      provider: 'assisted',
+      sentCount: 0,
+      failedCount: 0,
+      totalRequested: recipients.length,
+      message:
+        'Fila interativa de WhatsApp pronta! Use "Enviar Próximo da Fila" para disparar 1-a-1 com zero bloqueio ou configure WHATSAPP_CLOUD_TOKEN / WHATSAPP_WEBHOOK_URL.',
+    });
+  });
+
+  app.post('/api/broadcast/bulk-update-trucks', async (req, res) => {
+    const validated = validateBulkTruckUpdateInput(req.body);
+    if (!validated.ok) {
+      return res.status(400).json({ error: validated.error });
+    }
+    const { ids, updates } = validated.value;
+    const cfg = getServerSupabaseConfig();
+
+    if (!cfg.configured || !cfg.client) {
+      return res.json({
+        ok: true,
+        updatedCount: ids.length,
+        syncedToSupabase: false,
+        message: 'Atualização aplicada localmente (Supabase não configurado).',
+      });
+    }
+
+    try {
+      const availableTables = await discoverSupabasePublicTables(cfg);
+      const resolved = await resolveSupabaseTable(
+        cfg.client,
+        undefined,
+        cfg.defaultListingsTable,
+        DEFAULT_LISTING_TABLE_CANDIDATES,
+        availableTables
+      );
+      if (!resolved) {
+        return res.json({
+          ok: true,
+          updatedCount: ids.length,
+          syncedToSupabase: false,
+          message: 'Tabela de anúncios não encontrada no Supabase.',
+        });
+      }
+
+      const dbIds = ids.map((id) => (id.startsWith('sb-') ? id.slice(3) : id));
+      const ptPayload: Record<string, unknown> = {};
+      if (updates.destaque !== undefined) ptPayload.destaque = updates.destaque;
+      if (updates.verificado !== undefined) ptPayload.verificado = updates.verificado;
+
+      let { error } = await cfg.client
+        .from(resolved.table)
+        .update(ptPayload)
+        .in('id', dbIds);
+
+      if (error && isMissingTableOrColumnError(error)) {
+        const enPayload: Record<string, unknown> = {};
+        if (updates.destaque !== undefined) enPayload.featured = updates.destaque;
+        if (updates.verificado !== undefined) enPayload.verified = updates.verificado;
+        const retry = await cfg.client
+          .from(resolved.table)
+          .update(enPayload)
+          .in('id', dbIds);
+        error = retry.error;
+      }
+
+      if (error) {
+        return res.status(502).json({
+          ok: false,
+          updatedCount: 0,
+          syncedToSupabase: false,
+          error: `Erro ao atualizar lote no Supabase: ${error.message}`,
+        });
+      }
+
+      catalogSwrCache.invalidateAll();
+
+      return res.json({
+        ok: true,
+        updatedCount: dbIds.length,
+        syncedToSupabase: true,
+        table: resolved.table,
+        message: `${dbIds.length} anúncio(s) atualizados no Supabase!`,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        ok: false,
+        updatedCount: 0,
+        syncedToSupabase: false,
+        error: err?.message || 'Erro ao sincronizar atualização em lote.',
+      });
     }
   });
 
@@ -2716,6 +4345,15 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server running on http://localhost:${PORT}`);
+    // Pre-warm Supabase catalog cache in the background so the very first visitor gets instant <5ms responses
+    const cfg = getServerSupabaseConfig();
+    if (cfg.configured) {
+      setTimeout(() => {
+        void loadSupabaseCatalogCached({ limit: 250 }).catch(() => {
+          // Ignore startup pre-warm failure; live requests will retry automatically
+        });
+      }, 150);
+    }
   });
 }
 

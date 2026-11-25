@@ -116,8 +116,10 @@ export const TruckCompareModal: React.FC<TruckCompareModalProps> = ({
                               src={thumb}
                               alt={truck.titulo}
                               variant="card"
-                              wrapperClassName="w-full h-full"
-                              className="w-full h-full object-cover"
+                              fit="contain"
+                              ambientBackdrop
+                              wrapperClassName="w-full h-full bg-slate-900 dark:bg-[#040917]"
+                              className="w-full h-full object-contain object-center"
                             />
                             <button
                               type="button"

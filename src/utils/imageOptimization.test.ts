@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_TRUCK_FALLBACK_IMAGE,
+  buildSupabaseTransformUrl,
   hasLocalWebpCounterpart,
+  isSupabaseStoragePublicImage,
   normalizeSizesAttr,
   resolveImageSources,
 } from './imageOptimization';
@@ -47,6 +49,45 @@ test('resolveImageSources uses 480w WebP thumbnail for thumb variant', () => {
   assert.equal(thumb.canUseWebpSource, true);
   assert.equal(thumb.webpSrc, '/src/assets/images/truck_ford_cargo_white_1794670549348-480w.webp');
   assert.equal(thumb.webpSrcSet, '/src/assets/images/truck_ford_cargo_white_1794670549348-480w.webp 480w');
+});
+
+test('resolveImageSources optimizes Supabase Storage public raster images while keeping fallbackSrc', () => {
+  const raw =
+    'https://tvkqoeyhsynvehrpvtmx.supabase.co/storage/v1/object/public/truck-images/trucks/demo.jpg';
+
+  assert.equal(isSupabaseStoragePublicImage(raw), true);
+  assert.equal(isSupabaseStoragePublicImage('https://example.com/demo.jpg'), false);
+  assert.equal(
+    isSupabaseStoragePublicImage(
+      'https://tvkqoeyhsynvehrpvtmx.supabase.co/storage/v1/object/public/truck-images/logo.svg'
+    ),
+    false
+  );
+
+  const transformed = buildSupabaseTransformUrl(raw, { width: 480, quality: 75 });
+  assert.equal(
+    transformed,
+    'https://tvkqoeyhsynvehrpvtmx.supabase.co/storage/v1/render/image/public/truck-images/trucks/demo.jpg?width=480&quality=75&resize=contain'
+  );
+
+  const card = resolveImageSources(raw, { variant: 'card' });
+  assert.equal(card.canUseWebpSource, false);
+  assert.equal(card.fallbackSrc, raw);
+  assert.ok(card.optimizedSrc?.includes('/storage/v1/render/image/public/'));
+  assert.ok(card.optimizedSrc?.includes('resize=contain'));
+  assert.ok(card.optimizedSrcSet?.includes('480w'));
+  assert.ok(card.optimizedSrcSet?.includes('768w'));
+  assert.ok(!card.optimizedSrcSet?.includes('resize=cover'));
+
+  const thumb = resolveImageSources(raw, { variant: 'thumb' });
+  assert.ok(thumb.optimizedSrc?.includes('width=240'));
+  assert.ok(thumb.optimizedSrc?.includes('resize=contain'));
+  assert.ok(thumb.optimizedSrcSet?.includes('240w'));
+
+  const detail = resolveImageSources(raw, { variant: 'detail' });
+  assert.ok(detail.optimizedSrc?.includes('resize=contain'));
+  assert.ok(detail.optimizedSrcSet?.includes('960w'));
+  assert.ok(detail.optimizedSrcSet?.includes('1440w'));
 });
 
 test('resolveImageSources falls back safely for data URLs and empty src', () => {

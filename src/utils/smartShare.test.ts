@@ -133,3 +133,12 @@ test('validates AI social copy payloads strictly and rejects invalid channel or 
   });
   assert.equal(badImage.ok, false);
 });
+
+test('builds structured non-repeating dealership specs for multi-photo share cards', async () => {
+  const { buildShareCardSpecItems } = await import('./smartShare');
+  const items = buildShareCardSpecItems(SAMPLE_TRUCK);
+  assert.ok(items.includes('Cavalo Mecânico'));
+  assert.ok(items.includes('Diesel'));
+  assert.ok(items.includes('São Paulo/SP'));
+  assert.equal(new Set(items).size, items.length);
+});

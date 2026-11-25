@@ -1,8 +1,10 @@
-import React, { memo } from 'react';
+import React, { memo, useMemo, useState } from 'react';
 import { TruckItem } from '../types';
 import { useFavorites, useNavigateActions } from '../context/AppContext';
-import { Calendar, Star, Heart, BookmarkCheck, GitCompareArrows, Check } from 'lucide-react';
+import { Calendar, Star, Heart, BookmarkCheck, GitCompareArrows, Check, Maximize2 } from 'lucide-react';
 import { OptimizedImage } from './OptimizedImage';
+import { ListingImageLightbox } from './ListingImageLightbox';
+import { normalizeGalleryImages } from '../utils/lightboxGallery';
 import { getEffectiveNegotiationStatus } from '../utils/truckEdit';
 
 interface TruckCardProps {
@@ -22,6 +24,7 @@ export const TruckCard: React.FC<TruckCardProps> = memo(({
 }) => {
   const { favoriteSet, toggleFavorite } = useFavorites();
   const { navigate, prefetch } = useNavigateActions();
+  const [lightboxOpen, setLightboxOpen] = useState(false);
   const isFavorite = favoriteSet.has(truck.id);
   const detailPath = `/caminhoes/${truck.id}`;
   const negotiationStatus = getEffectiveNegotiationStatus(truck);
@@ -30,6 +33,11 @@ export const TruckCard: React.FC<TruckCardProps> = memo(({
     truck.imagens?.find(img => img.principal)?.image_url ||
     truck.imagens?.[0]?.image_url ||
     '/src/assets/images/truck_actros_white_1794670547112.jpg';
+
+  const lightboxImages = useMemo(
+    () => normalizeGalleryImages(truck.imagens, truck.titulo, principalImg),
+    [truck.imagens, truck.titulo, principalImg]
+  );
 
   const formatNumber = (val: number) => numberFormatter.format(val);
 
@@ -43,18 +51,20 @@ export const TruckCard: React.FC<TruckCardProps> = memo(({
           : 'border-slate-200/95 dark:border-blue-500/35'
       }`}
     >
-      {/* Image Container */}
-      <div className="relative aspect-[16/11] overflow-hidden bg-slate-100 dark:bg-[#040917]">
+      {/* Image Container — robust object-contain guarantees full uncropped view of any aspect ratio */}
+      <div className="relative aspect-[16/11] overflow-hidden bg-slate-900/95 dark:bg-[#040917]">
         <OptimizedImage
           src={principalImg}
           alt={truck.titulo}
           variant="card"
-          wrapperClassName="w-full h-full"
-          className="truck-card-media w-full h-full object-cover transform-gpu group-hover:scale-105 transition-transform duration-200"
+          fit="contain"
+          ambientBackdrop
+          wrapperClassName="w-full h-full bg-slate-900/95 dark:bg-[#040917]"
+          className="truck-card-media w-full h-full object-contain object-center transform-gpu group-hover:scale-[1.02] transition-transform duration-200"
         />
 
         {/* Top Left Badges: Destaque + Negotiation Status */}
-        <div className="absolute top-2.5 left-2.5 z-10 flex flex-wrap items-center gap-1.5">
+        <div className="absolute top-2.5 left-2.5 z-20 flex flex-wrap items-center gap-1.5">
           {truck.destaque && (
             <span className="bg-gradient-to-r from-[#1d4ed8] to-[#2563eb] border border-blue-400/50 text-white text-[11px] font-bold px-2.5 py-0.5 rounded-md shadow-md flex items-center gap-1">
               <Star className="w-3 h-3 text-[#facc15] fill-[#facc15]" />
@@ -87,15 +97,43 @@ export const TruckCard: React.FC<TruckCardProps> = memo(({
             toggleFavorite(truck.id);
           }}
           aria-label={isFavorite ? `Remover ${truck.titulo} dos favoritos` : `Favoritar ${truck.titulo}`}
-          className="btn-modern-icon absolute top-2.5 right-2.5 z-10 w-8 h-8 rounded-full bg-white/95 hover:bg-white text-slate-700 border border-slate-200/80 dark:border-transparent dark:bg-[#09152e]/88 dark:hover:bg-[#11244d] flex items-center justify-center shadow-md dark:text-white cursor-pointer"
+          className="btn-modern-icon absolute top-2.5 right-2.5 z-20 w-8 h-8 rounded-full bg-white/95 hover:bg-white text-slate-700 border border-slate-200/80 dark:border-transparent dark:bg-[#09152e]/88 dark:hover:bg-[#11244d] flex items-center justify-center shadow-md dark:text-white cursor-pointer"
           title="Favoritar"
         >
           <Heart className={`w-4 h-4 ${isFavorite ? 'text-red-500 fill-red-500' : 'text-slate-600 dark:text-slate-200'}`} />
         </button>
 
-        {/* Bottom Subtle Gradient Overlay (dark theme only so white card remains razor sharp) */}
-        <div className="hidden dark:block absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#060f25] to-transparent pointer-events-none" />
+        {/* Bottom Right Quick Lightbox Button */}
+        <button
+          type="button"
+          data-testid={`card-lightbox-btn-${truck.id}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            setLightboxOpen(true);
+          }}
+          aria-label={`Ampliar fotos de ${truck.titulo}`}
+          title={lightboxImages.length > 1 ? `Ampliar galeria (${lightboxImages.length} fotos)` : 'Ampliar foto'}
+          className="absolute bottom-2.5 right-2.5 z-20 h-8 px-2.5 rounded-lg bg-slate-950/75 hover:bg-slate-900 text-white border border-white/15 flex items-center gap-1.5 text-[11px] font-bold shadow-md opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer"
+        >
+          <Maximize2 className="w-3.5 h-3.5 shrink-0" />
+          <span className="tabular-nums">
+            {lightboxImages.length > 1 ? lightboxImages.length : 'Ampliar'}
+          </span>
+        </button>
+
+        {/* Bottom Subtle Gradient Overlay (dark theme only) */}
+        <div className="hidden dark:block absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#060f25] to-transparent pointer-events-none z-10" />
       </div>
+
+      {lightboxOpen && (
+        <ListingImageLightbox
+          images={lightboxImages}
+          initialIndex={0}
+          title={truck.titulo}
+          isOpen={lightboxOpen}
+          onClose={() => setLightboxOpen(false)}
+        />
+      )}
 
       {/* Card Body */}
       <div className="px-4 pt-3 pb-4 flex-1 flex flex-col justify-between space-y-1.5">

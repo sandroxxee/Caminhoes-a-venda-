@@ -20,6 +20,12 @@ import {
   buildSalesContractFilename,
   computeContractPaymentBreakdown,
 } from './salesContract';
+import {
+  TruckDatasheetOptions,
+  buildTruckDatasheetModel,
+  formatDatasheetPriceSummary,
+  generateTruckQrCodeDataUrl,
+} from './truckDatasheet';
 
 async function createA4Pdf(): Promise<JsPDFType> {
   const { jsPDF } = await import('jspdf');
@@ -64,6 +70,74 @@ async function loadImageAsJpegDataUrl(url?: string): Promise<string | null> {
           ctx.fillRect(0, 0, w, h);
           ctx.drawImage(img, 0, 0, w, h);
           const dataUrl = canvas.toDataURL('image/jpeg', 0.84);
+          releaseCanvasMemory(canvas);
+          resolve(dataUrl);
+        } catch {
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = url;
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+/**
+ * Loads an image and renders it onto a fixed aspect-ratio JPEG canvas (cover-cropped)
+ * so vehicle photos fill PDF frames crisply without distortion or stretching.
+ */
+async function loadImageFittedAsJpegDataUrl(
+  url: string | undefined,
+  targetAspectRatio: number,
+  maxWidth = 1200
+): Promise<string | null> {
+  if (!url) return null;
+
+  return new Promise((resolve) => {
+    try {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        try {
+          const srcW = Math.max(1, img.naturalWidth);
+          const srcH = Math.max(1, img.naturalHeight);
+          const srcAspect = srcW / srcH;
+
+          const outW = Math.min(maxWidth, Math.max(640, srcW));
+          const outH = Math.max(1, Math.round(outW / Math.max(0.4, targetAspectRatio)));
+
+          let cropX = 0;
+          let cropY = 0;
+          let cropW = srcW;
+          let cropH = srcH;
+
+          if (srcAspect > targetAspectRatio) {
+            // Source is wider than target box -> crop sides evenly
+            cropW = srcH * targetAspectRatio;
+            cropX = (srcW - cropW) / 2;
+          } else if (srcAspect < targetAspectRatio) {
+            // Source is taller than target box -> crop top/bottom slightly favoring center-lower vehicle area
+            cropH = srcW / targetAspectRatio;
+            cropY = (srcH - cropH) * 0.45;
+          }
+
+          const canvas = document.createElement('canvas');
+          canvas.width = outW;
+          canvas.height = outH;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            releaseCanvasMemory(canvas);
+            resolve(null);
+            return;
+          }
+
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillRect(0, 0, outW, outH);
+          ctx.drawImage(img, cropX, cropY, cropW, cropH, 0, 0, outW, outH);
+
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.86);
           releaseCanvasMemory(canvas);
           resolve(dataUrl);
         } catch {
@@ -428,111 +502,241 @@ export async function generateBankValuationPdf(letter: BankValuationLetter): Pro
 }
 
 /**
- * Generates an official A4 commercial PDF datasheet for a single truck listing.
+ * Generates an official A4 commercial & technical PDF datasheet ("Ficha Técnica")
+ * for a truck listing, including primary + gallery photos, full technical details,
+ * FIPE comparison, seller contact info, and a scannable QR Code linking directly
+ * to the listing page on the site.
  */
 export async function generateTruckListingPdf(
   truck: TruckItem,
-  siteSettings: { phone: string; email: string }
-): Promise<void> {
+  siteSettings: { phone: string; email: string },
+  options: TruckDatasheetOptions = {}
+): Promise<string> {
   const doc = await createA4Pdf();
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
   const margin = 14;
   const contentW = pageW - margin * 2;
 
-  // Header Banner
+  const model = buildTruckDatasheetModel(truck, siteSettings, options);
+  const priceSummary = formatDatasheetPriceSummary(truck);
+  const includePrice = options.includePrice !== false;
+  const includeQrCode = options.includeQrCode !== false;
+
+  const ensureSpace = (currentY: number, needed: number): number => {
+    if (currentY + needed > pageH - 18) {
+      doc.addPage();
+      return 16;
+    }
+    return currentY;
+  };
+
+  // Preload QR code + primary & gallery photos in parallel for snappy PDF export
+  const heroH = model.galleryPhotos.length > 0 ? 72 : 84;
+  const heroAspect = (contentW - 1.6) / (heroH - 1.6);
+  const galleryCols = Math.min(4, Math.max(2, model.galleryPhotos.length));
+  const galleryGap = 3;
+  const galleryCellW = (contentW - galleryGap * (galleryCols - 1)) / galleryCols;
+  const galleryCellH = model.galleryPhotos.length <= 2 ? 32 : 25;
+  const galleryAspect = (galleryCellW - 1.2) / (galleryCellH - 1.2);
+
+  const [qrDataUrl, heroPhotoDataUrl, galleryDataUrls] = await Promise.all([
+    includeQrCode ? generateTruckQrCodeDataUrl(model.listingUrl, 360) : Promise.resolve(null),
+    model.primaryPhoto
+      ? loadImageFittedAsJpegDataUrl(model.primaryPhoto, heroAspect, 1280)
+      : Promise.resolve(null),
+    Promise.all(
+      model.galleryPhotos.map((url) => loadImageFittedAsJpegDataUrl(url, galleryAspect, 640))
+    ),
+  ]);
+
+  const loadedGalleryPhotos = galleryDataUrls.filter((img): img is string => Boolean(img));
+
+  // 1. Institutional Masthead
   doc.setFillColor(...NAVY);
-  doc.rect(0, 0, pageW, 28, 'F');
+  doc.rect(0, 0, pageW, 29, 'F');
   doc.setFillColor(...BLUE);
-  doc.rect(0, 28, pageW, 1.4, 'F');
+  doc.rect(0, 29, pageW, 1.2, 'F');
+  doc.setFillColor(...GOLD);
+  doc.rect(0, 30.2, pageW, 0.5, 'F');
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
-  doc.text('CAMINHÕES À VENDA', margin, 12);
+  doc.setFontSize(13.5);
+  doc.text('FICHA TÉCNICA DO VEÍCULO', margin, 11.5);
+
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8.2);
   doc.setTextColor(203, 213, 225);
-  doc.text('FICHA COMERCIAL DO ANÚNCIO  •  PORTAL DE VEÍCULOS PESADOS', margin, 18.5);
-  doc.text(`Central: ${siteSettings.phone}  |  ${siteSettings.email}`, margin, 23.5);
+  doc.text('CAMINHÕES À VENDA  •  DOCUMENTO OFICIAL DO ANÚNCIO', margin, 17.5);
+  doc.text(
+    `${model.sellerDisplayName}  |  WhatsApp: ${model.sellerDisplayPhone}`,
+    margin,
+    23.2
+  );
+
+  // Right status & ID badge
+  const badgeBoxW = 54;
+  const badgeBoxX = pageW - margin - badgeBoxW;
+  doc.setFillColor(18, 38, 82);
+  doc.roundedRect(badgeBoxX, 4.8, badgeBoxW, 20, 2, 2, 'F');
+  doc.setDrawColor(...GOLD);
+  doc.setLineWidth(0.35);
+  doc.roundedRect(badgeBoxX, 4.8, badgeBoxW, 20, 2, 2, 'S');
+
+  doc.setFillColor(...model.statusColor);
+  doc.roundedRect(badgeBoxX + 4, 6.8, badgeBoxW - 8, 5.2, 1.2, 1.2, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.9);
+  doc.setTextColor(255, 255, 255);
+  doc.text(model.statusLabel, badgeBoxX + badgeBoxW / 2, 10.4, { align: 'center' });
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
+  doc.setFontSize(7.8);
   doc.setTextColor(250, 204, 21);
-  doc.text(`ANÚNCIO #${truck.id.toUpperCase()}`, pageW - margin, 12, { align: 'right' });
+  doc.text(
+    `CÓD. #${truck.id.toUpperCase().slice(0, 18)}`,
+    badgeBoxX + badgeBoxW / 2,
+    16.8,
+    { align: 'center' }
+  );
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
+  doc.setFontSize(6.9);
   doc.setTextColor(226, 232, 240);
-  doc.text(`Emitido em ${formatDateBR(new Date().toISOString())}`, pageW - margin, 18, { align: 'right' });
+  doc.text(
+    `Emitido em ${formatDateBR(new Date().toISOString())}`,
+    badgeBoxX + badgeBoxW / 2,
+    21.8,
+    { align: 'center' }
+  );
 
-  let y = 35;
+  let y = 36;
 
-  // Title & Price Bar
+  // 2. Title, Badges & Commercial Value Box
+  const priceBoxW = 56;
+  const titleMaxW = contentW - priceBoxW - 4;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(16);
+  doc.setFontSize(14.5);
   doc.setTextColor(...NAVY);
-  const titleLines = doc.splitTextToSize(truck.titulo, contentW - 55);
+  const titleLines = doc.splitTextToSize(truck.titulo, titleMaxW).slice(0, 2);
   doc.text(titleLines, margin, y + 4);
 
-  // Price Box
-  doc.setFillColor(240, 253, 244);
-  doc.setDrawColor(...GREEN_DARK);
-  doc.setLineWidth(0.45);
-  doc.roundedRect(pageW - margin - 52, y - 2, 52, 18, 2, 2, 'FD');
+  const badgeLineY = y + titleLines.length * 5.6 + 3.5;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.2);
-  doc.setTextColor(...SLATE_600);
-  doc.text('VALOR DO ANÚNCIO', pageW - margin - 26, y + 3, { align: 'center' });
-  doc.setFontSize(12.5);
-  doc.setTextColor(...GREEN_DARK);
-  doc.text(formatCurrencyBRL(truck.preco), pageW - margin - 26, y + 10.2, { align: 'center' });
-  if (truck.preco_fipe && truck.preco_fipe > 0) {
+  doc.setFontSize(7.8);
+  doc.setTextColor(...BLUE);
+  const badgeLine = doc.splitTextToSize(model.badges.join('  •  '), titleMaxW)[0] || '';
+  doc.text(badgeLine, margin, badgeLineY);
+
+  // Price Box (or "Consultar Valor")
+  const priceBoxH = priceSummary.savingsText && includePrice ? 21 : 18;
+  if (includePrice) {
+    doc.setFillColor(240, 253, 244);
+    doc.setDrawColor(...GREEN_DARK);
+    doc.setLineWidth(0.45);
+    doc.roundedRect(pageW - margin - priceBoxW, y - 1.5, priceBoxW, priceBoxH, 2, 2, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.9);
+    doc.setTextColor(...SLATE_600);
+    doc.text('VALOR DO ANÚNCIO', pageW - margin - priceBoxW / 2, y + 3, { align: 'center' });
+
+    doc.setFontSize(12.5);
+    doc.setTextColor(...GREEN_DARK);
+    doc.text(priceSummary.priceText, pageW - margin - priceBoxW / 2, y + 9.8, { align: 'center' });
+
+    if (priceSummary.fipeText) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.6);
+      doc.setTextColor(...SLATE_600);
+      doc.text(priceSummary.fipeText, pageW - margin - priceBoxW / 2, y + 14, { align: 'center' });
+    }
+    if (priceSummary.savingsText) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.4);
+      doc.setTextColor(...GREEN_DARK);
+      doc.text(
+        doc.splitTextToSize(priceSummary.savingsText, priceBoxW - 4)[0] || '',
+        pageW - margin - priceBoxW / 2,
+        y + 17.6,
+        { align: 'center' }
+      );
+    }
+  } else {
+    doc.setFillColor(...SURFACE_LIGHT);
+    doc.setDrawColor(...BLUE);
+    doc.setLineWidth(0.4);
+    doc.roundedRect(pageW - margin - priceBoxW, y - 1.5, priceBoxW, 18, 2, 2, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.2);
+    doc.setTextColor(...SLATE_600);
+    doc.text('CONDIÇÃO COMERCIAL', pageW - margin - priceBoxW / 2, y + 4, { align: 'center' });
+    doc.setFontSize(10.5);
+    doc.setTextColor(...NAVY);
+    doc.text('CONSULTAR VALOR', pageW - margin - priceBoxW / 2, y + 10.6, { align: 'center' });
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(6.8);
-    doc.setTextColor(...SLATE_600);
-    doc.text(`Ref. FIPE: ${formatCurrencyBRL(truck.preco_fipe)}`, pageW - margin - 26, y + 14.3, { align: 'center' });
+    doc.setTextColor(...BLUE);
+    doc.text('Escaneie o QR Code abaixo', pageW - margin - priceBoxW / 2, y + 14.8, {
+      align: 'center',
+    });
   }
 
-  const tags: string[] = [];
-  if (truck.verificado) tags.push('Anúncio Verificado');
-  if (truck.abaixo_fipe) tags.push('Abaixo da Tabela FIPE');
-  if (truck.destaque) tags.push('Destaque do Portal');
-  tags.push(`${truck.cidade}/${truck.estado}`);
+  y += Math.max(priceBoxH + 3, titleLines.length * 5.6 + 9);
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.2);
-  doc.setTextColor(...BLUE);
-  doc.text(tags.join('  •  '), margin, y + titleLines.length * 6 + 4.5);
-
-  y += Math.max(22, titleLines.length * 6 + 10);
-
-  // Main Vehicle Photo
-  const heroPhoto = await loadImageAsJpegDataUrl(truck.imagens?.[0]?.image_url);
-  if (heroPhoto) {
-    const imgW = contentW;
-    const imgH = 88;
+  // 3. Vehicle Photos Showcase (Hero + Secondary Gallery Strip)
+  if (heroPhotoDataUrl) {
+    doc.setFillColor(255, 255, 255);
     doc.setDrawColor(...BORDER_GRAY);
-    doc.setLineWidth(0.3);
-    doc.roundedRect(margin, y, imgW, imgH, 2, 2, 'S');
-    doc.addImage(heroPhoto, 'JPEG', margin + 0.8, y + 0.8, imgW - 1.6, imgH - 1.6);
-    y += imgH + 7;
+    doc.setLineWidth(0.35);
+    doc.roundedRect(margin, y, contentW, heroH, 2, 2, 'FD');
+    doc.addImage(heroPhotoDataUrl, 'JPEG', margin + 0.8, y + 0.8, contentW - 1.6, heroH - 1.6);
+
+    // Subtle photo counter tag in bottom-right of hero image
+    const totalShown = 1 + loadedGalleryPhotos.length;
+    const photoTag =
+      totalShown > 1
+        ? `Foto principal · ${totalShown} fotos nesta ficha`
+        : 'Registro fotográfico do anúncio';
+    const tagW = Math.min(62, Math.max(40, photoTag.length * 1.45 + 6));
+    doc.setFillColor(10, 22, 51);
+    doc.roundedRect(margin + contentW - tagW - 2.5, y + heroH - 7.5, tagW, 5.2, 1.2, 1.2, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.6);
+    doc.setTextColor(255, 255, 255);
+    doc.text(photoTag, margin + contentW - tagW / 2 - 2.5, y + heroH - 4.1, { align: 'center' });
+
+    y += heroH + 3.2;
+
+    if (loadedGalleryPhotos.length > 0) {
+      const count = loadedGalleryPhotos.length;
+      const cellW = (contentW - galleryGap * (count - 1)) / count;
+      const cellH = count <= 2 ? 31 : 24;
+
+      loadedGalleryPhotos.forEach((photoData, idx) => {
+        const px = margin + idx * (cellW + galleryGap);
+        doc.setFillColor(255, 255, 255);
+        doc.setDrawColor(...BORDER_GRAY);
+        doc.setLineWidth(0.3);
+        doc.roundedRect(px, y, cellW, cellH, 1.5, 1.5, 'FD');
+        doc.addImage(photoData, 'JPEG', px + 0.6, y + 0.6, cellW - 1.2, cellH - 1.2);
+      });
+
+      y += cellH + 5;
+    } else {
+      y += 2.5;
+    }
   }
 
-  // Technical Specifications Grid
-  y = drawSectionHeader(doc, 'ESPECIFICAÇÕES TÉCNICAS', y, margin, contentW);
-
-  const specs: [string, string, string, string][] = [
-    ['Marca', truck.marca, 'Modelo', truck.modelo],
-    ['Ano Fab. / Mod.', `${truck.ano_fabricacao} / ${truck.ano_modelo}`, 'Quilometragem', truck.quilometragem > 0 ? `${truck.quilometragem.toLocaleString('pt-BR')} km` : 'Novo / Zero km'],
-    ['Categoria', truck.perfil.toUpperCase(), 'Carroceria', truck.carroceria || 'Não informada'],
-    ['Tração', truck.tracao || 'Não informada', 'Câmbio', truck.cambio || 'Não informado'],
-    ['Combustível', truck.combustivel || 'Diesel', 'Cor', truck.cor || 'Não informada'],
-    ['Localização', `${truck.cidade}/${truck.estado}`, 'WhatsApp Vendedor', truck.whatsapp || siteSettings.phone],
-  ];
+  // 4. Technical Specifications Grid
+  y = ensureSpace(y, 52);
+  y = drawSectionHeader(doc, '1. ESPECIFICAÇÕES TÉCNICAS DO VEÍCULO', y, margin, contentW);
 
   const halfW = contentW / 2;
-  const rowH = 7.2;
-  specs.forEach(([k1, v1, k2, v2], i) => {
+  const rowH = 6.8;
+  model.specRows.forEach(([k1, v1, k2, v2], i) => {
+    y = ensureSpace(y, rowH + 2);
     if (i % 2 === 0) {
       doc.setFillColor(...SURFACE_LIGHT);
       doc.rect(margin, y, contentW, rowH, 'F');
@@ -543,63 +747,164 @@ export async function generateTruckListingPdf(
     doc.rect(margin + halfW, y, halfW, rowH, 'S');
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
+    doc.setFontSize(7.6);
     doc.setTextColor(...SLATE_600);
-    doc.text(`${k1}:`, margin + 2.5, y + 4.8);
+    doc.text(`${k1}:`, margin + 2.4, y + 4.5);
+    doc.setFont('helvetica', 'bold');
     doc.setTextColor(...SLATE_900);
-    doc.text(v1, margin + 30, y + 4.8);
+    doc.text(doc.splitTextToSize(v1, halfW - 31)[0] || v1, margin + 29, y + 4.5);
 
+    doc.setFont('helvetica', 'bold');
     doc.setTextColor(...SLATE_600);
-    doc.text(`${k2}:`, margin + halfW + 2.5, y + 4.8);
+    doc.text(`${k2}:`, margin + halfW + 2.4, y + 4.5);
+    doc.setFont('helvetica', 'bold');
     doc.setTextColor(...SLATE_900);
-    doc.text(v2, margin + halfW + 33, y + 4.8);
+    doc.text(doc.splitTextToSize(v2, halfW - 33)[0] || v2, margin + halfW + 31, y + 4.5);
     y += rowH;
   });
 
-  y += 7;
+  y += 5.5;
 
-  // Seller Description
-  if (y + 35 > pageH - 18) {
-    doc.addPage();
-    y = 16;
-  }
-  y = drawSectionHeader(doc, 'DESCRIÇÃO COMERCIAL DO ANÚNCIO', y, margin, contentW);
+  // 5. Seller Technical Description
+  const cleanDesc =
+    (truck.descricao || '').trim() || 'Veículo revisado e disponível para vistoria presencial.';
+  const descLines = doc.splitTextToSize(cleanDesc, contentW - 6);
+  const descBoxH = Math.max(14, Math.min(descLines.length, 14) * 4.2 + 5.5);
+
+  y = ensureSpace(y, descBoxH + 14);
+  y = drawSectionHeader(doc, '2. DESCRIÇÃO TÉCNICA E DIFERENCIAIS', y, margin, contentW);
+
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(...BORDER_GRAY);
+  doc.setLineWidth(0.25);
+  doc.roundedRect(margin, y, contentW, descBoxH, 1.8, 1.8, 'FD');
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
+  doc.setFontSize(8.4);
   doc.setTextColor(...SLATE_900);
-  const descLines = doc.splitTextToSize(truck.descricao || 'Veículo revisado e disponível para vistoria.', contentW);
-  doc.text(descLines, margin, y + 3);
-  y += descLines.length * 4.6 + 8;
+  doc.text(descLines.slice(0, 14), margin + 3, y + 5);
+  y += descBoxH + 4.5;
 
-  // Direct Contact Callout
-  if (y + 22 > pageH - 18) {
-    doc.addPage();
-    y = 16;
+  // Optional Seller Commercial Notes
+  if (options.customNotes && options.customNotes.trim()) {
+    const noteLines = doc.splitTextToSize(options.customNotes.trim(), contentW - 6).slice(0, 5);
+    const noteBoxH = Math.max(12, noteLines.length * 4 + 7);
+    y = ensureSpace(y, noteBoxH + 4);
+
+    doc.setFillColor(254, 252, 232);
+    doc.setDrawColor(234, 179, 8);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(margin, y, contentW, noteBoxH, 1.8, 1.8, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.4);
+    doc.setTextColor(133, 77, 14);
+    doc.text('CONDIÇÕES E OBSERVAÇÕES DO VENDEDOR:', margin + 3, y + 4.6);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(...SLATE_900);
+    doc.text(noteLines, margin + 3, y + 9);
+    y += noteBoxH + 4.5;
   }
+
+  // 6. Direct Listing Access + Scannable QR Code Card
+  const qrCardH = 40;
+  y = ensureSpace(y, qrCardH + 4);
+
   doc.setFillColor(...SURFACE_LIGHT);
   doc.setDrawColor(...BLUE);
-  doc.setLineWidth(0.35);
-  doc.roundedRect(margin, y, contentW, 18, 2, 2, 'FD');
+  doc.setLineWidth(0.45);
+  doc.roundedRect(margin, y, contentW, qrCardH, 2.2, 2.2, 'FD');
+
+  // Left navy accent stripe
+  doc.setFillColor(...NAVY);
+  doc.rect(margin, y, 2.6, qrCardH, 'F');
+
+  const qrPanelW = qrDataUrl ? 37 : 0;
+  const textAreaW = contentW - qrPanelW - 10;
+
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
+  doc.setFontSize(9.2);
   doc.setTextColor(...NAVY);
-  doc.text('INTERESSADO NESTE VEÍCULO? NEGOCIE DIRETAMENTE:', margin + 4, y + 6.5);
+  doc.text(
+    qrDataUrl
+      ? 'ACESSE O ANÚNCIO ONLINE PELO QR CODE'
+      : 'CONTATO DIRETO E LINK DO ANÚNCIO',
+    margin + 6,
+    y + 6.8
+  );
+
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8);
+  doc.setTextColor(...SLATE_600);
+  const qrHelperText = qrDataUrl
+    ? 'Aponte a câmera do celular para o QR Code ao lado para abrir a página oficial deste veículo no site, conferir todas as fotos em alta definição e falar direto no WhatsApp.'
+    : 'Acesse o endereço abaixo no navegador para visualizar a oferta completa, fotos em alta definição e iniciar negociação direta.';
+  const helperLines = doc.splitTextToSize(qrHelperText, textAreaW);
+  doc.text(helperLines, margin + 6, y + 11.8);
+
+  const infoStartY = y + 23.2;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
   doc.setTextColor(...SLATE_900);
   doc.text(
-    `WhatsApp: ${truck.whatsapp || siteSettings.phone}   •   Link do anúncio: https://caminhoesavenda.com/caminhoes/${truck.id}`,
-    margin + 4,
-    y + 12.8
+    `Anunciante: ${doc.splitTextToSize(model.sellerDisplayName, textAreaW - 22)[0] || model.sellerDisplayName}`,
+    margin + 6,
+    infoStartY
   );
+  doc.text(
+    `WhatsApp: ${model.sellerDisplayPhone}   •   Local: ${model.sellerDisplayLocation}`,
+    margin + 6,
+    infoStartY + 4.8
+  );
+
+  // Clickable direct URL to listing page
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.6);
+  doc.setTextColor(...BLUE);
+  const clippedUrlLabel = doc.splitTextToSize(model.listingUrl, textAreaW)[0] || model.listingUrl;
+  doc.textWithLink(clippedUrlLabel, margin + 6, infoStartY + 10.2, { url: model.listingUrl });
+
+  // Embedded scannable QR Code on the right
+  if (qrDataUrl) {
+    const qrBoxSize = 33;
+    const qrBoxX = margin + contentW - qrBoxSize - 3.5;
+    const qrBoxY = y + 3.5;
+
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(...BORDER_GRAY);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize, 1.8, 1.8, 'FD');
+
+    const qrImgSize = 27.2;
+    doc.addImage(
+      qrDataUrl,
+      'PNG',
+      qrBoxX + (qrBoxSize - qrImgSize) / 2,
+      qrBoxY + 1.4,
+      qrImgSize,
+      qrImgSize
+    );
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(5.9);
+    doc.setTextColor(...NAVY);
+    doc.text('ESCANEIE O ANÚNCIO', qrBoxX + qrBoxSize / 2, qrBoxY + qrBoxSize - 1.3, {
+      align: 'center',
+    });
+
+    // Make the QR Code clickable inside PDF readers as well
+    doc.link(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize, { url: model.listingUrl });
+  }
 
   addPageFooters(
     doc,
-    `Caminhões à Venda  •  ${truck.titulo}  •  Valores sujeitos à disponibilidade em estoque`
+    `Ficha Técnica  •  ${truck.titulo}  •  ${model.displayUrl}  •  Sujeito à disponibilidade`
   );
 
-  doc.save(`anuncio-${safeFileSlug(truck.titulo)}-${truck.id}.pdf`);
+  doc.save(model.filename);
+  return model.filename;
 }
 
 /**

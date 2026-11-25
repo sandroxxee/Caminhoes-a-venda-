@@ -16,6 +16,7 @@ export const routeLoaders = {
   register: () => import('../pages/RegisterPage'),
   panel: () => import('../pages/PanelPage'),
   'panel-anuncios': () => import('../pages/PanelAnunciosPage'),
+  'panel-artes': () => import('../pages/PanelCreativeStudioPage'),
   'panel-mensagens': () => import('../pages/PanelMensagensPage'),
   'panel-favoritos': () => import('../pages/PanelFavoritosPage'),
   admin: () => import('../pages/AdminDashboard'),

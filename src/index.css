@@ -105,18 +105,16 @@
   content-visibility: auto;
   contain-intrinsic-size: auto 360px;
   contain: layout style paint;
-  will-change: transform;
 }
 
 .truck-row-perf {
   content-visibility: auto;
   contain-intrinsic-size: auto 132px;
   contain: layout style paint;
-  will-change: transform;
 }
 
 .truck-card-media {
-  will-change: transform;
+  transform: translateZ(0);
 }
 
 /* GPU-composited skeleton shimmer (no layout/paint thrashing) */
@@ -386,7 +384,6 @@ button:not(:disabled):focus-visible {
 .icon-3d-img {
   filter: drop-shadow(0 3px 5px rgba(15, 23, 42, 0.16));
   transition: transform 150ms cubic-bezier(0.2, 0, 0, 1);
-  will-change: transform;
 }
 
 .dark .icon-3d-img {

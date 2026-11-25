@@ -1,5 +1,5 @@
 import React, { memo } from 'react';
-import { useNavigateActions } from '../context/AppContext';
+import { useApp } from '../context/AppContext';
 import { BrandTruckGraphic } from './Header';
 import { Instagram, Facebook, MessageCircle, Youtube, Music2 } from 'lucide-react';
 
@@ -9,7 +9,7 @@ interface FooterProps {
 }
 
 export const Footer: React.FC<FooterProps> = memo(({ cookiesAccepted, onAcceptCookies }) => {
-  const { navigate, prefetch } = useNavigateActions();
+  const { navigate, prefetch, permissions } = useApp();
 
   return (
     <footer className="cv-auto bg-slate-50 text-slate-600 border-t border-slate-200 dark:bg-[#030713] dark:text-slate-300 dark:border-blue-500/30 pt-9 pb-6 transition-colors duration-150">
@@ -36,9 +36,20 @@ export const Footer: React.FC<FooterProps> = memo(({ cookiesAccepted, onAcceptCo
             <h3 className="text-sm font-extrabold text-slate-900 dark:text-white tracking-wide">Navegação</h3>
             <ul className="space-y-1.5 text-[13px] text-slate-700 dark:text-slate-100 font-semibold">
               <li><button type="button" onClick={() => navigate('/')} className="btn-modern-link hover:text-[#1d4ed8] dark:hover:text-[#fde047] cursor-pointer">Início</button></li>
-              <li><button type="button" onPointerEnter={() => prefetch('/anunciar')} onClick={() => navigate('/anunciar')} className="btn-modern-link hover:text-[#1d4ed8] dark:hover:text-[#fde047] cursor-pointer">Anunciar</button></li>
-              <li><button type="button" onPointerEnter={() => prefetch('/painel/favoritos')} onClick={() => navigate('/painel/favoritos')} className="btn-modern-link hover:text-[#1d4ed8] dark:hover:text-[#fde047] cursor-pointer">Favoritos</button></li>
-              <li><button type="button" onPointerEnter={() => prefetch('/login')} onClick={() => navigate('/login')} className="btn-modern-link hover:text-[#1d4ed8] dark:hover:text-[#fde047] cursor-pointer">Entrar</button></li>
+              <li><button type="button" onPointerEnter={() => prefetch('/caminhoes')} onClick={() => navigate('/caminhoes')} className="btn-modern-link hover:text-[#1d4ed8] dark:hover:text-[#fde047] cursor-pointer">Estoque</button></li>
+              {permissions.canPublishListings && (
+                <li><button type="button" onPointerEnter={() => prefetch('/anunciar')} onClick={() => navigate('/anunciar')} className="btn-modern-link hover:text-[#1d4ed8] dark:hover:text-[#fde047] cursor-pointer">Anunciar</button></li>
+              )}
+              {permissions.canUseFavorites && (
+                <li><button type="button" onPointerEnter={() => prefetch('/painel/favoritos')} onClick={() => navigate('/painel/favoritos')} className="btn-modern-link hover:text-[#1d4ed8] dark:hover:text-[#fde047] cursor-pointer">Favoritos</button></li>
+              )}
+              {permissions.canAccessAdmin ? (
+                <li><button type="button" onPointerEnter={() => prefetch('/admin')} onClick={() => navigate('/admin')} className="btn-modern-link hover:text-[#1d4ed8] dark:hover:text-[#fde047] cursor-pointer">Admin</button></li>
+              ) : permissions.isAuthenticated ? (
+                <li><button type="button" onPointerEnter={() => prefetch('/painel')} onClick={() => navigate('/painel')} className="btn-modern-link hover:text-[#1d4ed8] dark:hover:text-[#fde047] cursor-pointer">Meu Painel</button></li>
+              ) : (
+                <li><button type="button" onPointerEnter={() => prefetch('/login')} onClick={() => navigate('/login')} className="btn-modern-link hover:text-[#1d4ed8] dark:hover:text-[#fde047] cursor-pointer">Entrar</button></li>
+              )}
             </ul>
           </div>
 

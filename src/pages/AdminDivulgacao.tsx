@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
 import {
   ArrowLeft,
@@ -22,6 +22,9 @@ import {
   FileSpreadsheet,
   Globe,
   RefreshCw,
+  Database,
+  CheckCircle2,
+  AlertCircle,
 } from 'lucide-react';
 import { AudienceSegment, BroadcastChannel, GlobalBannerConfig } from '../types';
 import {
@@ -37,9 +40,20 @@ import {
   buildEmailNewsletterHtml,
   computeCampaignSummary,
   formatBRL,
+  type BroadcastRecipient,
 } from '../utils/massBroadcast';
+import { buildBccMailtoLink } from '../utils/broadcastEngine';
+import {
+  fetchBroadcastProviders,
+  fetchSupabaseBroadcastRecipients,
+  dispatchEmailBroadcastApi,
+  dispatchWhatsAppBroadcastApi,
+  type BroadcastProvidersStatus,
+  type BroadcastDispatchResult,
+} from '../services/broadcastService';
 import { askGeminiAssistant } from '../services/geminiService';
 import { Icon3DMegaphone } from '../components/Icons3D';
+import { OptimizedImage } from '../components/OptimizedImage';
 import { SmartShareModal } from '../components/SmartShareModal';
 import { ExtraMassSharePanel } from '../components/ExtraMassSharePanel';
 import { PaidAdsIntelligencePanel } from '../components/PaidAdsIntelligencePanel';
@@ -73,17 +87,24 @@ const CHANNEL_LABELS: Record<BroadcastChannel, string> = {
 
 const SEGMENT_LABELS: Record<AudienceSegment, string> = {
   todos: 'Toda a Base Ativa',
+  supabase: 'Contatos Reais do Supabase',
   compradores: 'Compradores',
   vendedores: 'Vendedores',
   revendas: 'Revendas Parceiras',
   personalizada: 'Lista Personalizada',
 };
 
-export const AdminDivulgacao: React.FC = () => {
+export interface AdminDivulgacaoProps {
+  mode?: 'admin' | 'panel';
+}
+
+export const AdminDivulgacao: React.FC<AdminDivulgacaoProps> = ({ mode = 'admin' }) => {
+  const isPanelMode = mode === 'panel';
   const {
     trucks,
     users,
     partners,
+    currentUser,
     siteSettings,
     campaigns,
     addCampaign,
@@ -97,6 +118,25 @@ export const AdminDivulgacao: React.FC = () => {
     prefetch,
   } = useApp();
 
+  const originUrl =
+    typeof window !== 'undefined' && window.location.origin
+      ? window.location.origin
+      : 'https://caminhoesavenda.com';
+
+  // In seller/dealer panel mode, prioritize the logged-in account's own listings when available
+  const [onlyMyStock, setOnlyMyStock] = useState<boolean>(isPanelMode);
+  const myOwnedTrucks = useMemo(() => {
+    if (!currentUser) return [];
+    return trucks.filter((t) => t.user_id === currentUser.id);
+  }, [trucks, currentUser]);
+
+  const baseTrucks = useMemo(() => {
+    if (isPanelMode && onlyMyStock && myOwnedTrucks.length > 0) {
+      return myOwnedTrucks;
+    }
+    return trucks;
+  }, [isPanelMode, onlyMyStock, myOwnedTrucks, trucks]);
+
   // Catalog filter & multi-selection state
   const [search, setSearch] = useState('');
   const [categoria, setCategoria] = useState('todos');
@@ -105,31 +145,77 @@ export const AdminDivulgacao: React.FC = () => {
 
   const filteredTrucks = useMemo(
     () =>
-      filterBroadcastTrucks(trucks, {
+      filterBroadcastTrucks(baseTrucks, {
         search,
         categoria,
         estado,
         apenasDestaque,
       }),
-    [trucks, search, categoria, estado, apenasDestaque]
+    [baseTrucks, search, categoria, estado, apenasDestaque]
   );
 
+  const userClearedRef = useRef(false);
   const [selectedIds, setSelectedIds] = useState<string[]>(() =>
-    filterBroadcastTrucks(trucks, {}).slice(0, 3).map((t) => t.id)
+    filterBroadcastTrucks(baseTrucks, {}).slice(0, 3).map((t) => t.id)
   );
+
+  // Sync selection automatically when real Supabase catalog finishes loading
+  useEffect(() => {
+    if (userClearedRef.current || filteredTrucks.length === 0) return;
+    const availableSet = new Set(filteredTrucks.map((t) => t.id));
+    const stillValid = selectedIds.filter((id) => availableSet.has(id));
+    if (stillValid.length === 0) {
+      setSelectedIds(filteredTrucks.slice(0, 3).map((t) => t.id));
+    }
+  }, [filteredTrucks, selectedIds]);
 
   const selectedTrucks = useMemo(
-    () => trucks.filter((t) => selectedIds.includes(t.id)),
-    [trucks, selectedIds]
+    () => baseTrucks.filter((t) => selectedIds.includes(t.id)),
+    [baseTrucks, selectedIds]
   );
 
   const uniqueStates = useMemo(
-    () => Array.from(new Set(trucks.map((t) => t.estado))).sort(),
-    [trucks]
+    () => Array.from(new Set(baseTrucks.map((t) => t.estado))).sort(),
+    [baseTrucks]
   );
 
   // Active channel tab
   const [activeChannel, setActiveChannel] = useState<BroadcastChannel>('whatsapp');
+
+  // Real backend provider & Supabase contacts state
+  const [providers, setProviders] = useState<BroadcastProvidersStatus | null>(null);
+  const [supabaseRecipients, setSupabaseRecipients] = useState<BroadcastRecipient[]>([]);
+  const [loadingContacts, setLoadingContacts] = useState(false);
+  const [dispatchingWa, setDispatchingWa] = useState(false);
+  const [dispatchingEmail, setDispatchingEmail] = useState(false);
+  const [lastWaResult, setLastWaResult] = useState<BroadcastDispatchResult | null>(null);
+  const [lastEmailResult, setLastEmailResult] = useState<BroadcastDispatchResult | null>(null);
+
+  const refreshBroadcastBackendData = useCallback(async (notify = false) => {
+    setLoadingContacts(true);
+    try {
+      const [prov, recResp] = await Promise.all([
+        fetchBroadcastProviders(),
+        fetchSupabaseBroadcastRecipients(),
+      ]);
+      if (prov) setProviders(prov);
+      if (recResp) {
+        setSupabaseRecipients(recResp.recipients);
+        if (notify) {
+          showToast(
+            `${recResp.recipients.length} contato(s) reais carregados do Supabase.`,
+            'success'
+          );
+        }
+      }
+    } finally {
+      setLoadingContacts(false);
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    void refreshBroadcastBackendData(false);
+  }, [refreshBroadcastBackendData]);
 
   // Shared audience & campaign title
   const [campaignName, setCampaignName] = useState('Feirão Semanal de Caminhões');
@@ -137,8 +223,8 @@ export const AdminDivulgacao: React.FC = () => {
   const [customContactsRaw, setCustomContactsRaw] = useState('');
 
   const recipients = useMemo(
-    () => getAudienceRecipients(users, partners, segment, customContactsRaw),
-    [users, partners, segment, customContactsRaw]
+    () => getAudienceRecipients(users, partners, segment, customContactsRaw, supabaseRecipients),
+    [users, partners, segment, customContactsRaw, supabaseRecipients]
   );
 
   // WhatsApp channel state
@@ -154,11 +240,32 @@ export const AdminDivulgacao: React.FC = () => {
   const [shareModalPhotoUrl, setShareModalPhotoUrl] = useState<string | undefined>(undefined);
 
   const generatedWaText = useMemo(
-    () => buildWhatsAppBroadcastText(selectedTrucks, waHeader, waFooter, siteSettings.phone),
-    [selectedTrucks, waHeader, waFooter, siteSettings.phone]
+    () =>
+      buildWhatsAppBroadcastText(
+        selectedTrucks,
+        waHeader,
+        waFooter,
+        siteSettings.phone,
+        originUrl
+      ),
+    [selectedTrucks, waHeader, waFooter, siteSettings.phone, originUrl]
   );
 
   const effectiveWaText = waIsCustomEdited ? waCustomBody : generatedWaText;
+
+  // Recipients with WhatsApp & next in queue for 1-click assisted dispatch
+  const waRecipients = useMemo(
+    () => recipients.filter((r) => r.whatsapp && r.whatsapp.replace(/\D/g, '').length >= 10),
+    [recipients]
+  );
+  const nextWaRecipient = useMemo(
+    () => waRecipients.find((r) => !sentRecipientIds.includes(r.id)) || null,
+    [waRecipients, sentRecipientIds]
+  );
+  const waSentCount = useMemo(
+    () => waRecipients.filter((r) => sentRecipientIds.includes(r.id)).length,
+    [waRecipients, sentRecipientIds]
+  );
 
   // Email channel state
   const [emailSubject, setEmailSubject] = useState('Ofertas Selecionadas de Caminhões — Confira o Estoque Atualizado');
@@ -173,10 +280,34 @@ export const AdminDivulgacao: React.FC = () => {
         emailIntro,
         selectedTrucks,
         siteSettings.phone,
-        siteSettings.email
+        siteSettings.email,
+        originUrl
       ),
-    [emailSubject, emailIntro, selectedTrucks, siteSettings.phone, siteSettings.email]
+    [emailSubject, emailIntro, selectedTrucks, siteSettings.phone, siteSettings.email, originUrl]
   );
+
+  const emailRecipients = useMemo(
+    () => recipients.filter((r) => r.email && r.email.includes('@')),
+    [recipients]
+  );
+
+  const bccMailtoHref = useMemo(() => {
+    const plainLines = [
+      emailIntro,
+      '',
+      ...selectedTrucks.slice(0, 6).map(
+        (t, idx) =>
+          `${idx + 1}. ${t.titulo} (${t.ano_fabricacao}/${t.ano_modelo}) — ${formatBRL(t.preco)} — ${originUrl}/caminhoes/${t.id}`
+      ),
+      '',
+      `Atendimento: ${siteSettings.phone}`,
+    ].join('\n');
+    return buildBccMailtoLink(
+      emailRecipients.map((r) => r.email),
+      emailSubject,
+      plainLines
+    );
+  }, [emailRecipients, emailSubject, emailIntro, selectedTrucks, originUrl, siteSettings.phone]);
 
   // Social channel state
   const [socialPreset, setSocialPreset] = useState<'instagram' | 'facebook' | 'stories'>('instagram');
@@ -198,23 +329,27 @@ export const AdminDivulgacao: React.FC = () => {
   );
 
   const toggleSelectTruck = (id: string) => {
+    userClearedRef.current = false;
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
     setWaIsCustomEdited(false);
   };
 
   const selectAllFiltered = () => {
+    userClearedRef.current = false;
     const ids = filteredTrucks.map((t) => t.id);
     setSelectedIds(ids);
     setWaIsCustomEdited(false);
   };
 
   const selectFeaturedOnly = () => {
-    const ids = trucks.filter((t) => t.destaque && !t.vendido).map((t) => t.id);
+    userClearedRef.current = false;
+    const ids = baseTrucks.filter((t) => t.destaque && !t.vendido).map((t) => t.id);
     setSelectedIds(ids);
     setWaIsCustomEdited(false);
   };
 
   const clearSelection = () => {
+    userClearedRef.current = true;
     setSelectedIds([]);
     setWaIsCustomEdited(false);
   };
@@ -280,47 +415,136 @@ export const AdminDivulgacao: React.FC = () => {
     }
   };
 
-  const handleLaunchWhatsAppCampaign = () => {
+  const handleLaunchWhatsAppCampaign = async () => {
     if (selectedTrucks.length === 0) {
       showToast('Selecione ao menos 1 veículo no catálogo para disparar.', 'warning');
       return;
     }
-    if (recipients.length === 0) {
-      showToast('Nenhum destinatário encontrado no segmento selecionado.', 'warning');
+    if (waRecipients.length === 0) {
+      showToast('Nenhum número de WhatsApp válido encontrado no segmento selecionado.', 'warning');
       return;
     }
-    addCampaign({
-      nome: campaignName.trim() || `Disparo WhatsApp (${selectedTrucks.length} veículos)`,
-      canal: 'whatsapp',
-      segmento: segment,
-      destinatarios_count: recipients.length,
-      veiculos_count: selectedTrucks.length,
-      veiculo_ids: selectedIds,
-      mensagem: effectiveWaText,
-      status: 'enviada',
+
+    setDispatchingWa(true);
+    setLastWaResult(null);
+    const title = campaignName.trim() || `Disparo WhatsApp (${selectedTrucks.length} veículos)`;
+
+    const result = await dispatchWhatsAppBroadcastApi({
+      campaignName: title,
+      message: effectiveWaText,
+      recipients: waRecipients.map((r) => ({ whatsapp: r.whatsapp, nome: r.nome })),
     });
+    setDispatchingWa(false);
+    setLastWaResult(result);
+
+    if (result.mode === 'automatic' && result.ok) {
+      setSentRecipientIds(waRecipients.map((r) => r.id));
+      addCampaign(
+        {
+          nome: title,
+          canal: 'whatsapp',
+          segmento: segment,
+          destinatarios_count: result.sentCount || waRecipients.length,
+          veiculos_count: selectedTrucks.length,
+          veiculo_ids: selectedIds,
+          mensagem: effectiveWaText,
+          status: 'enviada',
+        },
+        true
+      );
+      showToast(result.message, 'success');
+      return;
+    }
+
+    if (result.mode === 'assisted') {
+      addCampaign(
+        {
+          nome: title,
+          canal: 'whatsapp',
+          segmento: segment,
+          destinatarios_count: waRecipients.length,
+          veiculos_count: selectedTrucks.length,
+          veiculo_ids: selectedIds,
+          mensagem: effectiveWaText,
+          status: 'ativa',
+        },
+        true
+      );
+      showToast(
+        'Campanha salva! Clique em "Enviar Próximo da Fila" abaixo para disparar contato por contato no WhatsApp.',
+        'info'
+      );
+      return;
+    }
+
+    showToast(result.message, 'warning');
   };
 
-  const handleLaunchEmailCampaign = () => {
+  const handleLaunchEmailCampaign = async () => {
     if (selectedTrucks.length === 0) {
       showToast('Selecione ao menos 1 veículo para montar a newsletter.', 'warning');
       return;
     }
-    const emailRecipients = recipients.filter((r) => r.email);
     if (emailRecipients.length === 0) {
       showToast('Nenhum e-mail válido encontrado no segmento escolhido.', 'warning');
       return;
     }
-    addCampaign({
-      nome: campaignName.trim() || emailSubject,
-      canal: 'email',
-      segmento: segment,
-      destinatarios_count: emailRecipients.length,
-      veiculos_count: selectedTrucks.length,
-      veiculo_ids: selectedIds,
-      mensagem: `${emailSubject} — ${emailIntro}`,
-      status: 'enviada',
+
+    setDispatchingEmail(true);
+    setLastEmailResult(null);
+    const title = campaignName.trim() || emailSubject;
+
+    const result = await dispatchEmailBroadcastApi({
+      subject: emailSubject,
+      html: emailHtml,
+      text: `${emailIntro}\n\n${selectedTrucks
+        .map((t) => `${t.titulo} — ${formatBRL(t.preco)} — ${originUrl}/caminhoes/${t.id}`)
+        .join('\n')}`,
+      recipients: emailRecipients.map((r) => ({ email: r.email, nome: r.nome })),
     });
+    setDispatchingEmail(false);
+    setLastEmailResult(result);
+
+    if (result.mode === 'automatic' && result.ok) {
+      addCampaign(
+        {
+          nome: title,
+          canal: 'email',
+          segmento: segment,
+          destinatarios_count: result.sentCount || emailRecipients.length,
+          veiculos_count: selectedTrucks.length,
+          veiculo_ids: selectedIds,
+          mensagem: `${emailSubject} — ${emailIntro}`,
+          status: 'enviada',
+        },
+        true
+      );
+      showToast(result.message, 'success');
+      return;
+    }
+
+    if (result.mode === 'assisted') {
+      addCampaign(
+        {
+          nome: title,
+          canal: 'email',
+          segmento: segment,
+          destinatarios_count: emailRecipients.length,
+          veiculos_count: selectedTrucks.length,
+          veiculo_ids: selectedIds,
+          mensagem: `${emailSubject} — ${emailIntro}`,
+          status: 'ativa',
+        },
+        true
+      );
+      showToast(
+        'Newsletter salva! Use "Abrir no Cliente de E-mail (CCO)" ou baixe o HTML pronto.',
+        'info'
+      );
+      return;
+    }
+
+    showToast(result.message, 'warning');
   };
 
   const handleRegisterSocialCampaign = () => {
@@ -345,7 +569,7 @@ export const AdminDivulgacao: React.FC = () => {
       showToast('Selecione ao menos 1 veículo para exportar o feed CSV.', 'warning');
       return;
     }
-    const csv = '\uFEFF' + buildCatalogCsv(selectedTrucks);
+    const csv = '\uFEFF' + buildCatalogCsv(selectedTrucks, originUrl);
     triggerDownload(csv, `catalogo-divulgacao-${selectedTrucks.length}-veiculos.csv`, 'text/csv;charset=utf-8;');
     showToast(`Feed CSV com ${selectedTrucks.length} veículo(s) exportado!`, 'success');
   };
@@ -404,16 +628,18 @@ export const AdminDivulgacao: React.FC = () => {
           <div>
             <button
               type="button"
-              onClick={() => navigate('/admin')}
+              onClick={() => navigate(isPanelMode ? '/painel' : '/admin')}
               className="text-[13px] font-bold text-[#1877f2] dark:text-[#38bdf8] hover:underline flex items-center gap-1 mb-0.5 cursor-pointer transition-colors"
             >
-              <ArrowLeft className="w-3.5 h-3.5" /> Voltar ao Admin
+              <ArrowLeft className="w-3.5 h-3.5" /> {isPanelMode ? 'Voltar ao Painel' : 'Voltar ao Admin'}
             </button>
             <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white text-crisp">
-              Central de Divulgação em Massa
+              {isPanelMode ? 'Divulgação em Massa do Meu Estoque' : 'Central de Divulgação em Massa'}
             </h1>
             <p className="text-[13px] text-slate-600 dark:text-slate-200 font-medium max-w-xl">
-              Disparo WhatsApp, E-mail Marketing, Pacote Redes Sociais/CSV, Destaque em Lote e Aviso Global no Portal
+              {isPanelMode
+                ? 'Disparo WhatsApp em fila, E-mail Marketing, Pacote Redes Sociais/CSV, Cartões Open Graph e Tráfego Pago com IA'
+                : 'Disparo WhatsApp, E-mail Marketing, Pacote Redes Sociais/CSV, Destaque em Lote no Supabase e Aviso Global no Portal'}
             </p>
           </div>
         </div>
@@ -434,15 +660,17 @@ export const AdminDivulgacao: React.FC = () => {
             <div className="text-xl font-black text-amber-600 dark:text-[#facc15] tabular-nums">{selectedTrucks.length}</div>
           </div>
           <div className="col-span-3 pt-2 border-t border-slate-200 dark:border-blue-500/20 flex flex-wrap justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => navigate('/admin/publicidade')}
-              onPointerEnter={() => prefetch('/admin/publicidade')}
-              className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-[#060f24] hover:bg-slate-200 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/35 text-slate-800 dark:text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
-            >
-              <Megaphone className="w-3.5 h-3.5 text-[#1877f2] dark:text-[#38bdf8] shrink-0" />
-              Central de Publicidade
-            </button>
+            {!isPanelMode && (
+              <button
+                type="button"
+                onClick={() => navigate('/admin/publicidade')}
+                onPointerEnter={() => prefetch('/admin/publicidade')}
+                className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-[#060f24] hover:bg-slate-200 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/35 text-slate-800 dark:text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+              >
+                <Megaphone className="w-3.5 h-3.5 text-[#1877f2] dark:text-[#38bdf8] shrink-0" />
+                Central de Publicidade
+              </button>
+            )}
             <button
               type="button"
               data-testid="admin-open-smart-share-btn"
@@ -499,7 +727,7 @@ export const AdminDivulgacao: React.FC = () => {
           aria-label="Seleção de veículos para divulgação"
           className="lg:col-span-5 bg-white dark:bg-[#0b162f] rounded-3xl border border-slate-200 dark:border-blue-500/25 p-5 space-y-4 shadow-sm dark:shadow-none"
         >
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <div>
               <h2 className="text-base font-extrabold text-slate-900 dark:text-white">1. Selecionar Anúncios</h2>
               <p className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
@@ -507,6 +735,19 @@ export const AdminDivulgacao: React.FC = () => {
                 <span className="text-amber-600 dark:text-[#facc15] font-bold">{formatBRL(selectedTotalValue)}</span>
               </p>
             </div>
+            {isPanelMode && myOwnedTrucks.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setOnlyMyStock((prev) => !prev)}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                  onlyMyStock
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-slate-100 dark:bg-[#060f24] text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-blue-500/30'
+                }`}
+              >
+                {onlyMyStock ? `Meu Estoque (${myOwnedTrucks.length})` : 'Catálogo Geral'}
+              </button>
+            )}
           </div>
 
           {/* Search & Filters */}
@@ -624,11 +865,12 @@ export const AdminDivulgacao: React.FC = () => {
                         <Square className="w-5 h-5 text-slate-400" />
                       )}
                     </span>
-                    <img
+                    <OptimizedImage
                       src={thumb}
                       alt={truck.titulo}
-                      referrerPolicy="no-referrer"
-                      className="w-14 h-11 rounded-lg object-cover shrink-0 bg-slate-100 dark:bg-slate-900"
+                      variant="thumb"
+                      wrapperClassName="w-14 h-11 rounded-lg shrink-0 bg-slate-100 dark:bg-slate-900"
+                      className="w-full h-full object-cover"
                     />
                     <div className="min-w-0 flex-1">
                       <div className="text-xs font-bold text-slate-900 dark:text-white truncate">{truck.titulo}</div>
@@ -679,7 +921,9 @@ export const AdminDivulgacao: React.FC = () => {
                   { id: 'whatsapp', label: 'WhatsApp', icon: MessageCircle },
                   { id: 'email', label: 'E-mail', icon: Mail },
                   { id: 'redes_sociais', label: 'Redes & CSV', icon: Share2 },
-                  { id: 'portal', label: 'Portal & Banner', icon: Globe },
+                  ...(!isPanelMode
+                    ? [{ id: 'portal' as const, label: 'Portal & Banner', icon: Globe }]
+                    : []),
                 ] as const
               ).map((tab) => {
                 const TabIcon = tab.icon;
@@ -723,15 +967,26 @@ export const AdminDivulgacao: React.FC = () => {
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="audience-segment" className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-between">
+                <label htmlFor="audience-segment" className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-between gap-2">
                   <span>Público-Alvo ({recipients.length} contatos)</span>
-                  <button
-                    type="button"
-                    onClick={handleDownloadRecipientsCsv}
-                    className="text-[11px] font-bold text-[#1877f2] dark:text-[#38bdf8] hover:underline cursor-pointer"
-                  >
-                    Exportar CSV
-                  </button>
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => void refreshBroadcastBackendData(true)}
+                      disabled={loadingContacts}
+                      className="text-[11px] font-bold text-emerald-700 dark:text-[#4ade80] hover:underline inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${loadingContacts ? 'animate-spin' : ''}`} />
+                      <span>Atualizar Base</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDownloadRecipientsCsv}
+                      className="text-[11px] font-bold text-[#1877f2] dark:text-[#38bdf8] hover:underline cursor-pointer"
+                    >
+                      Exportar CSV
+                    </button>
+                  </div>
                 </label>
                 <select
                   id="audience-segment"
@@ -739,7 +994,12 @@ export const AdminDivulgacao: React.FC = () => {
                   onChange={(e) => setSegment(e.target.value as AudienceSegment)}
                   className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-900 dark:text-white cursor-pointer"
                 >
-                  <option value="todos">Toda a Base Ativa (Usuários + Revendas)</option>
+                  <option value="todos">
+                    Toda a Base Ativa (Portal + Revendas + {supabaseRecipients.length} Supabase)
+                  </option>
+                  <option value="supabase">
+                    Contatos Reais do Supabase ({supabaseRecipients.length})
+                  </option>
                   <option value="compradores">Somente Compradores</option>
                   <option value="vendedores">Somente Vendedores</option>
                   <option value="revendas">Revendas & Concessionárias Parceiras</option>
@@ -854,16 +1114,67 @@ export const AdminDivulgacao: React.FC = () => {
                 />
               </div>
 
+              {/* Delivery Engine Status Banner */}
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/25 text-xs">
+                <div className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-100">
+                  {providers?.whatsapp.configured ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-[#4ade80] shrink-0" />
+                  ) : (
+                    <Database className="w-4 h-4 text-[#1877f2] dark:text-[#38bdf8] shrink-0" />
+                  )}
+                  <span>
+                    {providers?.whatsapp.configured
+                      ? `Envio Automático Ativo (${providers.whatsapp.provider === 'meta-cloud' ? 'WhatsApp Cloud API' : 'Webhook HTTPS'})`
+                      : 'Modo Fila 1-Clique WhatsApp + Persistência no Servidor'}
+                  </span>
+                </div>
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-300 tabular-nums">
+                  {waRecipients.length} número(s) válido(s)
+                </span>
+              </div>
+
               {/* Primary WhatsApp Actions */}
               <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
-                  onClick={handleLaunchWhatsAppCampaign}
-                  className="bg-[#16a34a] hover:bg-[#15803d] text-white px-5 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-2 transition cursor-pointer shadow"
+                  disabled={dispatchingWa}
+                  onClick={() => void handleLaunchWhatsAppCampaign()}
+                  className="bg-[#16a34a] hover:bg-[#15803d] disabled:opacity-60 text-white px-5 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-2 transition cursor-pointer shadow"
                 >
-                  <Send className="w-4 h-4" />
-                  <span>Disparar & Registrar Campanha ({recipients.length})</span>
+                  {dispatchingWa ? (
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Send className="w-4 h-4" />
+                  )}
+                  <span>
+                    {dispatchingWa
+                      ? 'Processando Disparo...'
+                      : providers?.whatsapp.configured
+                        ? `Disparar Automaticamente (${waRecipients.length})`
+                        : `Salvar Campanha & Iniciar Fila (${waRecipients.length})`}
+                  </span>
                 </button>
+
+                {nextWaRecipient && (
+                  <a
+                    href={buildWhatsAppLink(nextWaRecipient.whatsapp, effectiveWaText)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() =>
+                      setSentRecipientIds((prev) =>
+                        prev.includes(nextWaRecipient.id) ? prev : [...prev, nextWaRecipient.id]
+                      )
+                    }
+                    className="bg-[#1877f2] hover:bg-[#0f5fc8] text-white px-4 py-2.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 transition shadow-sm"
+                  >
+                    <ExternalLink className="w-4 h-4" />
+                    <span>
+                      Enviar Próximo ({waSentCount + 1}/{waRecipients.length}):{' '}
+                      {nextWaRecipient.nome.slice(0, 22)}
+                    </span>
+                  </a>
+                )}
+
                 <button
                   type="button"
                   onClick={() => handleCopy(effectiveWaText, 'wa', 'Mensagem WhatsApp')}
@@ -874,25 +1185,64 @@ export const AdminDivulgacao: React.FC = () => {
                 </button>
               </div>
 
+              {lastWaResult && (
+                <div
+                  className={`rounded-xl px-3.5 py-2.5 text-xs border flex items-start gap-2 ${
+                    lastWaResult.ok
+                      ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-200 dark:border-emerald-400/30 text-emerald-900 dark:text-emerald-100'
+                      : 'bg-amber-50 dark:bg-amber-500/15 border-amber-200 dark:border-amber-400/30 text-amber-900 dark:text-amber-100'
+                  }`}
+                >
+                  {lastWaResult.ok ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  )}
+                  <span>{lastWaResult.message}</span>
+                </div>
+              )}
+
               {/* Individual wa.me Dispatch Queue */}
               <div className="pt-4 border-t border-slate-200 dark:border-blue-900/60 space-y-2.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <h3 className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
                     <Users className="w-4 h-4 text-[#1877f2] dark:text-[#38bdf8]" />
-                    <span>Fila de Envio Direto WhatsApp ({recipients.length} destinatários)</span>
+                    <span>Fila de Envio Direto WhatsApp ({waRecipients.length} destinatários)</span>
                   </h3>
-                  <span className="text-[11px] text-slate-500 dark:text-slate-300 tabular-nums">
-                    {sentRecipientIds.length} abertos nesta sessão
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-bold text-emerald-700 dark:text-[#4ade80] tabular-nums">
+                      {waSentCount} de {waRecipients.length} enviados
+                    </span>
+                    {sentRecipientIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSentRecipientIds([])}
+                        className="text-[11px] text-slate-500 hover:underline cursor-pointer"
+                      >
+                        Reiniciar fila
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                {recipients.length === 0 ? (
+                {waRecipients.length > 0 && (
+                  <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-500 transition-all duration-300"
+                      style={{
+                        width: `${Math.min(100, Math.round((waSentCount / waRecipients.length) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                )}
+
+                {waRecipients.length === 0 ? (
                   <p className="text-xs text-slate-500 dark:text-slate-300 py-3">
-                    Nenhum contato no segmento selecionado. Escolha outro segmento ou cole contatos na lista personalizada.
+                    Nenhum número de WhatsApp no segmento selecionado. Escolha "Contatos Reais do Supabase" ou cole contatos na lista personalizada.
                   </p>
                 ) : (
-                  <div className="divide-y divide-slate-200 dark:divide-blue-900/50 max-h-52 overflow-y-auto bg-slate-50 dark:bg-[#060f24] rounded-2xl border border-slate-200 dark:border-blue-500/20 px-3">
-                    {recipients.map((rec) => {
+                  <div className="divide-y divide-slate-200 dark:divide-blue-900/50 max-h-56 overflow-y-auto bg-slate-50 dark:bg-[#060f24] rounded-2xl border border-slate-200 dark:border-blue-500/20 px-3">
+                    {waRecipients.map((rec) => {
                       const alreadySent = sentRecipientIds.includes(rec.id);
                       const waUrl = buildWhatsAppLink(rec.whatsapp, effectiveWaText);
                       return (
@@ -900,7 +1250,7 @@ export const AdminDivulgacao: React.FC = () => {
                           <div className="min-w-0">
                             <div className="text-xs font-bold text-slate-900 dark:text-white truncate">{rec.nome}</div>
                             <div className="text-[11px] text-slate-500 dark:text-slate-300 tabular-nums">
-                              {rec.whatsapp || 'Sem WhatsApp'} · {rec.origem}
+                              {rec.whatsapp} · {rec.origem}
                             </div>
                           </div>
                           <a
@@ -923,6 +1273,19 @@ export const AdminDivulgacao: React.FC = () => {
                       );
                     })}
                   </div>
+                )}
+
+                {!providers?.whatsapp.configured && (
+                  <details className="text-[11px] text-slate-500 dark:text-slate-300 pt-1">
+                    <summary className="cursor-pointer font-semibold hover:text-slate-800 dark:hover:text-white">
+                      Quer envio 100% automático pelo servidor sem abrir abas?
+                    </summary>
+                    <p className="mt-1.5 leading-relaxed">
+                      Adicione as variáveis <code className="font-mono">WHATSAPP_CLOUD_TOKEN</code> e{' '}
+                      <code className="font-mono">WHATSAPP_PHONE_NUMBER_ID</code> (Meta WhatsApp Cloud API) ou{' '}
+                      <code className="font-mono">WHATSAPP_WEBHOOK_URL</code> (Evolution/n8n/Z-API em HTTPS) nas configurações do servidor.
+                    </p>
+                  </details>
                 )}
               </div>
             </div>
@@ -999,15 +1362,53 @@ export const AdminDivulgacao: React.FC = () => {
                 </div>
               </div>
 
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/25 text-xs">
+                <div className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-100">
+                  {providers?.email.configured ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-[#4ade80] shrink-0" />
+                  ) : (
+                    <Mail className="w-4 h-4 text-[#1877f2] dark:text-[#38bdf8] shrink-0" />
+                  )}
+                  <span>
+                    {providers?.email.configured
+                      ? `Envio Automático via Resend (${providers.email.fromEmail || 'ativo'})`
+                      : 'Modo Assistido: Cliente de E-mail (CCO) + HTML Pronto'}
+                  </span>
+                </div>
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-300 tabular-nums">
+                  {emailRecipients.length} e-mail(s) válido(s)
+                </span>
+              </div>
+
               <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
-                  onClick={handleLaunchEmailCampaign}
-                  className="bg-[#1877f2] hover:bg-[#0f5fc8] text-white px-5 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-2 transition cursor-pointer shadow"
+                  disabled={dispatchingEmail}
+                  onClick={() => void handleLaunchEmailCampaign()}
+                  className="bg-[#1877f2] hover:bg-[#0f5fc8] disabled:opacity-60 text-white px-5 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-2 transition cursor-pointer shadow"
                 >
-                  <Mail className="w-4 h-4" />
-                  <span>Disparar Newsletter ({recipients.filter((r) => r.email).length} e-mails)</span>
+                  {dispatchingEmail ? (
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Mail className="w-4 h-4" />
+                  )}
+                  <span>
+                    {dispatchingEmail
+                      ? 'Enviando Newsletter...'
+                      : providers?.email.configured
+                        ? `Disparar Automaticamente (${emailRecipients.length} e-mails)`
+                        : `Salvar Campanha (${emailRecipients.length} e-mails)`}
+                  </span>
                 </button>
+                {emailRecipients.length > 0 && (
+                  <a
+                    href={bccMailtoHref}
+                    className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 transition shadow-sm"
+                  >
+                    <ExternalLink className="w-4 h-4" />
+                    <span>Abrir no Cliente de E-mail (CCO)</span>
+                  </a>
+                )}
                 <button
                   type="button"
                   onClick={handleDownloadEmailHtml}
@@ -1029,6 +1430,35 @@ export const AdminDivulgacao: React.FC = () => {
                   <span>Copiar HTML</span>
                 </button>
               </div>
+
+              {lastEmailResult && (
+                <div
+                  className={`rounded-xl px-3.5 py-2.5 text-xs border flex items-start gap-2 ${
+                    lastEmailResult.ok
+                      ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-200 dark:border-emerald-400/30 text-emerald-900 dark:text-emerald-100'
+                      : 'bg-amber-50 dark:bg-amber-500/15 border-amber-200 dark:border-amber-400/30 text-amber-900 dark:text-amber-100'
+                  }`}
+                >
+                  {lastEmailResult.ok ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  )}
+                  <span>{lastEmailResult.message}</span>
+                </div>
+              )}
+
+              {!providers?.email.configured && (
+                <details className="text-[11px] text-slate-500 dark:text-slate-300">
+                  <summary className="cursor-pointer font-semibold hover:text-slate-800 dark:hover:text-white">
+                    Como ativar disparo automático de e-mail em lote pelo servidor?
+                  </summary>
+                  <p className="mt-1.5 leading-relaxed">
+                    Configure <code className="font-mono">RESEND_API_KEY</code> e{' '}
+                    <code className="font-mono">RESEND_FROM_EMAIL</code> nas variáveis de ambiente do servidor para disparar newsletters direto da plataforma sem abrir seu cliente de e-mail.
+                  </p>
+                </details>
+              )}
             </div>
           )}
 

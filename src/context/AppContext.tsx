@@ -19,6 +19,7 @@ import {
   AuditLog,
   BroadcastCampaign,
   GlobalBannerConfig,
+  AdSenseSettings,
   BankValuationLetter,
 } from '../types';
 import { INITIAL_TRUCKS, INITIAL_USERS, INITIAL_PARTNERS, INITIAL_PLANOS } from '../data/mockData';
@@ -50,6 +51,26 @@ import {
   toggleThemeMode,
   type ThemeMode,
 } from '../utils/themeMode';
+import {
+  fetchLiveSupabaseListings,
+  type DiscoveredSupabaseTable,
+} from '../services/supabaseSyncService';
+import {
+  buildLightweightCatalogSnapshot,
+  computeCatalogSignature,
+} from '../utils/supabaseCatalogCache';
+import {
+  fetchBroadcastState,
+  persistCampaignApi,
+  deleteCampaignApi,
+  persistGlobalBannerApi,
+  persistAdSenseConfigApi,
+  bulkSyncTrucksToSupabaseApi,
+} from '../services/broadcastService';
+import {
+  DEFAULT_ADSENSE_SETTINGS,
+  validateAdSenseSettings,
+} from '../utils/adSenseSlots';
 
 export interface Toast {
   id: string;
@@ -71,6 +92,45 @@ export interface SupabaseTestSession {
   importedCount: number;
   replaceCatalog: boolean;
   importedAt: string;
+}
+
+export interface SupabaseCatalogMeta {
+  source: 'supabase' | 'local';
+  configured: boolean;
+  loading: boolean;
+  host?: string;
+  listingsTable: string | null;
+  imagesTable: string | null;
+  totalCount: number;
+  loadedCount: number;
+  includeDemo: boolean;
+  availableTables: DiscoveredSupabaseTable[];
+  lastSyncedAt?: string;
+  error?: string;
+}
+
+const SUPABASE_CATALOG_PREFS_KEY = 'cv_supabase_catalog_prefs_v1';
+const SUPABASE_CATALOG_CACHE_KEY = 'cv_sb_catalog_cache_v1';
+const INITIAL_TRUCK_ID_SET = new Set(INITIAL_TRUCKS.map((t) => t.id));
+const preconnectedHosts = new Set<string>();
+
+function ensurePreconnect(host?: string): void {
+  if (!host || typeof document === 'undefined' || preconnectedHosts.has(host)) return;
+  const cleanHost = host.replace(/^https?:\/\//i, '').replace(/\/.*$/, '').trim();
+  if (!cleanHost || preconnectedHosts.has(cleanHost)) return;
+  preconnectedHosts.add(cleanHost);
+  preconnectedHosts.add(host);
+  try {
+    const origin = `https://${cleanHost}`;
+    if (document.head.querySelector(`link[rel="preconnect"][href="${origin}"]`)) return;
+    const preconnect = document.createElement('link');
+    preconnect.rel = 'preconnect';
+    preconnect.href = origin;
+    preconnect.crossOrigin = 'anonymous';
+    document.head.appendChild(preconnect);
+  } catch {
+    // ignore DOM errors in non-browser environments
+  }
 }
 
 const DEFAULT_SITE_SETTINGS: SiteSettings = {
@@ -161,6 +221,8 @@ interface AppContextType {
   partners: PartnerStore[];
   togglePartnerVerified: (partnerId: string) => void;
   planos: PlanItem[];
+  vipUserIds: string[];
+  activatePlanForCurrentUser: (plan: PlanItem) => void;
   favorites: string[];
   toggleFavorite: (truckId: string) => void;
   savedSearches: { id: string; termo: string; filtros: any; created_at?: string }[];
@@ -187,10 +249,22 @@ interface AppContextType {
   deleteCampaign: (id: string) => void;
   globalBanner: GlobalBannerConfig;
   updateGlobalBanner: (updates: Partial<GlobalBannerConfig>) => void;
+  adSenseConfig: AdSenseSettings;
+  updateAdSenseConfig: (
+    next: AdSenseSettings
+  ) => Promise<{ ok: boolean; error?: string; syncedToSupabase?: boolean }>;
   valuationLetters: BankValuationLetter[];
   saveValuationLetter: (letter: Omit<BankValuationLetter, 'id' | 'created_at'>) => BankValuationLetter;
   deleteValuationLetter: (id: string) => void;
   supabaseTestSession: SupabaseTestSession | null;
+  supabaseCatalogMeta: SupabaseCatalogMeta;
+  refreshSupabaseCatalog: (options?: {
+    listingsTable?: string;
+    imagesTable?: string;
+    includeDemo?: boolean;
+    silent?: boolean;
+    forceRefresh?: boolean;
+  }) => Promise<{ ok: boolean; count: number; error?: string }>;
   importSupabaseProfileForTest: (
     profile: UserProfile,
     importedTrucks: TruckItem[],
@@ -233,11 +307,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [userRole, setUserRole] = useState<UserRole>('admin');
   // Security: Keep session bearer token strictly in memory (never localStorage/sessionStorage)
   const authTokenRef = useRef<string | null>(null);
-  const [trucks, setTrucks] = useState<TruckItem[]>(() =>
-    safeStorageRead(storage, 'cv_trucks_v2', INITIAL_TRUCKS)
-  );
+  const initialCatalogBootRef = useRef<{
+    trucks: TruckItem[];
+    fromSupabaseCache: boolean;
+    cachedCount: number;
+  } | null>(null);
+  if (!initialCatalogBootRef.current) {
+    const cachedSupabase = safeStorageRead<TruckItem[]>(storage, SUPABASE_CATALOG_CACHE_KEY, []);
+    const storedLocal = safeStorageRead<TruckItem[]>(storage, 'cv_trucks_v2', INITIAL_TRUCKS);
+    const savedPrefs = safeStorageRead<{ includeDemo?: boolean }>(storage, SUPABASE_CATALOG_PREFS_KEY, {});
+    if (Array.isArray(cachedSupabase) && cachedSupabase.length > 0) {
+      const sbIds = new Set(cachedSupabase.map((t) => t.id));
+      const customLocalAds = storedLocal.filter(
+        (t) => !t.id.startsWith('sb-') && !INITIAL_TRUCK_ID_SET.has(t.id) && !sbIds.has(t.id)
+      );
+      const demoAds = savedPrefs.includeDemo
+        ? INITIAL_TRUCKS.filter((t) => !sbIds.has(t.id))
+        : [];
+      initialCatalogBootRef.current = {
+        trucks: [...cachedSupabase, ...customLocalAds, ...demoAds],
+        fromSupabaseCache: true,
+        cachedCount: cachedSupabase.length,
+      };
+    } else {
+      initialCatalogBootRef.current = {
+        trucks: storedLocal,
+        fromSupabaseCache: false,
+        cachedCount: 0,
+      };
+    }
+  }
+  const [trucks, setTrucks] = useState<TruckItem[]>(() => initialCatalogBootRef.current!.trucks);
   const [partners, setPartners] = useState<PartnerStore[]>(INITIAL_PARTNERS);
   const [planos] = useState<PlanItem[]>(INITIAL_PLANOS);
+  const [vipUserIds, setVipUserIds] = useState<string[]>(() =>
+    safeStorageRead<string[]>(storage, 'cv_vip_user_ids_v1', [])
+  );
   const [favorites, setFavorites] = useState<string[]>(() =>
     safeStorageRead(storage, 'cv_favorites', [])
   );
@@ -283,6 +388,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     ...DEFAULT_GLOBAL_BANNER,
     ...safeStorageRead<Partial<GlobalBannerConfig>>(storage, 'cv_global_banner_v1', {}),
   }));
+  const [adSenseConfig, setAdSenseConfig] = useState<AdSenseSettings>(() => {
+    const stored = safeStorageRead<Partial<AdSenseSettings> | null>(
+      storage,
+      'cv_adsense_config_v1',
+      null
+    );
+    if (!stored || typeof stored !== 'object') return DEFAULT_ADSENSE_SETTINGS;
+    const validated = validateAdSenseSettings({
+      ...DEFAULT_ADSENSE_SETTINGS,
+      ...stored,
+      slots: Array.isArray(stored.slots) ? stored.slots : DEFAULT_ADSENSE_SETTINGS.slots,
+    });
+    return validated.ok ? validated.value : DEFAULT_ADSENSE_SETTINGS;
+  });
   const [valuationLetters, setValuationLetters] = useState<BankValuationLetter[]>(() =>
     pruneBoundedList(
       safeStorageRead(storage, 'cv_valuation_letters_v1', []),
@@ -291,6 +410,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [supabaseTestSession, setSupabaseTestSession] = useState<SupabaseTestSession | null>(null);
+  const [supabaseCatalogMeta, setSupabaseCatalogMeta] = useState<SupabaseCatalogMeta>(() => {
+    const prefs = safeStorageRead<{
+      listingsTable?: string;
+      imagesTable?: string;
+      includeDemo?: boolean;
+    }>(storage, SUPABASE_CATALOG_PREFS_KEY, {});
+    const bootedFromCache = Boolean(initialCatalogBootRef.current?.fromSupabaseCache);
+    const cachedCount = initialCatalogBootRef.current?.cachedCount ?? 0;
+    return {
+      source: bootedFromCache ? 'supabase' : 'local',
+      configured: bootedFromCache,
+      loading: !bootedFromCache,
+      listingsTable: prefs.listingsTable || null,
+      imagesTable: prefs.imagesTable || null,
+      totalCount: bootedFromCache ? cachedCount : INITIAL_TRUCKS.length,
+      loadedCount: cachedCount,
+      includeDemo: Boolean(prefs.includeDemo),
+      availableTables: [],
+    };
+  });
+  const supabaseCatalogMetaRef = useRef(supabaseCatalogMeta);
+  supabaseCatalogMetaRef.current = supabaseCatalogMeta;
+  const lastCatalogSignatureRef = useRef<string>(
+    computeCatalogSignature(initialCatalogBootRef.current?.trucks ?? [])
+  );
+  const lastSupabaseCacheSigRef = useRef<string>('');
+  const viewedTruckIdsRef = useRef<Set<string>>(new Set());
   const preSupabaseSnapshotRef = useRef<{
     user: UserProfile | null;
     role: UserRole;
@@ -360,6 +506,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, []);
 
+  // Hydrate server-persisted campaigns & global promo banner so every device sees updates
+  useEffect(() => {
+    let active = true;
+    void fetchBroadcastState().then((remote) => {
+      if (!active || !remote) return;
+      startTransition(() => {
+        if (Array.isArray(remote.campaigns) && remote.campaigns.length > 0) {
+          setCampaigns((prev) => {
+            const seen = new Set<string>();
+            const merged: BroadcastCampaign[] = [];
+            for (const c of [...remote.campaigns, ...prev]) {
+              if (!seen.has(c.id)) {
+                seen.add(c.id);
+                merged.push(c);
+              }
+            }
+            return pruneBoundedList(merged, STORAGE_LIMITS.campaigns);
+          });
+        }
+        if (remote.globalBanner) {
+          setGlobalBanner(remote.globalBanner);
+        }
+        if (remote.adSenseConfig) {
+          const validated = validateAdSenseSettings(remote.adSenseConfig);
+          if (validated.ok) {
+            setAdSenseConfig(validated.value);
+          }
+        }
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   // Idle-batched non-blocking persistence (zero main-thread jank on interactions)
   useEffect(() => {
     if (!hydratedRef.current) return;
@@ -368,6 +549,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     if (!hydratedRef.current) return;
+    // Never serialize the full live Supabase catalog into cv_trucks_v2 on every render/view change.
+    // When Supabase is active, persist only locally-created custom ads here (Supabase cache lives in cv_sb_catalog_cache_v1).
+    if (supabaseCatalogMetaRef.current.source === 'supabase') {
+      const customLocalAds = trucks.filter(
+        (t) => !t.id.startsWith('sb-') && !INITIAL_TRUCK_ID_SET.has(t.id)
+      );
+      if (customLocalAds.length > 0) {
+        storageWriterRef.current?.enqueue('cv_trucks_v2', customLocalAds);
+      }
+      return;
+    }
     storageWriterRef.current?.enqueue('cv_trucks_v2', trucks);
   }, [trucks]);
 
@@ -405,6 +597,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!hydratedRef.current) return;
     storageWriterRef.current?.enqueue('cv_global_banner_v1', globalBanner);
   }, [globalBanner]);
+
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    storageWriterRef.current?.enqueue('cv_adsense_config_v1', adSenseConfig);
+  }, [adSenseConfig]);
 
   useEffect(() => {
     if (!hydratedRef.current) return;
@@ -800,6 +997,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setTrucks((prev) => prev.map((t) => (idSet.has(t.id) ? { ...t, ...updates, updated_at: now } : t)));
       recordAudit('DIVULGACAO_LOTE', `${actionLabel}: ${ids.length} anúncio(s) atualizado(s)`);
       showToast(`${actionLabel} aplicado a ${ids.length} anúncio(s)!`, 'success');
+
+      if (typeof updates.destaque === 'boolean' || typeof updates.verificado === 'boolean') {
+        const supabasePayload: { destaque?: boolean; verificado?: boolean } = {};
+        if (typeof updates.destaque === 'boolean') supabasePayload.destaque = updates.destaque;
+        if (typeof updates.verificado === 'boolean') supabasePayload.verificado = updates.verificado;
+        void bulkSyncTrucksToSupabaseApi(ids, supabasePayload).then((res) => {
+          if (res.ok && res.syncedToSupabase) {
+            showToast(`Alteração em lote salva no Supabase (${res.updatedCount} anúncio(s)).`, 'info');
+          }
+        });
+      }
     },
     [recordAudit, showToast]
   );
@@ -812,12 +1020,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         created_at: new Date().toISOString(),
       };
       setCampaigns((prev) => pruneBoundedList([newCampaign, ...prev], STORAGE_LIMITS.campaigns));
+      void persistCampaignApi(newCampaign);
       recordAudit(
         'CAMPANHA_DIVULGACAO',
         `Campanha "${newCampaign.nome}" (${newCampaign.canal}) — ${newCampaign.veiculos_count} veículo(s), ${newCampaign.destinatarios_count} destinatário(s)`
       );
       if (!silent) {
-        showToast(`Campanha "${newCampaign.nome}" registrada e disparada!`, 'success');
+        showToast(`Campanha "${newCampaign.nome}" registrada e salva!`, 'success');
       }
     },
     [recordAudit, showToast]
@@ -827,6 +1036,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     (id: string) => {
       const target = campaignsRef.current.find((c) => c.id === id);
       setCampaigns((prev) => prev.filter((c) => c.id !== id));
+      void deleteCampaignApi(id);
       recordAudit('EXCLUSAO_CAMPANHA', `Campanha removida: ${target?.nome || id}`);
       showToast('Campanha removida do histórico.', 'info');
     },
@@ -837,6 +1047,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     (updates: Partial<GlobalBannerConfig>) => {
       setGlobalBanner((prev) => {
         const next = { ...prev, ...updates, updated_at: new Date().toISOString() };
+        void persistGlobalBannerApi(next);
         recordAudit(
           'AVISO_GLOBAL',
           next.ativo ? `Banner global ativado: "${next.titulo}"` : 'Banner global desativado'
@@ -844,9 +1055,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return next;
       });
       showToast(
-        updates.ativo === false ? 'Aviso global desativado.' : 'Aviso global atualizado no portal!',
+        updates.ativo === false ? 'Aviso global desativado.' : 'Aviso global salvo e publicado no portal!',
         'success'
       );
+    },
+    [recordAudit, showToast]
+  );
+
+  const updateAdSenseConfig = useCallback(
+    async (
+      next: AdSenseSettings
+    ): Promise<{ ok: boolean; error?: string; syncedToSupabase?: boolean }> => {
+      const validated = validateAdSenseSettings(next);
+      if (!validated.ok) {
+        showToast(validated.error, 'error');
+        return { ok: false, error: validated.error };
+      }
+
+      const apiRes = await persistAdSenseConfigApi(validated.value);
+      if (!apiRes.ok) {
+        showToast(apiRes.error || 'Falha ao salvar configuração do Google AdSense.', 'error');
+        return { ok: false, error: apiRes.error };
+      }
+
+      const persisted = apiRes.adSenseConfig || validated.value;
+      setAdSenseConfig(persisted);
+      const activeCount = persisted.slots.filter((s) => s.ativo).length;
+      recordAudit(
+        'ADSENSE_SLOTS',
+        `Google AdSense ${persisted.habilitado ? 'ativado' : 'pausado'} (${activeCount}/${persisted.slots.length} slots ativos${persisted.publisherId ? `, ${persisted.publisherId}` : ''})`
+      );
+      showToast(
+        apiRes.syncedToSupabase
+          ? 'Configuração do Google AdSense salva e sincronizada!'
+          : 'Configuração do Google AdSense salva com sucesso!',
+        'success'
+      );
+      return { ok: true, syncedToSupabase: apiRes.syncedToSupabase };
     },
     [recordAudit, showToast]
   );
@@ -967,11 +1212,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const trackView = useCallback((id: string) => {
-    setTrucks((prev) => prev.map((t) => (t.id === id ? { ...t, views: t.views + 1, visualizacoes: t.visualizacoes + 1 } : t)));
+    if (!id || viewedTruckIdsRef.current.has(id)) return;
+    viewedTruckIdsRef.current.add(id);
+    startTransition(() => {
+      setTrucks((prev) =>
+        prev.map((t) => (t.id === id ? { ...t, views: t.views + 1, visualizacoes: t.visualizacoes + 1 } : t))
+      );
+    });
   }, []);
 
   const trackWhatsApp = useCallback((id: string) => {
-    setTrucks((prev) => prev.map((t) => (t.id === id ? { ...t, cliques_whatsapp: t.cliques_whatsapp + 1 } : t)));
+    startTransition(() => {
+      setTrucks((prev) => prev.map((t) => (t.id === id ? { ...t, cliques_whatsapp: t.cliques_whatsapp + 1 } : t)));
+    });
   }, []);
 
   const importSupabaseProfileForTest = useCallback(
@@ -1043,6 +1296,177 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [showToast]
   );
 
+  const refreshSupabaseCatalog = useCallback(
+    async (options?: {
+      listingsTable?: string;
+      imagesTable?: string;
+      includeDemo?: boolean;
+      silent?: boolean;
+      forceRefresh?: boolean;
+    }): Promise<{ ok: boolean; count: number; error?: string }> => {
+      const savedPrefs = safeStorageRead<{
+        listingsTable?: string;
+        imagesTable?: string;
+        includeDemo?: boolean;
+      }>(storage, SUPABASE_CATALOG_PREFS_KEY, {});
+
+      const requestedTable =
+        options?.listingsTable !== undefined
+          ? options.listingsTable.trim() || undefined
+          : savedPrefs.listingsTable || undefined;
+      const requestedImagesTable =
+        options?.imagesTable !== undefined
+          ? options.imagesTable.trim() || undefined
+          : savedPrefs.imagesTable || undefined;
+      const includeDemo =
+        options?.includeDemo !== undefined
+          ? Boolean(options.includeDemo)
+          : Boolean(savedPrefs.includeDemo);
+
+      if (
+        options?.listingsTable !== undefined ||
+        options?.imagesTable !== undefined ||
+        options?.includeDemo !== undefined
+      ) {
+        storageWriterRef.current?.enqueue(SUPABASE_CATALOG_PREFS_KEY, {
+          listingsTable: requestedTable || '',
+          imagesTable: requestedImagesTable || '',
+          includeDemo,
+        });
+      }
+
+      const hasWarmSupabaseCache =
+        supabaseCatalogMetaRef.current.source === 'supabase' &&
+        supabaseCatalogMetaRef.current.loadedCount > 0;
+      if (!options?.silent || !hasWarmSupabaseCache) {
+        setSupabaseCatalogMeta((prev) => ({ ...prev, loading: true, error: undefined, includeDemo }));
+      }
+
+      const resp = await fetchLiveSupabaseListings({
+        table: requestedTable,
+        imagesTable: requestedImagesTable,
+        limit: 250,
+        refresh: Boolean(options?.forceRefresh),
+      });
+
+      if (resp.host) {
+        ensurePreconnect(resp.host);
+      }
+
+      if (!resp.supabaseConfigured) {
+        startTransition(() => {
+          setSupabaseCatalogMeta({
+            source: 'local',
+            configured: false,
+            loading: false,
+            listingsTable: null,
+            imagesTable: null,
+            totalCount: trucksRef.current.length,
+            loadedCount: 0,
+            includeDemo,
+            availableTables: [],
+            error: resp.error,
+          });
+        });
+        return { ok: false, count: 0, error: resp.error };
+      }
+
+      if (resp.error && resp.listings.length === 0) {
+        startTransition(() => {
+          setSupabaseCatalogMeta({
+            source: 'supabase',
+            configured: true,
+            loading: false,
+            host: resp.host,
+            listingsTable: resp.listingsTable,
+            imagesTable: resp.imagesTable,
+            totalCount: resp.totalCount,
+            loadedCount: 0,
+            includeDemo,
+            availableTables: resp.availableTables,
+            lastSyncedAt: new Date().toISOString(),
+            error: resp.error,
+          });
+        });
+        if (!options?.silent) {
+          showToast(resp.error, 'warning');
+        }
+        return { ok: false, count: 0, error: resp.error };
+      }
+
+      const supabaseListings = resp.listings;
+      if (supabaseListings.length > 0) {
+        const sbIds = new Set(supabaseListings.map((t) => t.id));
+        const prevTrucks = trucksRef.current;
+        const customLocalAds = prevTrucks.filter(
+          (t) => !t.id.startsWith('sb-') && !INITIAL_TRUCK_ID_SET.has(t.id) && !sbIds.has(t.id)
+        );
+        const nextTrucks = includeDemo
+          ? [...supabaseListings, ...customLocalAds, ...INITIAL_TRUCKS.filter((t) => !sbIds.has(t.id))]
+          : [...supabaseListings, ...customLocalAds];
+
+        const nextSig = computeCatalogSignature(nextTrucks);
+        if (nextSig !== lastCatalogSignatureRef.current) {
+          lastCatalogSignatureRef.current = nextSig;
+          startTransition(() => {
+            setTrucks(nextTrucks);
+          });
+        }
+
+        const sbSnapshotSig = computeCatalogSignature(supabaseListings);
+        if (sbSnapshotSig !== lastSupabaseCacheSigRef.current) {
+          lastSupabaseCacheSigRef.current = sbSnapshotSig;
+          storageWriterRef.current?.enqueue(
+            SUPABASE_CATALOG_CACHE_KEY,
+            buildLightweightCatalogSnapshot(supabaseListings, 60)
+          );
+        }
+      }
+
+      startTransition(() => {
+        setSupabaseCatalogMeta({
+          source: 'supabase',
+          configured: true,
+          loading: false,
+          host: resp.host,
+          listingsTable: resp.listingsTable,
+          imagesTable: resp.imagesTable,
+          totalCount: resp.totalCount,
+          loadedCount: supabaseListings.length,
+          includeDemo,
+          availableTables: resp.availableTables,
+          lastSyncedAt: new Date().toISOString(),
+          error:
+            supabaseListings.length === 0
+              ? `A tabela "${resp.listingsTable || 'anuncios'}" não retornou anúncios.`
+              : undefined,
+        });
+      });
+
+      if (!options?.silent) {
+        if (supabaseListings.length > 0) {
+          showToast(
+            `${supabaseListings.length} anúncio(s) sincronizado(s) do Supabase (${resp.listingsTable || 'anuncios'})!`,
+            'success'
+          );
+        } else {
+          showToast(
+            `Nenhum anúncio encontrado na tabela "${resp.listingsTable || 'anuncios'}". Verifique outra tabela abaixo.`,
+            'warning'
+          );
+        }
+      }
+
+      return { ok: supabaseListings.length > 0, count: supabaseListings.length };
+    },
+    [showToast, storage]
+  );
+
+  // Automatically load real Supabase listings whenever Supabase secrets are configured on the server
+  useEffect(() => {
+    void refreshSupabaseCatalog({ silent: true });
+  }, [refreshSupabaseCatalog]);
+
   const clearSupabaseTestImport = useCallback(() => {
     const snap = preSupabaseSnapshotRef.current;
     if (snap) {
@@ -1083,6 +1507,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [currentUser, userRole]
   );
 
+  const activatePlanForCurrentUser = useCallback(
+    (plan: PlanItem) => {
+      if (!currentUser || !plan.destaque_automatico) return;
+      setVipUserIds((prev) => {
+        if (prev.includes(currentUser.id)) return prev;
+        const next = [...prev, currentUser.id];
+        storageWriterRef.current?.enqueue('cv_vip_user_ids_v1', next);
+        return next;
+      });
+      setTrucks((prev) => {
+        let promoted = 0;
+        return prev.map((t) => {
+          if (t.user_id === currentUser.id && promoted < plan.limite_anuncios) {
+            promoted += 1;
+            return t.destaque ? t : { ...t, destaque: true, updated_at: new Date().toISOString() };
+          }
+          return t;
+        });
+      });
+    },
+    [currentUser]
+  );
+
   // Notice `toasts` is intentionally decoupled from AppContext dependencies so showing/hiding
   // a toast NEVER re-renders Header, Home, ListingsPage, or TruckCards!
   const contextValue = useMemo<AppContextType>(
@@ -1105,6 +1552,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       partners,
       togglePartnerVerified,
       planos,
+      vipUserIds,
+      activatePlanForCurrentUser,
       favorites,
       toggleFavorite,
       savedSearches,
@@ -1131,10 +1580,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       deleteCampaign,
       globalBanner,
       updateGlobalBanner,
+      adSenseConfig,
+      updateAdSenseConfig,
       valuationLetters,
       saveValuationLetter,
       deleteValuationLetter,
       supabaseTestSession,
+      supabaseCatalogMeta,
+      refreshSupabaseCatalog,
       importSupabaseProfileForTest,
       clearSupabaseTestImport,
       toasts: EMPTY_TOASTS,
@@ -1166,6 +1619,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       partners,
       togglePartnerVerified,
       planos,
+      vipUserIds,
+      activatePlanForCurrentUser,
       favorites,
       toggleFavorite,
       savedSearches,
@@ -1192,10 +1647,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       deleteCampaign,
       globalBanner,
       updateGlobalBanner,
+      adSenseConfig,
+      updateAdSenseConfig,
       valuationLetters,
       saveValuationLetter,
       deleteValuationLetter,
       supabaseTestSession,
+      supabaseCatalogMeta,
+      refreshSupabaseCatalog,
       importSupabaseProfileForTest,
       clearSupabaseTestImport,
       showToast,

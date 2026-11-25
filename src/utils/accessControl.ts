@@ -17,6 +17,8 @@ export interface RolePermissions {
   canManageAdsPanel: boolean;
   canUseVideoStudio: boolean;
   canIssueSalesDocuments: boolean;
+  canDownloadPdfReports: boolean;
+  canUseMarketingTools: boolean;
   canSimulateFinancing: boolean;
   canManageCompanyStorefront: boolean;
   canAccessAdmin: boolean;
@@ -98,6 +100,8 @@ export function getRolePermissions(currentUser: UserProfile | null, userRole: Us
       canManageAdsPanel: false,
       canUseVideoStudio: false,
       canIssueSalesDocuments: false,
+      canDownloadPdfReports: false,
+      canUseMarketingTools: false,
       canSimulateFinancing: true,
       canManageCompanyStorefront: false,
       canAccessAdmin: false,
@@ -124,6 +128,8 @@ export function getRolePermissions(currentUser: UserProfile | null, userRole: Us
       canManageAdsPanel: false,
       canUseVideoStudio: false,
       canIssueSalesDocuments: false,
+      canDownloadPdfReports: true,
+      canUseMarketingTools: false,
       canSimulateFinancing: true,
       canManageCompanyStorefront: false,
       canAccessAdmin: false,
@@ -150,6 +156,8 @@ export function getRolePermissions(currentUser: UserProfile | null, userRole: Us
       canManageAdsPanel: false,
       canUseVideoStudio: true,
       canIssueSalesDocuments: true,
+      canDownloadPdfReports: true,
+      canUseMarketingTools: true,
       canSimulateFinancing: true,
       canManageCompanyStorefront: false,
       canAccessAdmin: false,
@@ -176,6 +184,8 @@ export function getRolePermissions(currentUser: UserProfile | null, userRole: Us
       canManageAdsPanel: canAccessAdsManagementPanel(currentUser, userRole),
       canUseVideoStudio: true,
       canIssueSalesDocuments: true,
+      canDownloadPdfReports: true,
+      canUseMarketingTools: true,
       canSimulateFinancing: true,
       canManageCompanyStorefront: true,
       canAccessAdmin: false,
@@ -202,6 +212,8 @@ export function getRolePermissions(currentUser: UserProfile | null, userRole: Us
     canManageAdsPanel: false,
     canUseVideoStudio: true,
     canIssueSalesDocuments: true,
+    canDownloadPdfReports: true,
+    canUseMarketingTools: true,
     canSimulateFinancing: true,
     canManageCompanyStorefront: true,
     canAccessAdmin: true,
@@ -283,7 +295,11 @@ export function checkRouteAccess(
     return { allowed: true };
   }
 
-  if (cleanPath === '/anunciar' || cleanPath === '/animar-video') {
+  if (
+    cleanPath === '/anunciar' ||
+    cleanPath === '/animar-video' ||
+    cleanPath === '/painel/divulgacao'
+  ) {
     if (!perms.isAuthenticated) {
       return {
         allowed: false,

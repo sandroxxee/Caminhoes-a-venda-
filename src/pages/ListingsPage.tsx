@@ -3,6 +3,13 @@ import { useApp } from '../context/AppContext';
 import { TruckCard } from '../components/TruckCard';
 import { TruckCompareModal } from '../components/TruckCompareModal';
 import { ListingsGridSkeleton, ListingsPageSkeleton } from '../components/PageSkeleton';
+import { AdSenseBannerSlot } from '../components/AdSenseBannerSlot';
+import {
+  buildListingsFeedWithAds,
+  getActiveSlotsByPlacement,
+  isTruckVipAdFree,
+} from '../utils/adSenseSlots';
+import type { AdTargetingContext, CategoriaVeiculo } from '../types';
 import {
   Search,
   Filter,
@@ -37,6 +44,8 @@ export const ListingsPage: React.FC<{ isLoading?: boolean }> = ({ isLoading = fa
     savedSearches,
     saveSearch,
     removeSavedSearch,
+    adSenseConfig,
+    vipUserIds,
     activeRoute,
     navigate,
     showToast,
@@ -194,6 +203,42 @@ export const ListingsPage: React.FC<{ isLoading?: boolean }> = ({ isLoading = fa
   const visibleTrucks = useMemo(
     () => sortedTrucks.slice(0, visibleCount),
     [sortedTrucks, visibleCount]
+  );
+
+  const adTargetingContext = useMemo<AdTargetingContext>(() => {
+    const parsedMin = Number(deferredMinPrice);
+    const parsedMax = Number(deferredMaxPrice);
+    const isVipStorefront =
+      Boolean(selectedRevendaId) &&
+      visibleTrucks.length > 0 &&
+      visibleTrucks.some((t) => isTruckVipAdFree(t, vipUserIds));
+
+    return {
+      categoria:
+        selectedCategory !== 'todos'
+          ? (selectedCategory as CategoriaVeiculo)
+          : 'todos',
+      precoMinFiltro: Number.isFinite(parsedMin) && parsedMin > 0 ? parsedMin : undefined,
+      precoMaxFiltro: Number.isFinite(parsedMax) && parsedMax > 0 ? parsedMax : undefined,
+      isVipAdFree: isVipStorefront,
+    };
+  }, [
+    selectedCategory,
+    deferredMinPrice,
+    deferredMaxPrice,
+    selectedRevendaId,
+    visibleTrucks,
+    vipUserIds,
+  ]);
+
+  const topAdSlots = useMemo(
+    () => getActiveSlotsByPlacement(adSenseConfig, 'listings_top', adTargetingContext),
+    [adSenseConfig, adTargetingContext]
+  );
+
+  const listingsFeedEntries = useMemo(
+    () => buildListingsFeedWithAds(visibleTrucks, adSenseConfig, adTargetingContext),
+    [visibleTrucks, adSenseConfig, adTargetingContext]
   );
 
   const compareTrucks = useMemo(
@@ -676,15 +721,41 @@ export const ListingsPage: React.FC<{ isLoading?: boolean }> = ({ isLoading = fa
             </div>
           ) : (
             <div className="space-y-6">
+              {topAdSlots.length > 0 && (
+                <div className="space-y-4">
+                  {topAdSlots.slice(0, 2).map((slot) => (
+                    <AdSenseBannerSlot
+                      key={`top-${slot.id}`}
+                      slot={slot}
+                      settings={adSenseConfig}
+                      occurrenceIndex={1}
+                      targeting={adTargetingContext}
+                    />
+                  ))}
+                </div>
+              )}
               <div
                 data-testid="listings-truck-grid"
                 className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-5 xl:gap-6"
               >
-                {visibleTrucks.map((truck) => {
+                {listingsFeedEntries.map((entry) => {
+                  if (entry.type === 'ad') {
+                    return (
+                      <div key={entry.key} className="col-span-full">
+                        <AdSenseBannerSlot
+                          slot={entry.slot}
+                          settings={adSenseConfig}
+                          occurrenceIndex={entry.occurrenceIndex}
+                          targeting={adTargetingContext}
+                        />
+                      </div>
+                    );
+                  }
+                  const truck = entry.item;
                   const isCompared = compareIds.includes(truck.id);
                   return (
                     <TruckCard
-                      key={truck.id}
+                      key={entry.key}
                       truck={truck}
                       isCompared={isCompared}
                       compareDisabled={compareIds.length >= MAX_COMPARE_TRUCKS}

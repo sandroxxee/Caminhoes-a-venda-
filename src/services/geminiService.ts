@@ -3,6 +3,15 @@ import type {
   PoolStrategy,
   FailoverAttemptRecord,
 } from '../utils/videoAccountPool';
+import {
+  buildLocalCreativeStudioPack,
+  buildLocalSmartSocialCopy,
+  buildLocalPromoKitCaptions,
+  buildLocalTruckDescription,
+  extractLocalListingFields,
+  buildLocalPaidAdsCampaign,
+  buildLocalAssistantReply,
+} from '../utils/localSmartEngine';
 
 export interface GenerateImageOptions {
   prompt: string;
@@ -24,11 +33,13 @@ export async function generateTruckDescription(promptText: string): Promise<stri
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ promptText }),
     });
+    if (!response.ok) {
+      return buildLocalTruckDescription(promptText);
+    }
     const data = await response.json();
-    return data.text || 'Veículo em excelente estado.';
-  } catch (error) {
-    console.error('Erro ao gerar descrição com Gemini:', error);
-    return 'Veículo revisado e pronto para uso.';
+    return data.text || buildLocalTruckDescription(promptText);
+  } catch {
+    return buildLocalTruckDescription(promptText);
   }
 }
 
@@ -39,11 +50,13 @@ export async function askGeminiAssistant(question: string): Promise<string> {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ question }),
     });
+    if (!response.ok) {
+      return buildLocalAssistantReply(question);
+    }
     const data = await response.json();
-    return data.text || 'Operação normalizada.';
-  } catch (error) {
-    console.error('Erro no assistente Gemini:', error);
-    return 'Desculpe, ocorreu um erro ao consultar a inteligência artificial.';
+    return data.text || buildLocalAssistantReply(question);
+  } catch {
+    return buildLocalAssistantReply(question);
   }
 }
 
@@ -208,11 +221,12 @@ export async function generateSmartSocialCopyWithAi(payload: {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    const data = await response.json();
     if (!response.ok) {
-      return {
-        error: data.error || 'Não foi possível gerar a legenda inteligente com a IA.',
-      };
+      return buildLocalSmartSocialCopy(payload);
+    }
+    const data = await response.json();
+    if (!data?.caption) {
+      return buildLocalSmartSocialCopy(payload);
     }
     return {
       hook: data.hook,
@@ -222,11 +236,8 @@ export async function generateSmartSocialCopyWithAi(payload: {
       model: data.model,
       usedPhotoVision: data.usedPhotoVision,
     };
-  } catch (error: any) {
-    console.error('Erro ao gerar legenda social com IA:', error);
-    return {
-      error: error?.message || 'Erro de conexão com o servidor de IA.',
-    };
+  } catch {
+    return buildLocalSmartSocialCopy(payload);
   }
 }
 
@@ -242,7 +253,7 @@ export interface PromoKitAiResult {
   facebook?: PromoKitAiChannelOutput;
   instagram?: PromoKitAiChannelOutput;
   whatsapp?: PromoKitAiChannelOutput;
-  source?: 'ia';
+  source?: 'ia' | 'local';
   model?: string;
   usedPhotoVision?: boolean;
   error?: string;
@@ -266,11 +277,12 @@ export async function generatePromoKitCaptionsWithAi(payload: {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    const data = await response.json();
     if (!response.ok) {
-      return {
-        error: data.error || 'Não foi possível gerar as legendas do pacote com IA.',
-      };
+      return { ...buildLocalPromoKitCaptions(payload), source: 'local' };
+    }
+    const data = await response.json();
+    if (!data?.whatsapp || !data?.instagram) {
+      return { ...buildLocalPromoKitCaptions(payload), source: 'local' };
     }
     return {
       facebook: data.facebook,
@@ -280,11 +292,8 @@ export async function generatePromoKitCaptionsWithAi(payload: {
       model: data.model,
       usedPhotoVision: data.usedPhotoVision,
     };
-  } catch (error: any) {
-    console.error('Erro ao gerar Pacote de Divulgação com IA:', error);
-    return {
-      error: error?.message || 'Erro de conexão ao consultar a IA para o Pacote de Divulgação.',
-    };
+  } catch {
+    return { ...buildLocalPromoKitCaptions(payload), source: 'local' };
   }
 }
 
@@ -304,21 +313,27 @@ export async function extractListingFromDescriptionWithAi(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ description }),
     });
-    const data = await response.json();
     if (!response.ok) {
       return {
-        error: data.error || 'Não foi possível extrair os dados com a IA.',
-        code: data.code,
+        fields: extractLocalListingFields(description),
+        model: 'motor-local',
+      };
+    }
+    const data = await response.json();
+    if (!data?.fields) {
+      return {
+        fields: extractLocalListingFields(description),
+        model: 'motor-local',
       };
     }
     return {
       fields: data.fields,
       model: data.model,
     };
-  } catch (error: any) {
-    console.error('Erro ao extrair dados do anúncio com IA:', error);
+  } catch {
     return {
-      error: error?.message || 'Erro de conexão com o servidor ao extrair dados.',
+      fields: extractLocalListingFields(description),
+      model: 'motor-local',
     };
   }
 }
@@ -332,18 +347,39 @@ export async function generatePaidAdsCampaignWithAi(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    const data = await response.json();
     if (!response.ok) {
-      return {
-        error: data.error || 'Não foi possível gerar a inteligência de tráfego pago com a IA.',
-      };
+      return buildLocalPaidAdsCampaign(payload);
+    }
+    const data = await response.json();
+    if (!data?.metaAds) {
+      return buildLocalPaidAdsCampaign(payload);
     }
     return data;
-  } catch (error: any) {
-    console.error('Erro ao gerar campanha de tráfego pago com IA:', error);
-    return {
-      error: error?.message || 'Erro de conexão com o servidor de IA.',
-    };
+  } catch {
+    return buildLocalPaidAdsCampaign(payload);
   }
 }
+
+export async function generateCreativeStudioPackWithAi(
+  payload: import('../utils/socialCreativeStudio').CreativeStudioAiRequest
+): Promise<Partial<import('../utils/socialCreativeStudio').CreativeStudioAiPack> & { error?: string }> {
+  try {
+    const response = await fetch('/api/gemini/creative-studio', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!response.ok) {
+      return buildLocalCreativeStudioPack(payload);
+    }
+    const data = await response.json();
+    if (!data?.headline) {
+      return buildLocalCreativeStudioPack(payload);
+    }
+    return data;
+  } catch {
+    return buildLocalCreativeStudioPack(payload);
+  }
+}
+
 

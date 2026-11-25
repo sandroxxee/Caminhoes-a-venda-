@@ -81,7 +81,9 @@ import {
   Package,
   Facebook,
   History,
+  GripVertical,
 } from 'lucide-react';
+import { reorderPhotoList } from '../utils/socialCreativeStudio';
 
 type VideoEngineMode = 'local' | 'gemini';
 type GenerationFormatMode = '16:9' | '9:16' | 'both';
@@ -212,6 +214,17 @@ export const VideoStudioPage: React.FC = () => {
   const [extraPhotos, setExtraPhotos] = useState<string[]>([]);
   const [photoLabel, setPhotoLabel] = useState<string>('');
   const [isDragging, setIsDragging] = useState(false);
+  const [draggedSeqIdx, setDraggedSeqIdx] = useState<number | null>(null);
+  const [dragOverSeqIdx, setDragOverSeqIdx] = useState<number | null>(null);
+
+  const handleReorderVideoSequence = useCallback((fromIdx: number, toIdx: number) => {
+    if (fromIdx === toIdx) return;
+    const all = [photoDataUrl, ...extraPhotos].filter(Boolean);
+    if (all.length < 2) return;
+    const reordered = reorderPhotoList(all, fromIdx, toIdx);
+    setPhotoDataUrl(reordered[0] || '');
+    setExtraPhotos(reordered.slice(1));
+  }, [photoDataUrl, extraPhotos]);
 
   const [formatMode, setFormatMode] = useState<GenerationFormatMode>('9:16');
   const [resolution, setResolution] = useState<VideoResolution>('1080p');
@@ -965,30 +978,95 @@ export const VideoStudioPage: React.FC = () => {
                   </div>
 
                   {extraPhotos.length > 0 && (
-                    <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
-                      {extraPhotos.map((src, i) => (
-                        <div
-                          key={`extra-${i}`}
-                          className="relative w-18 h-12 rounded-md overflow-hidden border border-slate-200 dark:border-blue-500/30 shrink-0 bg-black"
-                        >
-                          <img
-                            src={src}
-                            alt={`Cena extra ${i + 2}`}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
-                          />
-                          <button
-                            type="button"
-                            aria-label={`Remover foto extra ${i + 2}`}
-                            onClick={() =>
-                              setExtraPhotos((prev) => prev.filter((_, idx) => idx !== i))
-                            }
-                            className="absolute top-0.5 right-0.5 bg-black/80 text-red-400 hover:text-white rounded p-0.5 cursor-pointer"
-                          >
-                            <Trash2 className="w-2.5 h-2.5" />
-                          </button>
-                        </div>
-                      ))}
+                    <div className="space-y-1.5">
+                      <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1">
+                        <GripVertical className="w-3 h-3 text-slate-400" />
+                        Arraste para definir a ordem das fotos no vídeo:
+                      </span>
+                      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                        {[photoDataUrl, ...extraPhotos].map((src, seqIdx) => {
+                          const isDragged = draggedSeqIdx === seqIdx;
+                          const isOver =
+                            dragOverSeqIdx === seqIdx &&
+                            draggedSeqIdx !== null &&
+                            draggedSeqIdx !== seqIdx;
+                          return (
+                            <div
+                              key={`seq-${seqIdx}`}
+                              draggable
+                              onDragStart={(e) => {
+                                setDraggedSeqIdx(seqIdx);
+                                e.dataTransfer.effectAllowed = 'move';
+                                e.dataTransfer.setData('text/plain', String(seqIdx));
+                              }}
+                              onDragOver={(e) => {
+                                e.preventDefault();
+                                e.dataTransfer.dropEffect = 'move';
+                                if (dragOverSeqIdx !== seqIdx) setDragOverSeqIdx(seqIdx);
+                              }}
+                              onDragLeave={() => {
+                                if (dragOverSeqIdx === seqIdx) setDragOverSeqIdx(null);
+                              }}
+                              onDrop={(e) => {
+                                e.preventDefault();
+                                const raw = e.dataTransfer.getData('text/plain');
+                                const from =
+                                  draggedSeqIdx !== null
+                                    ? draggedSeqIdx
+                                    : Number.parseInt(raw, 10);
+                                if (Number.isInteger(from) && from !== seqIdx) {
+                                  handleReorderVideoSequence(from, seqIdx);
+                                }
+                                setDraggedSeqIdx(null);
+                                setDragOverSeqIdx(null);
+                              }}
+                              onDragEnd={() => {
+                                setDraggedSeqIdx(null);
+                                setDragOverSeqIdx(null);
+                              }}
+                              title="Arraste para reordenar esta foto no vídeo"
+                              className={`relative w-20 h-14 rounded-md overflow-hidden border-2 shrink-0 bg-black select-none cursor-grab active:cursor-grabbing transition-all ${
+                                isOver
+                                  ? 'border-amber-400 scale-105 ring-2 ring-amber-400/40'
+                                  : seqIdx === 0
+                                    ? 'border-[#1877f2]'
+                                    : 'border-slate-200 dark:border-blue-500/30'
+                              } ${isDragged ? 'opacity-45 scale-95' : ''}`}
+                            >
+                              <img
+                                src={src}
+                                alt={`Cena ${seqIdx + 1}`}
+                                draggable={false}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover pointer-events-none"
+                              />
+                              <span
+                                className={`absolute top-0.5 left-0.5 px-1 py-0.5 rounded text-[9px] font-black leading-none tabular-nums ${
+                                  seqIdx === 0
+                                    ? 'bg-[#1877f2] text-white'
+                                    : 'bg-slate-950/80 text-white'
+                                }`}
+                              >
+                                {seqIdx + 1}
+                              </span>
+                              {seqIdx > 0 && (
+                                <button
+                                  type="button"
+                                  aria-label={`Remover foto extra ${seqIdx + 1}`}
+                                  onClick={() =>
+                                    setExtraPhotos((prev) =>
+                                      prev.filter((_, idx) => idx !== seqIdx - 1)
+                                    )
+                                  }
+                                  className="absolute top-0.5 right-0.5 bg-black/80 text-red-400 hover:text-white rounded p-0.5 cursor-pointer"
+                                >
+                                  <Trash2 className="w-2.5 h-2.5" />
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   )}
                 </div>

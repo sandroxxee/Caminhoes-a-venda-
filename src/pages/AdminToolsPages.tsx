@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo, useDeferredValue, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import {
   ArrowLeft,
@@ -64,24 +64,42 @@ const AdminBackHeader: React.FC<{
 /* --------------------------------------------------------------------------
    1. /admin/anuncios — Full Catalog & Destaque/Verification Manager
    -------------------------------------------------------------------------- */
+const ADMIN_ANUNCIOS_PAGE_SIZE = 20;
+const adminBrlFormatter = new Intl.NumberFormat('pt-BR', {
+  style: 'currency',
+  currency: 'BRL',
+  maximumFractionDigits: 0,
+});
+const formatAdminPrice = (val: number) => adminBrlFormatter.format(val);
+
 export const AdminAnunciosPage: React.FC = () => {
   const { trucks, siteSettings, updateTruck, markReserved, approveTruck, rejectTruck, deleteTruck, navigate, showToast } = useApp();
   const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
   const [statusFilter, setStatusFilter] = useState('todos');
+  const [visibleCount, setVisibleCount] = useState(ADMIN_ANUNCIOS_PAGE_SIZE);
   const [exportingPdf, setExportingPdf] = useState<string | null>(null);
   const [editingTruck, setEditingTruck] = useState<TruckItem | null>(null);
 
-  const filtered = trucks.filter(t => {
-    if (statusFilter !== 'todos' && t.status_publicacao !== statusFilter) return false;
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      return `${t.titulo} ${t.marca} ${t.cidade} ${t.estado}`.toLowerCase().includes(q);
-    }
-    return true;
-  });
+  useEffect(() => {
+    setVisibleCount(ADMIN_ANUNCIOS_PAGE_SIZE);
+  }, [deferredSearch, statusFilter]);
 
-  const formatPrice = (val: number) =>
-    new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 }).format(val);
+  const filtered = useMemo(() => {
+    const q = deferredSearch.trim().toLowerCase();
+    return trucks.filter((t) => {
+      if (statusFilter !== 'todos' && t.status_publicacao !== statusFilter) return false;
+      if (q) {
+        return `${t.titulo} ${t.marca} ${t.cidade} ${t.estado}`.toLowerCase().includes(q);
+      }
+      return true;
+    });
+  }, [trucks, statusFilter, deferredSearch]);
+
+  const visibleTrucks = useMemo(
+    () => filtered.slice(0, visibleCount),
+    [filtered, visibleCount]
+  );
 
   return (
     <div className="site-container py-8 space-y-6">
@@ -143,12 +161,12 @@ export const AdminAnunciosPage: React.FC = () => {
       </div>
 
       <div className="space-y-4">
-        {filtered.map(truck => {
+        {visibleTrucks.map(truck => {
           const img = truck.imagens?.[0]?.image_url || '/src/assets/images/truck_actros_white_1794670547112.jpg';
           return (
             <div
               key={truck.id}
-              className="bg-white dark:bg-[#0b162f] p-5 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4"
+              className="truck-row-perf bg-white dark:bg-[#0b162f] p-5 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4"
             >
               <div className="flex items-center gap-4">
                 <OptimizedImage
@@ -184,7 +202,7 @@ export const AdminAnunciosPage: React.FC = () => {
                     <span className="text-slate-400">·</span>
                     <span className="text-slate-600 dark:text-slate-300">{truck.cidade}/{truck.estado}</span>
                     <span className="text-slate-400">·</span>
-                    <span className="text-emerald-700 dark:text-[#facc15] font-black tabular-nums">{formatPrice(truck.preco)}</span>
+                    <span className="text-emerald-700 dark:text-[#facc15] font-black tabular-nums">{formatAdminPrice(truck.preco)}</span>
                   </div>
                   <button
                     type="button"
@@ -310,6 +328,18 @@ export const AdminAnunciosPage: React.FC = () => {
           );
         })}
       </div>
+
+      {visibleTrucks.length < filtered.length && (
+        <div className="flex justify-center pt-2">
+          <button
+            type="button"
+            onClick={() => setVisibleCount((prev) => prev + ADMIN_ANUNCIOS_PAGE_SIZE)}
+            className="px-6 py-2.5 rounded-xl bg-white dark:bg-[#0b162f] hover:bg-blue-50 dark:hover:bg-blue-950/60 border border-slate-300 dark:border-blue-500/35 text-xs font-extrabold text-[#1877f2] dark:text-[#38bdf8] cursor-pointer transition-colors"
+          >
+            Carregar mais anúncios ({visibleTrucks.length} de {filtered.length})
+          </button>
+        </div>
+      )}
 
       {editingTruck && (
         <EditTruckModal

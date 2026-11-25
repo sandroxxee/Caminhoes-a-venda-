@@ -16,7 +16,21 @@ import {
 } from './Icons3D';
 
 export const BrandTruckGraphic: React.FC<{ className?: string }> = memo(
-  ({ className = 'w-16 h-12' }) => <Icon3DCaminhoes className={className} />
+  ({ className = 'w-16 h-12' }) => {
+    const [failed, setFailed] = useState(false);
+    if (failed) {
+      return <Icon3DCaminhoes className={className} />;
+    }
+    return (
+      <img
+        src="/assets/brand-logo-3d-sticker-sm.webp"
+        alt="Caminhões à Venda Oficial — Caminhão 3D com mapa do Brasil"
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        className={`${className} object-contain select-none drop-shadow-[0_3px_6px_rgba(2,12,34,0.35)]`}
+      />
+    );
+  }
 );
 
 export const Header: React.FC = memo(() => {
@@ -56,7 +70,7 @@ export const Header: React.FC = memo(() => {
     }`;
 
   return (
-    <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-slate-200/90 shadow-[0_4px_20px_rgba(15,23,42,0.06)] dark:bg-[#03091a] dark:border-blue-950/60 dark:shadow-[0_8px_32px_rgba(0,0,0,0.65)] transform-gpu transition-colors duration-150">
+    <header className="sticky top-0 z-50 bg-white border-b border-slate-200/90 shadow-[0_4px_20px_rgba(15,23,42,0.06)] dark:bg-[#03091a] dark:border-blue-950/60 dark:shadow-[0_8px_32px_rgba(0,0,0,0.65)] transition-colors duration-150">
       {/* Slim Top Utility Bar */}
       <div className="bg-slate-50 border-b border-slate-200/80 text-slate-700 dark:bg-[#020612] dark:border-blue-950/60 dark:text-white text-xs py-1.5">
         <div className="site-container flex flex-wrap justify-between items-center gap-2">
@@ -210,19 +224,17 @@ export const Header: React.FC = memo(() => {
                 <span className="text-crisp whitespace-nowrap">Início</span>
               </button>
 
-              {/* Visitante e Comprador veem Estoque diretamente no menu principal */}
-              {(!permissions.isAuthenticated || permissions.mode === 'comprador') && (
-                <button
-                  type="button"
-                  data-testid="nav-estoque"
-                  onClick={() => navigate('/caminhoes')}
-                  onPointerEnter={() => prefetch('/caminhoes')}
-                  className={navItemClass(isCatalog)}
-                >
-                  <Icon3DCaminhoes className="w-9 h-7 mb-1" />
-                  <span className="text-crisp whitespace-nowrap">Estoque</span>
-                </button>
-              )}
+              {/* Estoque sempre acessível no menu principal */}
+              <button
+                type="button"
+                data-testid="nav-estoque"
+                onClick={() => navigate('/caminhoes')}
+                onPointerEnter={() => prefetch('/caminhoes')}
+                className={navItemClass(isCatalog)}
+              >
+                <Icon3DCaminhoes className="w-9 h-7 mb-1" />
+                <span className="text-crisp whitespace-nowrap">Estoque</span>
+              </button>
 
               {/* Visitante e Revenda veem Revendas no topo */}
               {(!permissions.isAuthenticated || permissions.mode === 'revenda') && (
@@ -235,21 +247,6 @@ export const Header: React.FC = memo(() => {
                 >
                   <Icon3DStore className="w-8 h-8 mb-0.5" />
                   <span className="text-crisp whitespace-nowrap">Revendas</span>
-                </button>
-              )}
-
-              {/* Somente Vendedor, Revenda e Admin (logados) veem Anunciar no menu */}
-              {permissions.canPublishListings && (
-                <button
-                  type="button"
-                  data-testid="nav-anunciar"
-                  onClick={() => navigate('/anunciar')}
-                  onPointerEnter={() => prefetch('/anunciar')}
-                  onFocus={() => prefetch('/anunciar')}
-                  className={navItemClass(isPublish)}
-                >
-                  <Icon3DAnnounce className="w-8 h-8 mb-0.5" />
-                  <span className="text-crisp whitespace-nowrap">Anunciar</span>
                 </button>
               )}
 
@@ -276,8 +273,20 @@ export const Header: React.FC = memo(() => {
                 </button>
               )}
 
-              {/* Logado vê Painel; Deslogado vê Entrar */}
-              {permissions.isAuthenticated ? (
+              {/* Botão único de acesso: Admin (para administrador), Painel (demais logados) ou Entrar (visitante) */}
+              {permissions.canAccessAdmin ? (
+                <button
+                  type="button"
+                  data-testid="nav-admin"
+                  onClick={() => navigate('/admin')}
+                  onPointerEnter={() => prefetch('/admin')}
+                  onFocus={() => prefetch('/admin')}
+                  className={navItemClass(isAdmin || isPanel, true)}
+                >
+                  <Icon3DAdminShield className="w-8 h-8 mb-0.5" />
+                  <span className="text-crisp whitespace-nowrap">Admin</span>
+                </button>
+              ) : permissions.isAuthenticated ? (
                 <button
                   type="button"
                   data-testid="nav-painel"
@@ -300,21 +309,6 @@ export const Header: React.FC = memo(() => {
                 >
                   <Icon3DUser className="w-8 h-8 mb-0.5" />
                   <span className="text-crisp whitespace-nowrap">Entrar</span>
-                </button>
-              )}
-
-              {/* Somente Admin logado vê botão Admin */}
-              {permissions.canAccessAdmin && (
-                <button
-                  type="button"
-                  data-testid="nav-admin"
-                  onClick={() => navigate('/admin')}
-                  onPointerEnter={() => prefetch('/admin')}
-                  onFocus={() => prefetch('/admin')}
-                  className={navItemClass(isAdmin, true)}
-                >
-                  <Icon3DAdminShield className="w-8 h-8 mb-0.5" />
-                  <span className="text-crisp whitespace-nowrap">Admin</span>
                 </button>
               )}
             </nav>
@@ -412,7 +406,7 @@ export const Header: React.FC = memo(() => {
                 label: 'Meu Painel',
                 path: '/painel',
                 active: isPanel,
-                show: permissions.isAuthenticated,
+                show: permissions.isAuthenticated && !permissions.canAccessAdmin,
                 icon: <Icon3DUser className="w-7 h-7" />,
               },
               {

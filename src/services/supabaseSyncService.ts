@@ -1,17 +1,36 @@
 import type { TruckItem, UserProfile } from '../types';
 
+export interface DiscoveredSupabaseTable {
+  name: string;
+  count: number | null;
+}
+
 export interface SupabaseStatusResponse {
   configured: boolean;
   host?: string;
   keyMode?: 'service_role' | 'anon';
   error?: string;
+  availableTables?: DiscoveredSupabaseTable[];
   detectedTables?: {
     profiles: string | null;
     profilesCount?: number | null;
     listings: string | null;
     listingsCount?: number | null;
     images: string | null;
+    imagesCount?: number | null;
   };
+}
+
+export interface LiveListingsResponse {
+  source: 'supabase' | 'development-local';
+  supabaseConfigured: boolean;
+  host?: string;
+  listingsTable: string | null;
+  imagesTable: string | null;
+  totalCount: number;
+  availableTables: DiscoveredSupabaseTable[];
+  listings: TruckItem[];
+  error?: string;
 }
 
 export interface SupabaseProfilesListResponse {
@@ -43,9 +62,14 @@ export interface SupabasePullProfileResponse {
   error?: string;
 }
 
-export async function fetchSupabaseStatus(): Promise<SupabaseStatusResponse> {
+const inFlightListingsRequests = new Map<string, Promise<LiveListingsResponse>>();
+
+export async function fetchSupabaseStatus(options?: {
+  refresh?: boolean;
+}): Promise<SupabaseStatusResponse> {
   try {
-    const resp = await fetch('/api/supabase/status');
+    const url = options?.refresh ? '/api/supabase/status?refresh=true' : '/api/supabase/status';
+    const resp = await fetch(url);
     const data = (await resp.json()) as SupabaseStatusResponse;
     return data;
   } catch {
@@ -54,6 +78,76 @@ export async function fetchSupabaseStatus(): Promise<SupabaseStatusResponse> {
       error: 'Não foi possível comunicar com o servidor para verificar o status do Supabase.',
     };
   }
+}
+
+export async function fetchLiveSupabaseListings(params?: {
+  table?: string;
+  imagesTable?: string;
+  limit?: number;
+  refresh?: boolean;
+}): Promise<LiveListingsResponse> {
+  const qs = new URLSearchParams();
+  if (params?.table?.trim()) qs.set('table', params.table.trim());
+  if (params?.imagesTable?.trim()) qs.set('imagesTable', params.imagesTable.trim());
+  if (params?.limit) qs.set('limit', String(params.limit));
+  if (params?.refresh) qs.set('refresh', 'true');
+
+  const url = qs.toString() ? `/api/listings?${qs.toString()}` : '/api/listings';
+  const existing = inFlightListingsRequests.get(url);
+  if (existing) {
+    return existing;
+  }
+
+  const requestPromise = (async (): Promise<LiveListingsResponse> => {
+    try {
+      const resp = await fetch(url);
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        return {
+          source: 'development-local',
+          supabaseConfigured: false,
+          listingsTable: null,
+          imagesTable: null,
+          totalCount: 0,
+          availableTables: [],
+          listings: [],
+          error: data?.error || 'Falha ao carregar anúncios do Supabase.',
+        };
+      }
+      return {
+        source: data.source === 'supabase' ? 'supabase' : 'development-local',
+        supabaseConfigured: Boolean(data.supabaseConfigured),
+        host: data.host,
+        listingsTable: data.listingsTable ?? null,
+        imagesTable: data.imagesTable ?? null,
+        totalCount:
+          typeof data.totalCount === 'number'
+            ? data.totalCount
+            : Array.isArray(data.listings)
+              ? data.listings.length
+              : 0,
+        availableTables: Array.isArray(data.availableTables) ? data.availableTables : [],
+        listings: Array.isArray(data.listings) ? data.listings : [],
+        error: data.error,
+      };
+    } catch {
+      return {
+        source: 'development-local',
+        supabaseConfigured: false,
+        listingsTable: null,
+        imagesTable: null,
+        totalCount: 0,
+        availableTables: [],
+        listings: [],
+        error: 'Erro de conexão ao buscar anúncios do servidor.',
+      };
+    }
+  })().finally(() => {
+    inFlightListingsRequests.delete(url);
+  });
+
+  inFlightListingsRequests.set(url, requestPromise);
+  return requestPromise;
 }
 
 export async function listSupabaseProfiles(params?: {
