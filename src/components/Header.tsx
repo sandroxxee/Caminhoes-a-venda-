@@ -142,7 +142,7 @@ export const Header: React.FC = memo(() => {
               <path d="M10.1 9.5C12.8 8.7 15.6 9.3 17.9 10.8" stroke="#FFFFFF" strokeWidth="1" fill="none" />
             </svg>
 
-            <div className="flex items-center gap-1 bg-white border border-slate-300 dark:bg-[#0b1836] dark:border-transparent px-2.5 py-0.5 rounded-md">
+            {import.meta.env.DEV && <div className="flex items-center gap-1 bg-white border border-slate-300 dark:bg-[#0b1836] dark:border-transparent px-2.5 py-0.5 rounded-md">
               <select
                 data-testid="role-switcher-select"
                 value={accessMode}
@@ -166,7 +166,7 @@ export const Header: React.FC = memo(() => {
                   Admin
                 </option>
               </select>
-            </div>
+            </div>}
 
             {currentUser && (
               <button

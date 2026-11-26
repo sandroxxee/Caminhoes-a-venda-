@@ -193,8 +193,8 @@ export const LoginPage: React.FC = () => {
           </button>
         </form>
 
-        {/* Quick Demo Switcher */}
-        <div className="pt-4 border-t border-slate-200 dark:border-blue-500/20 space-y-3">
+        {/* Perfis de demonstração disponíveis somente em desenvolvimento. */}
+        {import.meta.env.DEV && <div className="pt-4 border-t border-slate-200 dark:border-blue-500/20 space-y-3">
           <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             <ShieldCheck className="w-3.5 h-3.5 text-blue-600 dark:text-[#38bdf8]" />
             <span>Testar Perfis de Acesso Rapidamente</span>
@@ -212,7 +212,7 @@ export const LoginPage: React.FC = () => {
               </button>
             ))}
           </div>
-        </div>
+        </div>}
 
         <div className="text-center pt-2">
           <p className="text-xs text-slate-600 dark:text-slate-300">

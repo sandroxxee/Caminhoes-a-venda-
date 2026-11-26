@@ -1,5 +1,6 @@
 import type { AdSenseSettings, BroadcastCampaign, GlobalBannerConfig } from '../types';
 import type { BroadcastRecipient } from '../utils/massBroadcast';
+import { getServerAuthHeaders } from './authService';
 
 export interface BroadcastProvidersStatus {
   email: {
@@ -49,7 +50,7 @@ export interface BroadcastDispatchResult {
 
 export async function fetchBroadcastProviders(): Promise<BroadcastProvidersStatus | null> {
   try {
-    const resp = await fetch('/api/broadcast/providers');
+    const resp = await fetch('/api/broadcast/providers', { headers: getServerAuthHeaders() });
     if (!resp.ok) return null;
     return (await resp.json()) as BroadcastProvidersStatus;
   } catch {
@@ -59,7 +60,7 @@ export async function fetchBroadcastProviders(): Promise<BroadcastProvidersStatu
 
 export async function fetchBroadcastState(): Promise<BroadcastStateResponse | null> {
   try {
-    const resp = await fetch('/api/broadcast/state');
+    const resp = await fetch('/api/broadcast/state', { headers: getServerAuthHeaders() });
     if (!resp.ok) return null;
     return (await resp.json()) as BroadcastStateResponse;
   } catch {
@@ -73,7 +74,7 @@ export async function persistCampaignApi(
   try {
     const resp = await fetch('/api/broadcast/campaigns', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify(campaign),
     });
     if (!resp.ok) return { ok: false };
@@ -88,6 +89,7 @@ export async function deleteCampaignApi(id: string): Promise<{ ok: boolean }> {
   try {
     const resp = await fetch(`/api/broadcast/campaigns/${encodeURIComponent(id)}`, {
       method: 'DELETE',
+      headers: getServerAuthHeaders(),
     });
     return { ok: resp.ok };
   } catch {
@@ -101,7 +103,7 @@ export async function persistGlobalBannerApi(
   try {
     const resp = await fetch('/api/broadcast/banner', {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify(banner),
     });
     if (!resp.ok) return { ok: false };
@@ -118,7 +120,7 @@ export async function persistAdSenseConfigApi(
   try {
     const resp = await fetch('/api/adsense/config', {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify(config),
     });
     const data = await resp.json().catch(() => ({}));
@@ -143,7 +145,7 @@ export async function trackDirectSponsorEventApi(
   try {
     await fetch(`/api/adsense/sponsors/${encodeURIComponent(sponsorId)}/event`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ type: eventType }),
       keepalive: true,
     });
@@ -154,7 +156,7 @@ export async function trackDirectSponsorEventApi(
 
 export async function fetchSupabaseBroadcastRecipients(): Promise<BroadcastRecipientsResponse> {
   try {
-    const resp = await fetch('/api/broadcast/recipients');
+    const resp = await fetch('/api/broadcast/recipients', { headers: getServerAuthHeaders() });
     if (!resp.ok) {
       return {
         recipients: [],
@@ -181,7 +183,7 @@ export async function dispatchEmailBroadcastApi(payload: {
   try {
     const resp = await fetch('/api/broadcast/send-email', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
     const data = (await resp.json().catch(() => ({}))) as Partial<BroadcastDispatchResult> & {
@@ -232,7 +234,7 @@ export async function dispatchWhatsAppBroadcastApi(payload: {
   try {
     const resp = await fetch('/api/broadcast/send-whatsapp', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
     const data = (await resp.json().catch(() => ({}))) as Partial<BroadcastDispatchResult> & {
@@ -282,7 +284,7 @@ export async function bulkSyncTrucksToSupabaseApi(
   try {
     const resp = await fetch('/api/broadcast/bulk-update-trucks', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ ids, updates }),
     });
     const data = await resp.json().catch(() => ({}));

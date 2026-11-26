@@ -7,6 +7,7 @@ import {
   buildFacebookExportFilename,
 } from '../utils/facebookVideoExport';
 import { BlobUrlRegistry } from '../utils/videoMemoryCache';
+import { getServerAuthHeaders } from '../services/authService';
 import {
   Facebook,
   Download,
@@ -188,6 +189,7 @@ export const FacebookVideoExportPanel: React.FC<FacebookVideoExportPanelProps> =
       const response = await fetch(`/api/video/export-facebook?${params.toString()}`, {
         method: 'POST',
         headers: {
+          ...getServerAuthHeaders(),
           'Content-Type': 'application/octet-stream',
         },
         body: sourceBlob,

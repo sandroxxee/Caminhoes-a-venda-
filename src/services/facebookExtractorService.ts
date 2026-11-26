@@ -1,3 +1,4 @@
+import { getServerAuthHeaders } from './authService';
 import type { ExtractedFacebookAd, FacebookLinkKind } from '../utils/facebookAdExtractor';
 
 export interface FacebookExtractResponse {
@@ -16,7 +17,7 @@ async function postFacebookExtract(payload: Record<string, unknown>): Promise<Fa
   try {
     const res = await fetch('/api/facebook/extract', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
 

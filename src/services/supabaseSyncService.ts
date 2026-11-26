@@ -1,4 +1,5 @@
 import type { TruckItem, UserProfile } from '../types';
+import { getServerAuthHeaders } from './authService';
 
 export interface DiscoveredSupabaseTable {
   name: string;
@@ -69,7 +70,7 @@ export async function fetchSupabaseStatus(options?: {
 }): Promise<SupabaseStatusResponse> {
   try {
     const url = options?.refresh ? '/api/supabase/status?refresh=true' : '/api/supabase/status';
-    const resp = await fetch(url);
+    const resp = await fetch(url, { headers: getServerAuthHeaders() });
     const data = (await resp.json()) as SupabaseStatusResponse;
     return data;
   } catch {
@@ -162,7 +163,7 @@ export async function listSupabaseProfiles(params?: {
     if (params?.limit) qs.set('limit', String(params.limit));
 
     const url = qs.toString() ? `/api/supabase/profiles?${qs.toString()}` : '/api/supabase/profiles';
-    const resp = await fetch(url);
+    const resp = await fetch(url, { headers: getServerAuthHeaders() });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
       return {
@@ -188,7 +189,7 @@ export async function pullSupabaseProfileWithListings(
   try {
     const resp = await fetch('/api/supabase/pull-profile', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
     const data = await resp.json().catch(() => ({}));
@@ -207,7 +208,7 @@ export async function pullSupabaseProfileWithListings(
 
 export async function fetchSupabaseSchemaSql(): Promise<{ sql?: string; error?: string }> {
   try {
-    const resp = await fetch('/api/supabase/schema-sql');
+    const resp = await fetch('/api/supabase/schema-sql', { headers: getServerAuthHeaders() });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok || typeof data?.sql !== 'string') {
       return { error: data?.error || 'Não foi possível carregar o script SQL do Supabase.' };
@@ -217,4 +218,3 @@ export async function fetchSupabaseSchemaSql(): Promise<{ sql?: string; error?: 
     return { error: 'Erro de rede ao carregar o script SQL do Supabase.' };
   }
 }
-

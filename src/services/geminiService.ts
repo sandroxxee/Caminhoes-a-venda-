@@ -3,6 +3,7 @@ import type {
   PoolStrategy,
   FailoverAttemptRecord,
 } from '../utils/videoAccountPool';
+import { getServerAuthHeaders } from './authService';
 import {
   buildLocalCreativeStudioPack,
   buildLocalSmartSocialCopy,
@@ -30,7 +31,7 @@ export async function generateTruckDescription(promptText: string): Promise<stri
   try {
     const response = await fetch('/api/gemini/description', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ promptText }),
     });
     if (!response.ok) {
@@ -47,7 +48,7 @@ export async function askGeminiAssistant(question: string): Promise<string> {
   try {
     const response = await fetch('/api/gemini/assistant', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ question }),
     });
     if (!response.ok) {
@@ -88,7 +89,7 @@ export interface AnimateVideoResult {
 
 export async function fetchVideoAccountsPool(): Promise<PoolPublicSnapshot | null> {
   try {
-    const response = await fetch('/api/gemini/video-accounts');
+    const response = await fetch('/api/gemini/video-accounts', { headers: getServerAuthHeaders() });
     if (!response.ok) return null;
     return await response.json();
   } catch {
@@ -102,7 +103,7 @@ export async function updateVideoPoolStrategy(
   try {
     const response = await fetch('/api/gemini/video-accounts/strategy', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ strategy }),
     });
     if (!response.ok) return null;
@@ -116,6 +117,7 @@ export async function resetVideoPoolCooldowns(): Promise<PoolPublicSnapshot | nu
   try {
     const response = await fetch('/api/gemini/video-accounts/reset-cooldowns', {
       method: 'POST',
+      headers: getServerAuthHeaders(),
     });
     if (!response.ok) return null;
     return await response.json();
@@ -130,7 +132,7 @@ export async function animateImageToVideo(
   try {
     const response = await fetch('/api/gemini/animate-video', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify(options),
     });
     const data = await response.json();
@@ -167,7 +169,7 @@ export async function generateVehicleImage(options: GenerateImageOptions): Promi
   try {
     const response = await fetch('/api/gemini/generate-image', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify(options),
     });
     const data = await response.json();
@@ -218,7 +220,7 @@ export async function generateSmartSocialCopyWithAi(payload: {
   try {
     const response = await fetch('/api/gemini/social-copy', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
     if (!response.ok) {
@@ -274,7 +276,7 @@ export async function generatePromoKitCaptionsWithAi(payload: {
   try {
     const response = await fetch('/api/gemini/promo-kit', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
     if (!response.ok) {
@@ -310,7 +312,7 @@ export async function extractListingFromDescriptionWithAi(
   try {
     const response = await fetch('/api/gemini/extract-listing', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ description }),
     });
     if (!response.ok) {
@@ -344,7 +346,7 @@ export async function generatePaidAdsCampaignWithAi(
   try {
     const response = await fetch('/api/gemini/paid-ads', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
     if (!response.ok) {
@@ -366,7 +368,7 @@ export async function generateCreativeStudioPackWithAi(
   try {
     const response = await fetch('/api/gemini/creative-studio', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
     if (!response.ok) {
@@ -381,5 +383,4 @@ export async function generateCreativeStudioPackWithAi(
     return buildLocalCreativeStudioPack(payload);
   }
 }
-
 

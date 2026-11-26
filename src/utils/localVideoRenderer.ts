@@ -12,6 +12,7 @@ import {
   buildSoundtrackSchedule,
 } from './localVideoEngines';
 import { patchWebmDurationBlob } from './videoContainerFixer';
+import { getServerAuthHeaders } from '../services/authService';
 import { releaseCanvasMemory } from './memoryOptimization';
 import { computeWorkingSourceSize, shouldRenderVideoFrame } from './videoMemoryCache';
 import {
@@ -1313,6 +1314,7 @@ export async function renderLocalVideoInBrowser(
     const resp = await fetch(`/api/video/finalize-mp4?duration=${encodeURIComponent(String(durationSeconds))}`, {
       method: 'POST',
       headers: {
+        ...getServerAuthHeaders(),
         'Content-Type': 'application/octet-stream',
       },
       body: finalBlob,

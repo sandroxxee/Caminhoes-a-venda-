@@ -493,8 +493,12 @@ async function resolveSupabaseStorageBucket(
 // ---------------------------------------------------------------------------
 // Secure Server-Side Auth & Session Utilities (scrypt + HMAC-SHA256)
 // ---------------------------------------------------------------------------
+const configuredSessionSecret = (process.env.SESSION_SECRET || '').trim();
+if (process.env.NODE_ENV === 'production' && configuredSessionSecret.length < 32) {
+  throw new Error('SESSION_SECRET é obrigatório em produção e deve ter pelo menos 32 caracteres aleatórios.');
+}
 const SESSION_SIGNING_SECRET =
-  (process.env.SESSION_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
+  configuredSessionSecret || crypto.randomBytes(32).toString('hex');
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24; // 24 hours
 
 interface StoredServerAccount {
@@ -573,6 +577,18 @@ function verifySessionToken(authHeader: string | undefined): SessionPayload | nu
   }
 }
 
+const requireRoles = (...allowedRoles: UserRole[]): express.RequestHandler => (req, res, next) => {
+  const auth = verifySessionToken(req.headers.authorization || undefined);
+  if (!auth) {
+    return res.status(401).json({ error: 'Sessão expirada ou não autenticada. Faça login novamente.' });
+  }
+  if (!allowedRoles.includes(auth.role)) {
+    return res.status(403).json({ error: 'Você não tem permissão para esta operação.' });
+  }
+  next();
+};
+const requireAdmin = requireRoles('admin');
+
 async function persistProfileToSupabase(
   profile: UserProfile
 ): Promise<{ synced: boolean; message: string }> {
@@ -641,7 +657,7 @@ async function startServer() {
   app.use(express.json({ limit: '30mb' }));
 
   // Generate vehicle description with Gemini
-  app.post('/api/gemini/description', async (req, res) => {
+  app.post('/api/gemini/description', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
     try {
       const { promptText } = req.body;
       const ai = getAiClient();
@@ -667,7 +683,7 @@ async function startServer() {
   });
 
   // Extract structured listing form fields from a pasted description using Gemini
-  app.post('/api/gemini/extract-listing', async (req, res) => {
+  app.post('/api/gemini/extract-listing', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
     try {
       const description = typeof req.body?.description === 'string' ? req.body.description.trim() : '';
       if (description.length < 8) {
@@ -887,7 +903,7 @@ async function startServer() {
   }
 
   // Extract Facebook Ads (by public URL, pasted text/batch, or screenshot via Gemini Vision)
-  app.post('/api/facebook/extract', async (req, res) => {
+  app.post('/api/facebook/extract', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
     try {
       const mode = req.body?.mode;
       const useAi = Boolean(req.body?.useAi);
@@ -1111,7 +1127,7 @@ async function startServer() {
   });
 
   // Executive AI Assistant
-  app.post('/api/gemini/assistant', async (req, res) => {
+  app.post('/api/gemini/assistant', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
     try {
       const { question } = req.body;
       const ai = getAiClient();
@@ -1137,7 +1153,7 @@ async function startServer() {
   });
 
   // Multimodal Smart Social Share Copy Generator (analyzes vehicle photo + specs)
-  app.post('/api/gemini/social-copy', async (req, res) => {
+  app.post('/api/gemini/social-copy', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
     const validated = validateSocialCopyAiRequest(req.body);
     if (!validated.ok) {
       return res.status(400).json({ error: validated.error });
@@ -1268,7 +1284,7 @@ async function startServer() {
 
   // Multi-channel AI Promo Kit (generates Facebook, Instagram & WhatsApp captions in one call)
   // AI Creative Director for Ad Artworks, WhatsApp Status, Instagram Square & Reels
-  app.post('/api/gemini/creative-studio', async (req, res) => {
+  app.post('/api/gemini/creative-studio', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
     const validated = validateCreativeStudioAiRequest(req.body);
     if (!validated.ok) {
       return res.status(400).json({ error: validated.error });
@@ -1442,7 +1458,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/gemini/promo-kit', async (req, res) => {
+  app.post('/api/gemini/promo-kit', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
     const validated = validatePromoKitAiRequest(req.body);
     if (!validated.ok) {
       return res.status(400).json({ error: validated.error });
@@ -1595,7 +1611,7 @@ async function startServer() {
   });
 
   // Paid Ads Intelligence Engine (Meta Ads FB/IG, YouTube In-Stream/Shorts, Google Search, TikTok)
-  app.post('/api/gemini/paid-ads', async (req, res) => {
+  app.post('/api/gemini/paid-ads', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
     const validated = validatePaidAdsCampaignRequest(req.body);
     if (!validated.ok) {
       return res.status(400).json({ error: validated.error });
@@ -1825,7 +1841,7 @@ async function startServer() {
   });
 
   // Image Generation using Gemini Image Model (gemini-3.1-flash-lite-image)
-  app.post('/api/gemini/generate-image', async (req, res) => {
+  app.post('/api/gemini/generate-image', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
     try {
       const { prompt, aspectRatio = '16:9', model = 'gemini-3.1-flash-lite-image' } = req.body;
       if (!prompt) {
@@ -1896,11 +1912,11 @@ async function startServer() {
   });
 
   // Multi-account pool status (strictly sanitized metadata; never returns API keys)
-  app.get('/api/gemini/video-accounts', (_req, res) => {
+  app.get('/api/gemini/video-accounts', requireAdmin, (_req, res) => {
     return res.json(videoAccountPool.getPublicSnapshot());
   });
 
-  app.post('/api/gemini/video-accounts/strategy', (req, res) => {
+  app.post('/api/gemini/video-accounts/strategy', requireAdmin, (req, res) => {
     const requested = req.body?.strategy;
     if (requested !== 'round-robin' && requested !== 'failover') {
       return res.status(400).json({
@@ -1911,14 +1927,14 @@ async function startServer() {
     return res.json(videoAccountPool.getPublicSnapshot());
   });
 
-  app.post('/api/gemini/video-accounts/reset-cooldowns', (_req, res) => {
+  app.post('/api/gemini/video-accounts/reset-cooldowns', requireAdmin, (_req, res) => {
     videoAccountPool.resetCooldowns();
     return res.json(videoAccountPool.getPublicSnapshot());
   });
 
   // Image-to-Video Animation using Gemini Interactions API (gemini-omni-1.2-flash)
   // with automatic multi-account rotation and instant failover on quota/auth/server errors
-  app.post('/api/gemini/animate-video', async (req, res) => {
+  app.post('/api/gemini/animate-video', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
     const validation = validateAnimateVideoRequest(req.body || {});
     if (!validation.ok) {
       return res.status(400).json({
@@ -2077,6 +2093,7 @@ async function startServer() {
   // Instagram Reels, WhatsApp Status, iOS, and Android.
   app.post(
     '/api/video/finalize-mp4',
+    requireRoles('comprador', 'vendedor', 'revenda', 'admin'),
     express.raw({ type: ['video/*', 'application/octet-stream'], limit: '80mb' }),
     async (req, res) => {
       const body = req.body;
@@ -2176,6 +2193,7 @@ async function startServer() {
   // creation_time, rotate=0) verified via ffprobe.
   app.post(
     '/api/video/export-facebook',
+    requireRoles('comprador', 'vendedor', 'revenda', 'admin'),
     express.raw({ type: ['video/*', 'application/octet-stream'], limit: '80mb' }),
     async (req, res) => {
       const body = req.body;
@@ -2279,7 +2297,7 @@ async function startServer() {
   );
 
   // Supabase Integration: Connection Status (never exposes secret keys)
-  app.get('/api/supabase/status', async (req, res) => {
+  app.get('/api/supabase/status', requireAdmin, async (req, res) => {
     const cfg = getServerSupabaseConfig();
     const forceRefresh = req.query.refresh === 'true' || req.query.refresh === '1';
     if (!cfg.configured || !cfg.client) {
@@ -2346,7 +2364,7 @@ async function startServer() {
   });
 
   // Supabase Integration: 1-row diagnostic probe per table (classifies credentials vs RLS vs query structure)
-  app.get('/api/supabase/diagnostic', async (req, res) => {
+  app.get('/api/supabase/diagnostic', requireAdmin, async (req, res) => {
     const testedAt = new Date().toISOString();
     const rawTablesParam = typeof req.query.tables === 'string' ? req.query.tables : 'anuncios,trucks';
     const requestedTables = Array.from(
@@ -2495,7 +2513,7 @@ async function startServer() {
   });
 
   // Supabase Integration: List available profiles for selection
-  app.get('/api/supabase/profiles', async (req, res) => {
+  app.get('/api/supabase/profiles', requireAdmin, async (req, res) => {
     const cfg = getServerSupabaseConfig();
     if (!cfg.configured || !cfg.client) {
       return res.status(503).json({ error: cfg.error });
@@ -2559,7 +2577,7 @@ async function startServer() {
   });
 
   // Supabase Integration: Pull a specific profile + all its listings (and related images) for testing
-  app.post('/api/supabase/pull-profile', async (req, res) => {
+  app.post('/api/supabase/pull-profile', requireAdmin, async (req, res) => {
     const cfg = getServerSupabaseConfig();
     if (!cfg.configured || !cfg.client) {
       return res.status(503).json({ error: cfg.error });
@@ -2720,7 +2738,7 @@ async function startServer() {
   });
 
   // Supabase Integration: Serve production-ready SQL schema + RLS script for 1-click setup
-  app.get('/api/supabase/schema-sql', async (_req, res) => {
+  app.get('/api/supabase/schema-sql', requireAdmin, async (_req, res) => {
     try {
       const schemaPath = path.join(__dirname, 'supabase', 'schema_profiles_rls.sql');
       const sql = await fs.readFile(schemaPath, 'utf8');
@@ -3171,7 +3189,7 @@ async function startServer() {
   // -------------------------------------------------------------------------
   // Diagnóstico de Prontidão (Desenvolvimento AI Studio -> Produção Go-Live)
   // -------------------------------------------------------------------------
-  app.get('/api/system/readiness', (_req, res) => {
+  app.get('/api/system/readiness', requireAdmin, (_req, res) => {
     const report = evaluateProductionReadiness({
       NODE_ENV: process.env.NODE_ENV,
       GEMINI_API_KEY: process.env.GEMINI_API_KEY,
@@ -3361,7 +3379,17 @@ async function startServer() {
     }
   });
 
-  app.post('/api/listings/sync', async (req, res) => {
+  app.post('/api/listings/sync', requireRoles('vendedor', 'revenda', 'admin'), async (req, res) => {
+    const truck = req.body?.truck as Partial<TruckItem> | undefined;
+    if (!truck || !truck.id || !truck.titulo) {
+      return res.status(400).json({ error: 'Dados do anúncio inválidos para sincronização.' });
+    }
+    const auth = verifySessionToken(req.headers.authorization || undefined);
+    if (!auth || (auth.role !== 'admin' && truck.user_id !== auth.uid)) {
+      return res.status(auth ? 403 : 401).json({
+        error: auth ? 'Você só pode sincronizar anúncios da sua própria conta.' : 'Sessão inválida.',
+      });
+    }
     const cfg = getServerSupabaseConfig();
     if (!cfg.configured || !cfg.client) {
       return res.json({
@@ -3369,11 +3397,6 @@ async function startServer() {
         mode: 'development',
         message: 'Em desenvolvimento: anúncio salvo localmente. Conecte o Supabase para sincronizar no banco oficial.',
       });
-    }
-
-    const truck = req.body?.truck as Partial<TruckItem> | undefined;
-    if (!truck || !truck.id || !truck.titulo) {
-      return res.status(400).json({ error: 'Dados do anúncio inválidos para sincronização.' });
     }
 
     try {
@@ -3537,7 +3560,7 @@ async function startServer() {
     };
   }
 
-  app.get('/api/broadcast/providers', async (_req, res) => {
+  app.get('/api/broadcast/providers', requireAdmin, async (_req, res) => {
     const cfg = getServerSupabaseConfig();
     const providers = getBroadcastProvidersConfig();
     let supabaseCampaignsTable: string | null = null;
@@ -3572,7 +3595,7 @@ async function startServer() {
     });
   });
 
-  app.get('/api/broadcast/state', async (_req, res) => {
+  app.get('/api/broadcast/state', requireAdmin, async (_req, res) => {
     const localStore = await readBroadcastStore();
     const cfg = getServerSupabaseConfig();
     let campaigns = localStore.campaigns;
@@ -3644,7 +3667,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/broadcast/campaigns', async (req, res) => {
+  app.post('/api/broadcast/campaigns', requireAdmin, async (req, res) => {
     const validated = validateCampaignInput(req.body);
     if (!validated.ok) {
       return res.status(400).json({ error: validated.error });
@@ -3686,7 +3709,7 @@ async function startServer() {
     }
   });
 
-  app.delete('/api/broadcast/campaigns/:id', async (req, res) => {
+  app.delete('/api/broadcast/campaigns/:id', requireAdmin, async (req, res) => {
     const rawId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
     if (!/^[a-zA-Z0-9_-]{3,80}$/.test(rawId)) {
       return res.status(400).json({ error: 'ID de campanha inválido.' });
@@ -3720,7 +3743,7 @@ async function startServer() {
     }
   });
 
-  app.put('/api/broadcast/banner', async (req, res) => {
+  app.put('/api/broadcast/banner', requireAdmin, async (req, res) => {
     const validated = validateGlobalBannerInput(req.body);
     if (!validated.ok) {
       return res.status(400).json({ error: validated.error });
@@ -3772,7 +3795,7 @@ async function startServer() {
     }
   });
 
-  app.put('/api/adsense/config', async (req, res) => {
+  app.put('/api/adsense/config', requireAdmin, async (req, res) => {
     const validated = validateAdSenseSettings(req.body);
     if (!validated.ok) {
       return res.status(400).json({ error: validated.error });
@@ -3903,7 +3926,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/broadcast/recipients', async (_req, res) => {
+  app.get('/api/broadcast/recipients', requireAdmin, async (_req, res) => {
     const cfg = getServerSupabaseConfig();
     if (!cfg.configured || !cfg.client) {
       return res.json({
@@ -3961,7 +3984,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/broadcast/send-email', async (req, res) => {
+  app.post('/api/broadcast/send-email', requireAdmin, async (req, res) => {
     const validated = validateEmailDispatchPayload(req.body);
     if (!validated.ok) {
       return res.status(400).json({ error: validated.error });
@@ -4041,7 +4064,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/broadcast/send-whatsapp', async (req, res) => {
+  app.post('/api/broadcast/send-whatsapp', requireAdmin, async (req, res) => {
     const validated = validateWhatsAppDispatchPayload(req.body);
     if (!validated.ok) {
       return res.status(400).json({ error: validated.error });
@@ -4187,7 +4210,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/broadcast/bulk-update-trucks', async (req, res) => {
+  app.post('/api/broadcast/bulk-update-trucks', requireAdmin, async (req, res) => {
     const validated = validateBulkTruckUpdateInput(req.body);
     if (!validated.ok) {
       return res.status(400).json({ error: validated.error });

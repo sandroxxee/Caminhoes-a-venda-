@@ -9,6 +9,16 @@ export interface AuthApiResponse {
   error?: string;
 }
 
+let serverAuthToken: string | null = null;
+
+export function setServerAuthToken(token: string | null): void {
+  serverAuthToken = token;
+}
+
+export function getServerAuthHeaders(): Record<string, string> {
+  return serverAuthToken ? { Authorization: `Bearer ${serverAuthToken}` } : {};
+}
+
 export async function registerAccountApi(
   payload: RegistrationPayloadInput
 ): Promise<AuthApiResponse> {

@@ -43,6 +43,7 @@ import { resolveNegotiationStateUpdate } from '../utils/truckEdit';
 import {
   loginAccountApi,
   registerAccountApi,
+  setServerAuthToken,
   updateMyProfileApi,
 } from '../services/authService';
 import {
@@ -197,7 +198,6 @@ interface FavoritesContextType {
 
 interface AppContextType {
   currentUser: UserProfile | null;
-  setCurrentUser: (user: UserProfile | null) => void;
   isAuthenticated: boolean;
   userRole: UserRole;
   accessMode: AccessMode;
@@ -303,8 +303,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const missingDefaults = INITIAL_USERS.filter((u) => !existingIds.has(u.id));
     return missingDefaults.length > 0 ? [...stored, ...missingDefaults] : stored;
   });
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(INITIAL_USERS[0]);
-  const [userRole, setUserRole] = useState<UserRole>('admin');
+  // A sessão começa sempre como visitante; privilégios só podem vir da autenticação.
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [userRole, setUserRole] = useState<UserRole>('comprador');
   // Security: Keep session bearer token strictly in memory (never localStorage/sessionStorage)
   const authTokenRef = useRef<string | null>(null);
   const initialCatalogBootRef = useRef<{
@@ -506,8 +507,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, []);
 
-  // Hydrate server-persisted campaigns & global promo banner so every device sees updates
+  // Hydrate privileged server state only after a server-authenticated admin session exists.
   useEffect(() => {
+    if (currentUser?.role !== 'admin' || !authTokenRef.current) return;
     let active = true;
     void fetchBroadcastState().then((remote) => {
       if (!active || !remote) return;
@@ -539,7 +541,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       active = false;
     };
-  }, []);
+  }, [currentUser]);
 
   // Idle-batched non-blocking persistence (zero main-thread jank on interactions)
   useEffect(() => {
@@ -650,6 +652,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const logout = useCallback(() => {
     const prevName = currentUserRef.current?.nome;
     authTokenRef.current = null;
+    setServerAuthToken(null);
     setCurrentUser(null);
     setUserRole('comprador');
     recordAudit('LOGOUT', `Sessão encerrada (${prevName || 'usuário'})`);
@@ -667,11 +670,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const switchRole = useCallback(
     (mode: AccessMode) => {
+      if (!import.meta.env.DEV) return;
       if (mode === 'visitante') {
         logout();
         return;
       }
       authTokenRef.current = null;
+      setServerAuthToken(null);
       setUserRole(mode);
       const list = usersRef.current;
       const matched =
@@ -698,6 +703,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       const newUser = resp.user;
       authTokenRef.current = resp.token || null;
+      setServerAuthToken(resp.token || null);
 
       setUsers((prev) => {
         const filtered = prev.filter((u) => u.email.toLowerCase() !== newUser.email.toLowerCase());
@@ -731,6 +737,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const apiResp = await loginAccountApi(normalizedEmail, senha);
       if (apiResp.user) {
         authTokenRef.current = apiResp.token || null;
+        setServerAuthToken(apiResp.token || null);
         setUsers((prev) => {
           const filtered = prev.filter((u) => u.id !== apiResp.user!.id && u.email.toLowerCase() !== apiResp.user!.email.toLowerCase());
           return [apiResp.user!, ...filtered];
@@ -746,8 +753,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const demoMatch = usersRef.current.find(
         (u) => u.email.toLowerCase() === normalizedEmail && u.ativo
       );
-      if (demoMatch && senha.trim().length >= 4) {
+      if (import.meta.env.DEV && demoMatch && senha.trim().length >= 4) {
         authTokenRef.current = null;
+        setServerAuthToken(null);
         setCurrentUser(demoMatch);
         setUserRole(demoMatch.role);
         recordAudit('LOGIN_DEMO', `Acesso ao perfil de demonstração: ${demoMatch.email} (${demoMatch.role})`);
@@ -793,6 +801,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         if (apiResp.token) {
           authTokenRef.current = apiResp.token;
+          setServerAuthToken(apiResp.token);
         }
         supabaseSynced = Boolean(apiResp.supabaseSynced);
         supabaseMessage = apiResp.supabaseMessage;
@@ -1476,8 +1485,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       preSupabaseSnapshotRef.current = null;
     } else {
       setTrucks(INITIAL_TRUCKS);
-      setCurrentUser(INITIAL_USERS[0]);
-      setUserRole('admin');
+      setCurrentUser(null);
+      setUserRole('comprador');
     }
     setSupabaseTestSession(null);
     showToast('Sessão de teste Supabase encerrada e catálogo original restaurado.', 'info');
@@ -1535,7 +1544,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const contextValue = useMemo<AppContextType>(
     () => ({
       currentUser,
-      setCurrentUser,
       isAuthenticated,
       userRole,
       accessMode,
@@ -1705,4 +1713,3 @@ export const useFavorites = () => {
   if (!context) throw new Error('useFavorites must be used within AppProvider');
   return context;
 };
-
