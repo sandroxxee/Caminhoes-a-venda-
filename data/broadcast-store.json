@@ -1,4 +1,48 @@
 {
   "campaigns": [],
-  "globalBanner": null
+  "globalBanner": null,
+  "adSenseConfig": {
+    "habilitado": true,
+    "publisherId": "",
+    "autoAds": true,
+    "modoPreviewAdmin": true,
+    "respeitarCookies": true,
+    "bloquearAnunciosEmDestaqueVip": true,
+    "slots": [
+      {
+        "id": "slot-listings-topo",
+        "nome": "Leaderboard Topo Listagem",
+        "slotId": "",
+        "placement": "listings_top",
+        "formato": "horizontal",
+        "layoutKey": "",
+        "fullWidthResponsive": true,
+        "ativo": true,
+        "ordem": 2,
+        "intervaloCards": 4,
+        "maxPorPagina": 1,
+        "rotuloPatrocinado": "Publicidade",
+        "categoriasAlvo": [],
+        "updated_at": "2026-11-25T15:18:37.070Z"
+      },
+      {
+        "id": "slot-home-destaques",
+        "nome": "Banner Home Pós-Destaques",
+        "slotId": "",
+        "placement": "home_between_sections",
+        "formato": "auto",
+        "layoutKey": "",
+        "fullWidthResponsive": true,
+        "ativo": true,
+        "ordem": 3,
+        "intervaloCards": 4,
+        "maxPorPagina": 1,
+        "rotuloPatrocinado": "Publicidade",
+        "categoriasAlvo": [],
+        "updated_at": "2026-11-25T15:18:37.070Z"
+      }
+    ],
+    "directSponsors": [],
+    "updated_at": "2026-11-25T15:18:37.070Z"
+  }
 }

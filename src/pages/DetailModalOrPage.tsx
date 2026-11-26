@@ -199,15 +199,26 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
             <span>{isFavorite ? 'Favoritado' : 'Favoritar'}</span>
           </button>
           {permissions.canUseMarketingTools && (
-            <button
-              type="button"
-              data-testid="open-og-card-modal-btn"
-              onClick={() => setShowOgModal(true)}
-              className="btn-modern-pill p-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap"
-            >
-              <ImageIcon className="w-4 h-4 text-emerald-500" />
-              <span>Cartão OG</span>
-            </button>
+            <>
+              <button
+                type="button"
+                data-testid="detail-open-creative-studio-btn"
+                onClick={() => navigate(`/painel/artes?truckId=${encodeURIComponent(truck.id)}`)}
+                className="btn-modern-cta p-2.5 bg-gradient-to-r from-[#1877f2] to-indigo-600 hover:from-[#0f5fc8] hover:to-indigo-500 text-white rounded-xl shadow-xs flex items-center gap-1.5 text-xs font-extrabold cursor-pointer whitespace-nowrap"
+              >
+                <Star className="w-4 h-4 text-[#fde047] fill-[#fde047]" />
+                <span>Artes &amp; Reels IA</span>
+              </button>
+              <button
+                type="button"
+                data-testid="open-og-card-modal-btn"
+                onClick={() => setShowOgModal(true)}
+                className="btn-modern-pill p-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap"
+              >
+                <ImageIcon className="w-4 h-4 text-emerald-500" />
+                <span>Cartão OG</span>
+              </button>
+            </>
           )}
           <button
             type="button"

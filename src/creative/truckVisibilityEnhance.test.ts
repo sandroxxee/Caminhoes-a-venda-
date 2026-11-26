@@ -9,6 +9,8 @@ import {
   getAttentionBadgeSpec,
   clampPhotoZoom,
   clampPhotoOffset,
+  sanitizePhotoAdjustment,
+  isCustomPhotoAdjustment,
 } from './truckVisibilityEnhance';
 import { CREATIVE_WORKSPACE_MODULES } from './creativeRegistry';
 
@@ -31,12 +33,22 @@ test('photo enhancement presets return valid CSS filters and safe framing clamps
   assert.match(computeTruckPhotoFilterCss('vibrante'), /saturate\(/);
   assert.match(computeTruckPhotoFilterCss('hdr-pesado'), /contrast\(/);
 
-  assert.equal(clampPhotoZoom(0.4), 1);
-  assert.equal(clampPhotoZoom(2.8), 1.45);
+  assert.equal(clampPhotoZoom(0.4), 0.65);
+  assert.equal(clampPhotoZoom(2.8), 2.2);
+  assert.equal(clampPhotoZoom(0.86), 0.86);
   assert.equal(clampPhotoZoom(1.2), 1.2);
-  assert.equal(clampPhotoOffset(-0.9), -0.25);
-  assert.equal(clampPhotoOffset(0.8), 0.25);
+  assert.equal(clampPhotoOffset(-0.9), -0.45);
+  assert.equal(clampPhotoOffset(0.8), 0.45);
   assert.equal(clampPhotoOffset(0.1), 0.1);
+
+  assert.deepEqual(sanitizePhotoAdjustment({ zoom: 0.2, offsetX: -1, offsetY: 0.12 }), {
+    zoom: 0.65,
+    offsetX: -0.45,
+    offsetY: 0.12,
+  });
+  assert.equal(isCustomPhotoAdjustment({ zoom: 1, offsetX: 0, offsetY: 0 }), false);
+  assert.equal(isCustomPhotoAdjustment({ zoom: 0.86, offsetX: 0, offsetY: 0 }), true);
+  assert.equal(isCustomPhotoAdjustment({ zoom: 1, offsetX: 0.1, offsetY: 0 }), true);
 });
 
 test('attention badge presets and creative workspace registry stay modular and offline-ready', () => {

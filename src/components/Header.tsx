@@ -13,6 +13,7 @@ import {
   Icon3DStore,
   Icon3DCreditCard,
   Icon3DMap,
+  Icon3DSparklesAI,
 } from './Icons3D';
 
 export const BrandTruckGraphic: React.FC<{ className?: string }> = memo(
@@ -57,7 +58,8 @@ export const Header: React.FC = memo(() => {
   const isPublish = cleanRoute === '/anunciar';
   const isFavorites = cleanRoute === '/painel/favoritos';
   const isLogin = cleanRoute === '/login';
-  const isPanel = (cleanRoute.startsWith('/painel') && !isFavorites) || cleanRoute === '/animar-video';
+  const isPanel = (cleanRoute.startsWith('/painel') && !isFavorites && cleanRoute !== '/painel/artes') || cleanRoute === '/animar-video';
+  const isCreativeStudio = cleanRoute === '/painel/artes';
   const isAdmin = cleanRoute.startsWith('/admin');
 
   const navItemClass = (active: boolean, gold = false) =>
@@ -250,7 +252,21 @@ export const Header: React.FC = memo(() => {
                 </button>
               )}
 
-              {/* Somente usuários logados veem Favoritos */}
+              {/* Somente usuários logados veem Favoritos e Estúdio de Artes & Reels IA */}
+              {permissions.isAuthenticated && (
+                <button
+                  type="button"
+                  data-testid="nav-artes-reels"
+                  onClick={() => navigate('/painel/artes')}
+                  onPointerEnter={() => prefetch('/painel/artes')}
+                  onFocus={() => prefetch('/painel/artes')}
+                  className={navItemClass(isCreativeStudio)}
+                >
+                  <Icon3DSparklesAI className="w-8 h-8 mb-0.5" />
+                  <span className="text-crisp whitespace-nowrap">Artes IA</span>
+                </button>
+              )}
+
               {permissions.canUseFavorites && (
                 <button
                   type="button"
@@ -387,6 +403,13 @@ export const Header: React.FC = memo(() => {
                 active: isCatalog,
                 show: true,
                 icon: <Icon3DCaminhoes className="w-8 h-6" />,
+              },
+              {
+                label: 'Artes & Reels IA',
+                path: '/painel/artes',
+                active: isCreativeStudio,
+                show: permissions.isAuthenticated,
+                icon: <Icon3DSparklesAI className="w-7 h-7" />,
               },
               {
                 label: 'Anunciar',

@@ -117,10 +117,12 @@ export const Home: React.FC = memo(() => {
       </section>
 
       {/* 8-CATEGORY BAR WITH METALLIC SVG ICONS */}
-      <CategoryRow />
+      <section className="cv-auto-categories">
+        <CategoryRow />
+      </section>
 
       {/* ANÚNCIOS EM DESTAQUE SECTION */}
-      <section className="site-container pt-7 space-y-5">
+      <section className="site-container pt-7 space-y-5 cv-auto-featured">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <ChevronsRight className="w-7 h-7 text-[#1d4ed8] dark:text-[#38bdf8] stroke-[3]" />
@@ -150,7 +152,7 @@ export const Home: React.FC = memo(() => {
       </section>
 
       {homeAdSlots.length > 0 && (
-        <section className="site-container pt-7 space-y-4">
+        <section className="site-container pt-7 space-y-4 cv-auto-ads">
           {homeAdSlots.slice(0, 2).map((slot) => (
             <AdSenseBannerSlot
               key={`home-${slot.id}`}

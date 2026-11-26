@@ -6,13 +6,23 @@ import { drawSmartCenteredPhoto } from './smartPhotoFraming';
 import {
   getTruckVisibilityModeSpec,
   computeTruckPhotoFilterCss,
-  clampPhotoZoom,
-  clampPhotoOffset,
-  drawAttentionRibbonBadge,
+  sanitizePhotoAdjustment,
+  getAttentionBadgeSpec,
   type TruckVisibilityMode,
   type PhotoEnhancementPreset,
   type AttentionBadgeId,
+  type PhotoFrameAdjustment,
 } from '../creative/truckVisibilityEnhance';
+import {
+  FONT_DISPLAY_HEAVY,
+  FONT_BODY,
+  fitTextSize,
+  fitTextWithEllipsis,
+  wrapBalancedTwoLines,
+  computeProportionalColWidths,
+  allocateHorizontalSlot,
+  drawRoundedRectPath,
+} from './canvasThemePrimitives';
 
 export interface VitrineHeadlineParts {
   brandLine: string;
@@ -60,9 +70,9 @@ export interface ConcessionariaVitrineRenderInput {
   photoZoom?: number;
   photoOffsetX?: number;
   photoOffsetY?: number;
+  heroAdjustment?: PhotoFrameAdjustment;
+  extraPhotoAdjustments?: PhotoFrameAdjustment[];
 }
-
-const FONT_DISPLAY = '"Plus Jakarta Sans", "Outfit", "Manrope", system-ui, -apple-system, sans-serif';
 
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
@@ -72,18 +82,7 @@ function drawRoundedRect(
   h: number,
   r: number
 ): void {
-  const radius = Math.max(0, Math.min(r, w / 2, h / 2));
-  ctx.beginPath();
-  ctx.moveTo(x + radius, y);
-  ctx.lineTo(x + w - radius, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
-  ctx.lineTo(x + w, y + h - radius);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
-  ctx.lineTo(x + radius, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
-  ctx.lineTo(x, y + radius);
-  ctx.quadraticCurveTo(x, y, x + radius, y);
-  ctx.closePath();
+  drawRoundedRectPath(ctx, x, y, w, h, r);
 }
 
 function drawCoverImage(
@@ -106,39 +105,6 @@ function drawCoverImage(
     zoom,
     filterCss,
   });
-}
-
-function wrapLines(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number,
-  maxLines: number
-): string[] {
-  const words = text.trim().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return [];
-  const lines: string[] = [];
-  let current = words[0];
-
-  for (let i = 1; i < words.length; i++) {
-    const candidate = `${current} ${words[i]}`;
-    if (ctx.measureText(candidate).width <= maxWidth) {
-      current = candidate;
-    } else {
-      lines.push(current);
-      current = words[i];
-      if (lines.length >= maxLines - 1) {
-        const rest = [current, ...words.slice(i + 1)].join(' ');
-        let trimmed = rest;
-        while (trimmed.length > 3 && ctx.measureText(`${trimmed}…`).width > maxWidth) {
-          trimmed = trimmed.slice(0, -1).trimEnd();
-        }
-        lines.push(trimmed === rest ? rest : `${trimmed}…`);
-        return lines;
-      }
-    }
-  }
-  lines.push(current);
-  return lines.slice(0, maxLines);
 }
 
 function drawCheckCircleIcon(
@@ -196,7 +162,6 @@ function drawTrustFooterIcon(
   const r = size * 0.5;
 
   if (kind === 'handshake') {
-    // Bold golden dealership handshake icon
     ctx.beginPath();
     ctx.moveTo(-r * 0.92, -r * 0.05);
     ctx.lineTo(-r * 0.46, -r * 0.48);
@@ -218,7 +183,6 @@ function drawTrustFooterIcon(
     ctx.lineTo(r * 0.52, r * 0.14);
     ctx.stroke();
   } else if (kind === 'shield') {
-    // Bold golden verified shield with checkmark
     ctx.beginPath();
     ctx.moveTo(0, -r * 0.88);
     ctx.lineTo(r * 0.72, -r * 0.56);
@@ -236,7 +200,6 @@ function drawTrustFooterIcon(
     ctx.lineTo(r * 0.36, -r * 0.24);
     ctx.stroke();
   } else {
-    // Golden national coverage map pin with ring base
     ctx.beginPath();
     ctx.arc(0, -r * 0.26, r * 0.5, Math.PI, 0, false);
     ctx.quadraticCurveTo(r * 0.5, r * 0.22, 0, r * 0.68);
@@ -272,14 +235,12 @@ function drawWhatsAppBubbleIcon(
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // Outer WhatsApp speech bubble with bottom-left tail
   ctx.beginPath();
   ctx.arc(0, 0, radius * 0.84, Math.PI * 0.82, Math.PI * 2.58, false);
   ctx.lineTo(-radius * 0.88, radius * 0.86);
   ctx.closePath();
   ctx.stroke();
 
-  // Inner telephone handset
   ctx.beginPath();
   ctx.moveTo(-radius * 0.34, -radius * 0.36);
   ctx.quadraticCurveTo(-radius * 0.44, -radius * 0.02, -radius * 0.1, radius * 0.26);
@@ -323,8 +284,8 @@ function drawStickerLogo(
     y + size * 0.52,
     size * 0.58
   );
-  glow.addColorStop(0, `${goldLight}30`);
-  glow.addColorStop(0.65, 'rgba(56, 189, 248, 0.12)');
+  glow.addColorStop(0, `${goldLight}35`);
+  glow.addColorStop(0.65, 'rgba(56, 189, 248, 0.16)');
   glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = glow;
   ctx.fillRect(x - size * 0.08, y - size * 0.08, size * 1.16, size * 1.16);
@@ -367,9 +328,38 @@ function drawFallbackTruckMark(
   ctx.restore();
 }
 
+function drawQrSparks(
+  ctx: CanvasRenderingContext2D,
+  rightX: number,
+  centerY: number,
+  size: number,
+  goldLight: string
+): void {
+  ctx.save();
+  ctx.strokeStyle = goldLight;
+  ctx.lineWidth = Math.max(2, size * 0.1);
+  ctx.lineCap = 'round';
+  const rays = [
+    { angle: -0.52, r0: 0.14, r1: 0.44 },
+    { angle: -0.14, r0: 0.16, r1: 0.54 },
+    { angle: 0.24, r0: 0.16, r1: 0.48 },
+    { angle: 0.62, r0: 0.14, r1: 0.4 },
+  ];
+  for (const r of rays) {
+    ctx.beginPath();
+    ctx.moveTo(rightX + Math.cos(r.angle) * size * r.r0, centerY + Math.sin(r.angle) * size * r.r0);
+    ctx.lineTo(rightX + Math.cos(r.angle) * size * r.r1, centerY + Math.sin(r.angle) * size * r.r1);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 /**
- * Renders the flagship Multi-Photo Brazilian Dealership Poster ("Concessionária Vitrine")
- * calibrated seamlessly across 1:1 (1080×1080), 4:5 (1080×1350), and 9:16 (1080×1920).
+ * Renders the flagship Dealership Poster ("Concessionária Premium")
+ * calibrated seamlessly across 1:1 (1080×1080), 4:5 (1080×1350), and 9:16 (1080×1920):
+ * sweeping curved royal-blue header, Outfit 900 typography, floating slanted status pill,
+ * clean 3-thumb gallery, proportional gold-icon spec bar, folded slanted gold price ribbon,
+ * floating right value lockup, emerald WhatsApp CTA + QR spark card, and 3-pillar trust bar.
  */
 export function drawConcessionariaVitrinePoster(
   ctx: CanvasRenderingContext2D,
@@ -399,78 +389,85 @@ export function drawConcessionariaVitrinePoster(
 
   const visMode = getTruckVisibilityModeSpec(input.visibilityMode);
   const photoFilterCss = computeTruckPhotoFilterCss(input.photoEnhancement);
-  const userZoom = clampPhotoZoom(input.photoZoom);
-  const userOffsetX = clampPhotoOffset(input.photoOffsetX);
-  const userOffsetY = clampPhotoOffset(input.photoOffsetY);
+  const heroAdj = sanitizePhotoAdjustment(
+    input.heroAdjustment ?? {
+      zoom: input.photoZoom,
+      offsetX: input.photoOffsetX,
+      offsetY: input.photoOffsetY,
+    }
+  );
 
-  // Calibrated vertical zone budgets per aspect ratio (zero overlap, maximum photo presence)
-  const baseHeaderH = isVertical ? s(208) : isPortrait ? s(156) : s(126);
-  const headerH = Math.round(baseHeaderH * visMode.headerScale);
-  const footerH = isVertical ? s(144) : isPortrait ? s(106) : s(94);
-  const ctaH = isVertical ? s(166) : isPortrait ? s(126) : s(104);
+  // Calibrated vertical zone budgets across 1:1, 4:5, and 9:16
+  const baseHeaderH = isVertical ? s(192) : isPortrait ? s(146) : s(118);
+  const headerH = Math.round(baseHeaderH * (visMode.id === 'foco-caminhao' ? 0.9 : 1));
+  const curveDrop = Math.round(headerH * 0.14);
+  const footerH = isVertical ? s(110) : isPortrait ? s(84) : s(70);
+  const ctaH = isVertical ? s(134) : isPortrait ? s(98) : s(78);
   const priceRowH = hasPrice
     ? isVertical
-      ? s(166)
+      ? s(148)
       : isPortrait
-        ? s(124)
-        : s(102)
+        ? s(108)
+        : s(86)
     : isVertical
       ? s(66)
       : isPortrait
-        ? s(52)
-        : s(44);
-  const specBarH = isVertical ? s(96) : isPortrait ? s(72) : s(58);
+        ? s(50)
+        : s(42);
+  const specBarH = isVertical ? s(84) : isPortrait ? s(64) : s(50);
   const thumbH = hasThumbs
     ? isVertical
-      ? s(204)
+      ? s(180)
       : isPortrait
-        ? s(148)
-        : s(120)
+        ? s(130)
+        : s(100)
     : 0;
+  const titleDockH = isVertical ? s(144) : isPortrait ? s(112) : s(94);
 
-  const gapFooter = isVertical ? s(22) : isPortrait ? s(14) : s(10);
-  const gapCta = isVertical ? s(24) : isPortrait ? s(16) : s(12);
-  const gapPrice = isVertical ? s(24) : isPortrait ? s(16) : s(12);
-  const gapSpec = isVertical ? s(18) : isPortrait ? s(12) : s(10);
-  const gapThumb = hasThumbs ? (isVertical ? s(14) : s(10)) : 0;
+  const gapFooter = isVertical ? s(14) : isPortrait ? s(10) : s(8);
+  const gapCta = isVertical ? s(16) : isPortrait ? s(12) : s(8);
+  const gapPrice = isVertical ? s(16) : isPortrait ? s(12) : s(8);
+  const gapSpec = isVertical ? s(14) : isPortrait ? s(10) : s(8);
+  const gapThumb = hasThumbs ? (isVertical ? s(14) : isPortrait ? s(10) : s(8)) : 0;
+  const gapTitle = isVertical ? s(10) : s(6);
 
   const footerTopY = height - footerH;
   const ctaY = footerTopY - gapFooter - ctaH;
   const priceY = ctaY - gapCta - priceRowH;
   const specY = priceY - gapPrice - specBarH;
   const thumbY = hasThumbs ? specY - gapSpec - thumbH : specY - gapSpec;
-  const heroBottomY = hasThumbs ? thumbY - gapThumb : specY - gapSpec;
-  const heroTopY = Math.round(headerH * 0.84);
+  const titleTopY = (hasThumbs ? thumbY - gapThumb : specY - gapSpec) - titleDockH;
+  const heroBottomY = titleTopY - gapTitle;
+  const heroTopY = headerH - Math.round(curveDrop * 0.72);
   const heroH = Math.max(s(240), heroBottomY - heroTopY);
 
   ctx.save();
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
 
-  // 1. Deep Royal-Navy Metallic Canvas Backdrop
+  // 1. Deep Midnight-Royal Navy Backdrop
   const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
-  bgGrad.addColorStop(0, '#02091c');
-  bgGrad.addColorStop(0.55, '#041436');
-  bgGrad.addColorStop(0.84, '#051a45');
-  bgGrad.addColorStop(1, '#020b20');
+  bgGrad.addColorStop(0, '#030b1f');
+  bgGrad.addColorStop(0.5, '#071a42');
+  bgGrad.addColorStop(1, '#02091a');
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, width, height);
 
-  // Ambient cobalt radial showroom glow in lower panel
+  // Subtle vibrant cobalt showroom aura behind lower dock
   const lowerGlow = ctx.createRadialGradient(
-    width * 0.45,
-    priceY + priceRowH * 0.5,
+    width * 0.42,
+    priceY + priceRowH * 0.45,
     s(30),
-    width * 0.45,
-    priceY + priceRowH * 0.5,
-    width * 0.65
+    width * 0.42,
+    priceY + priceRowH * 0.45,
+    width * 0.72
   );
   lowerGlow.addColorStop(0, 'rgba(37, 99, 235, 0.34)');
-  lowerGlow.addColorStop(1, 'rgba(2, 9, 28, 0)');
+  lowerGlow.addColorStop(1, 'rgba(2, 9, 26, 0)');
   ctx.fillStyle = lowerGlow;
   ctx.fillRect(0, heroBottomY, width, height - heroBottomY);
 
-  // 2. Full-Bleed Hero Truck Photo Stage (Smart subject centering + VW 17250 framing)
+  // 2. Hero Truck Photo Stage (drawn cleanly behind the sweeping header curve edge)
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, heroTopY, width, heroH);
@@ -484,423 +481,533 @@ export function drawConcessionariaVitrinePoster(
       width,
       heroH,
       'hero',
-      0.04 + userOffsetX,
-      (hasThumbs ? -0.04 : -0.02) + userOffsetY,
-      userZoom,
+      heroAdj.offsetX,
+      heroAdj.offsetY,
+      heroAdj.zoom,
       photoFilterCss
     );
-    // Optional showroom spotlight rim glow for high-attention feed impact
     if (visMode.spotlightStrength > 0) {
       const spotGrad = ctx.createRadialGradient(
-        width * 0.56,
-        heroTopY + heroH * 0.44,
+        width * 0.52,
+        heroTopY + heroH * 0.48,
         s(30),
-        width * 0.56,
-        heroTopY + heroH * 0.44,
-        width * 0.62
+        width * 0.52,
+        heroTopY + heroH * 0.48,
+        width * 0.65
       );
-      spotGrad.addColorStop(0, `rgba(255, 255, 255, ${(visMode.spotlightStrength * 0.36).toFixed(3)})`);
+      spotGrad.addColorStop(0, `rgba(255, 255, 255, ${(visMode.spotlightStrength * 0.2).toFixed(3)})`);
       spotGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
       ctx.fillStyle = spotGrad;
       ctx.fillRect(0, heroTopY, width, heroH);
     }
-    // Subtle dark-navy bottom vignette calibrated by visibility mode
-    const botVigH = Math.round(heroH * (visMode.id === 'foco-caminhao' ? 0.24 : 0.34));
-    const botVig = ctx.createLinearGradient(0, heroBottomY - botVigH, 0, heroBottomY);
-    botVig.addColorStop(0, 'rgba(2, 11, 30, 0)');
-    botVig.addColorStop(1, `rgba(2, 11, 30, ${visMode.vignetteAlpha.toFixed(2)})`);
-    ctx.fillStyle = botVig;
-    ctx.fillRect(0, heroBottomY - botVigH, width, botVigH);
+    // Subtle dark gradient along bottom edge of photo into title dock
+    const botFeather = ctx.createLinearGradient(0, heroBottomY - s(54), 0, heroBottomY);
+    botFeather.addColorStop(0, 'rgba(2, 10, 28, 0)');
+    botFeather.addColorStop(1, 'rgba(2, 10, 28, 0.76)');
+    ctx.fillStyle = botFeather;
+    ctx.fillRect(0, heroBottomY - s(54), width, s(54));
   } else {
     const phGrad = ctx.createLinearGradient(0, heroTopY, width, heroBottomY);
-    phGrad.addColorStop(0, '#0f2854');
-    phGrad.addColorStop(1, '#06132b');
+    phGrad.addColorStop(0, '#0f2d66');
+    phGrad.addColorStop(1, '#061534');
     ctx.fillStyle = phGrad;
     ctx.fillRect(0, heroTopY, width, heroH);
   }
   ctx.restore();
 
-  // Crisp subtle navy/gold edge separator below Hero Photo
+  // Subtle metallic hairline between photo & title dock
   const heroSepGrad = ctx.createLinearGradient(0, heroBottomY, width, heroBottomY);
   heroSepGrad.addColorStop(0, goldLight);
-  heroSepGrad.addColorStop(0.45, 'rgba(56, 189, 248, 0.7)');
-  heroSepGrad.addColorStop(1, 'rgba(37, 99, 235, 0.35)');
+  heroSepGrad.addColorStop(0.55, 'rgba(56, 189, 248, 0.78)');
+  heroSepGrad.addColorStop(1, 'rgba(37, 99, 235, 0.28)');
   ctx.fillStyle = heroSepGrad;
-  ctx.fillRect(0, heroBottomY - Math.max(2, s(3.5)), width, Math.max(2, s(3.5)));
+  ctx.fillRect(0, heroBottomY - Math.max(2, s(2.5)), width, Math.max(2, s(2.5)));
 
-  // 3. Curved Royal-Navy Metallic Header (Overlaps top edge of Hero Photo gracefully)
+  // 3. Signature Curved Royal-Blue Dealership Header + Cobalt Radial Glow + Gold Curve Rim
+  const buildHeaderWavePath = (dropDelta = 0) => {
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(width, 0);
+    ctx.lineTo(width, headerH - Math.round(curveDrop * 0.55) + dropDelta);
+    ctx.bezierCurveTo(
+      width * 0.66,
+      headerH + curveDrop + dropDelta,
+      width * 0.34,
+      headerH + Math.round(curveDrop * 0.35) + dropDelta,
+      0,
+      headerH - Math.round(curveDrop * 0.72) + dropDelta
+    );
+    ctx.closePath();
+  };
+
   ctx.save();
-  const headerLeftDrop = headerH;
-  const headerRightDrop = Math.round(headerH * 0.87);
-
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(width, 0);
-  ctx.lineTo(width, headerRightDrop);
-  ctx.quadraticCurveTo(width * 0.52, headerLeftDrop + s(16), 0, headerLeftDrop);
-  ctx.closePath();
-
-  const headerGrad = ctx.createLinearGradient(0, 0, width, headerLeftDrop);
-  headerGrad.addColorStop(0, '#020b24');
-  headerGrad.addColorStop(0.52, '#061d4e');
-  headerGrad.addColorStop(1, '#031130');
-  ctx.fillStyle = headerGrad;
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+  ctx.shadowBlur = s(18);
+  ctx.shadowOffsetY = s(6);
+  buildHeaderWavePath(0);
+  const hdrGrad = ctx.createLinearGradient(0, 0, width, headerH);
+  hdrGrad.addColorStop(0, '#041232');
+  hdrGrad.addColorStop(0.45, '#0b3286');
+  hdrGrad.addColorStop(1, '#05153b');
+  ctx.fillStyle = hdrGrad;
   ctx.fill();
+  ctx.restore();
 
-  // Signature glowing cobalt diagonal metallic light beam across top header (matches reference!)
+  // Inner header lighting (vibrant cobalt halo + sleek angled light ray)
   ctx.save();
+  buildHeaderWavePath(0);
   ctx.clip();
-  const beamGrad = ctx.createLinearGradient(width * 0.56, 0, width * 0.78, headerLeftDrop);
+
+  const headerGlow = ctx.createRadialGradient(
+    width * 0.42,
+    headerH * 0.45,
+    s(12),
+    width * 0.42,
+    headerH * 0.45,
+    width * 0.5
+  );
+  headerGlow.addColorStop(0, 'rgba(59, 130, 246, 0.55)');
+  headerGlow.addColorStop(1, 'rgba(59, 130, 246, 0)');
+  ctx.fillStyle = headerGlow;
+  ctx.fillRect(0, 0, width, headerH + curveDrop);
+
+  const beamGrad = ctx.createLinearGradient(width * 0.48, 0, width * 0.78, headerH);
   beamGrad.addColorStop(0, 'rgba(56, 189, 248, 0)');
-  beamGrad.addColorStop(0.45, 'rgba(37, 99, 235, 0.55)');
-  beamGrad.addColorStop(0.55, 'rgba(96, 165, 250, 0.65)');
+  beamGrad.addColorStop(0.5, 'rgba(147, 197, 253, 0.16)');
   beamGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
   ctx.fillStyle = beamGrad;
   ctx.beginPath();
-  ctx.moveTo(width * 0.64, 0);
-  ctx.lineTo(width * 0.80, 0);
-  ctx.lineTo(width * 0.62, headerLeftDrop + s(24));
-  ctx.lineTo(width * 0.46, headerLeftDrop + s(24));
+  ctx.moveTo(width * 0.58, 0);
+  ctx.lineTo(width * 0.74, 0);
+  ctx.lineTo(width * 0.62, headerH + curveDrop);
+  ctx.lineTo(width * 0.46, headerH + curveDrop);
   ctx.closePath();
   ctx.fill();
   ctx.restore();
 
-  // Luminous sky-white rim along the curved header bottom edge
-  ctx.strokeStyle = 'rgba(147, 197, 253, 0.72)';
-  ctx.lineWidth = Math.max(2, s(3.2));
+  // Crisp glowing golden-to-cyan curve rim along header bottom
+  ctx.save();
   ctx.beginPath();
-  ctx.moveTo(0, headerLeftDrop);
-  ctx.quadraticCurveTo(width * 0.52, headerLeftDrop + s(16), width, headerRightDrop);
+  ctx.moveTo(0, headerH - Math.round(curveDrop * 0.72));
+  ctx.bezierCurveTo(
+    width * 0.34,
+    headerH + Math.round(curveDrop * 0.35),
+    width * 0.66,
+    headerH + curveDrop,
+    width,
+    headerH - Math.round(curveDrop * 0.55)
+  );
+  const arcStroke = ctx.createLinearGradient(0, headerH, width, headerH);
+  arcStroke.addColorStop(0, goldLight);
+  arcStroke.addColorStop(0.52, '#fef08a');
+  arcStroke.addColorStop(1, 'rgba(56, 189, 248, 0.85)');
+  ctx.strokeStyle = arcStroke;
+  ctx.lineWidth = Math.max(2.5, s(3.6));
   ctx.stroke();
   ctx.restore();
 
-  // 3A. Header Left: Official 3D Die-Cut Truck + Brazil Map Sticker Logo + Sculpted Brand Wordmark
-  const logoSize = isVertical ? s(188) : isPortrait ? s(142) : s(114);
-  const logoX = s(18);
-  const logoY = Math.round((headerH - logoSize) * 0.46);
+  // 3A. Header Left: 3D Truck+Brazil Sticker Logo + Heavy Italicized Wordmark
+  const logoSize = Math.round(headerH * 0.76);
+  const logoX = pad;
+  const logoY = Math.round((headerH - logoSize) * 0.44);
 
   if (input.customLogoImg) {
-    const cBox = Math.round(logoSize * 0.84);
-    const cY = logoY + Math.round((logoSize - cBox) / 2);
+    const cBox = Math.round(logoSize * 0.88);
+    const cY = Math.round((headerH - cBox) * 0.44);
     ctx.save();
-    drawRoundedRect(ctx, logoX + s(6), cY, cBox, cBox, s(18));
+    drawRoundedRect(ctx, logoX, cY, cBox, cBox, s(14));
     ctx.clip();
-    drawCoverImage(ctx, input.customLogoImg, logoX + s(6), cY, cBox, cBox, 'thumbnail');
+    drawCoverImage(ctx, input.customLogoImg, logoX, cY, cBox, cBox, 'thumbnail');
     ctx.restore();
-    drawRoundedRect(ctx, logoX + s(6), cY, cBox, cBox, s(18));
-    ctx.strokeStyle = 'rgba(250, 204, 21, 0.65)';
-    ctx.lineWidth = Math.max(2, s(2.5));
+    drawRoundedRect(ctx, logoX, cY, cBox, cBox, s(14));
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.62)';
+    ctx.lineWidth = Math.max(1.5, s(2));
     ctx.stroke();
   } else if (input.brandLogoImg) {
     drawStickerLogo(ctx, input.brandLogoImg, logoX, logoY, logoSize, goldLight);
   } else {
-    drawFallbackTruckMark(ctx, logoX + s(8), logoY + s(8), Math.round(logoSize * 0.86), goldLight);
+    drawFallbackTruckMark(ctx, logoX, logoY + s(4), Math.round(logoSize * 0.9), goldLight);
   }
 
-  const wmX = logoX + logoSize + s(12);
-  const rightColLeft = Math.round(width * 0.655);
-  const wmMaxW = Math.max(s(190), rightColLeft - wmX - s(16));
-  let wmFont1 = isVertical ? s(62) : isPortrait ? s(46) : s(37);
-  let wmFont2 = isVertical ? s(64) : isPortrait ? s(48) : s(38);
-  const subFont = isVertical ? s(24) : isPortrait ? s(18) : s(14.5);
-  const wmTopY = isVertical ? s(22) : isPortrait ? s(15) : s(11);
+  const wmX = logoX + logoSize + s(14);
+  const rightLockupReserve = Math.round(width * 0.31);
+  const { availableWidth: wmAvailW } = allocateHorizontalSlot(
+    wmX,
+    rightLockupReserve + pad,
+    width,
+    s(14)
+  );
+  const wmMaxW = Math.max(s(170), wmAvailW);
+  const startWm1 = isVertical ? s(50) : isPortrait ? s(39) : s(32);
+  const startWm2 = isVertical ? s(54) : isPortrait ? s(42) : s(34);
+  const subFont = isVertical ? s(19) : isPortrait ? s(15) : s(12.5);
+
+  const hasLine2 = Boolean(input.wordmark.line2?.trim());
+  const fittedWm1 = fitTextSize(
+    ctx,
+    input.wordmark.line1,
+    wmMaxW,
+    startWm1,
+    s(19),
+    900,
+    true,
+    FONT_DISPLAY_HEAVY
+  );
+  const fittedWm2 = hasLine2
+    ? fitTextSize(ctx, input.wordmark.line2, wmMaxW, startWm2, s(19), 900, true, FONT_DISPLAY_HEAVY)
+    : 0;
+
+  const blockH = hasLine2
+    ? Math.round(fittedWm1 * 0.94 + fittedWm2 * 0.98 + subFont * 1.32)
+    : Math.round(fittedWm1 * 1.08 + subFont * 1.32);
+  const wmTopY = Math.max(s(8), Math.round((headerH - blockH) * 0.44));
 
   ctx.save();
   ctx.textBaseline = 'top';
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
-  ctx.shadowBlur = s(10);
-  ctx.shadowOffsetY = s(4);
+  ctx.textAlign = 'left';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+  ctx.shadowBlur = s(6);
+  ctx.shadowOffsetY = s(2);
 
-  const l1Grad = ctx.createLinearGradient(wmX, wmTopY, wmX, wmTopY + wmFont1);
-  l1Grad.addColorStop(0, '#ffffff');
-  l1Grad.addColorStop(1, '#e2e8f0');
-  ctx.fillStyle = l1Grad;
-  ctx.font = `italic 900 ${wmFont1}px ${FONT_DISPLAY}`;
-  while (wmFont1 > s(22) && ctx.measureText(input.wordmark.line1).width > wmMaxW) {
-    wmFont1 -= 2;
-    ctx.font = `italic 900 ${wmFont1}px ${FONT_DISPLAY}`;
-  }
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `italic 900 ${fittedWm1}px ${FONT_DISPLAY_HEAVY}`;
   ctx.fillText(input.wordmark.line1, wmX, wmTopY);
 
-  if (input.wordmark.line2) {
-    const l2Y = wmTopY + Math.round(wmFont1 * 0.94);
-    ctx.font = `italic 900 ${wmFont2}px ${FONT_DISPLAY}`;
-    while (wmFont2 > s(22) && ctx.measureText(input.wordmark.line2).width > wmMaxW) {
-      wmFont2 -= 2;
-      ctx.font = `italic 900 ${wmFont2}px ${FONT_DISPLAY}`;
-    }
-    const l2Grad = ctx.createLinearGradient(wmX, l2Y, wmX, l2Y + wmFont2);
-    l2Grad.addColorStop(0, '#fef08a');
+  if (hasLine2) {
+    const l2Y = wmTopY + Math.round(fittedWm1 * 0.92);
+    ctx.font = `italic 900 ${fittedWm2}px ${FONT_DISPLAY_HEAVY}`;
+    const l2Grad = ctx.createLinearGradient(wmX, l2Y, wmX, l2Y + fittedWm2);
+    l2Grad.addColorStop(0, '#fef9c3');
     l2Grad.addColorStop(0.5, goldLight);
     l2Grad.addColorStop(1, goldDeep);
     ctx.fillStyle = l2Grad;
     ctx.fillText(input.wordmark.line2, wmX, l2Y);
   }
 
-  ctx.shadowBlur = s(5);
-  ctx.shadowOffsetY = s(2);
-  ctx.fillStyle = '#f1f5f9';
-  ctx.font = `italic 700 ${subFont}px ${FONT_DISPLAY}`;
   const subY =
     wmTopY +
-    (input.wordmark.line2
-      ? Math.round(wmFont1 * 0.94) + Math.round(wmFont2 * 1.04)
-      : Math.round(wmFont1 * 1.15));
-  ctx.fillText('Compra • Venda • Troca', wmX + s(2), subY);
+    (hasLine2
+      ? Math.round(fittedWm1 * 0.92 + fittedWm2 * 1.0)
+      : Math.round(fittedWm1 * 1.08));
+  ctx.fillStyle = '#e2e8f0';
+  const subFitted = fitTextSize(
+    ctx,
+    'Compra • Venda • Troca',
+    wmMaxW,
+    subFont,
+    s(10.5),
+    700,
+    true,
+    FONT_BODY
+  );
+  ctx.font = `italic 700 ${subFitted}px ${FONT_BODY}`;
+  ctx.fillText('Compra • Venda • Troca', wmX, subY);
   ctx.restore();
 
-  // 3B. Header Right: "As melhores ofertas do Brasil!" + Curved Golden Swoosh
-  const trCenterX = Math.round(width * 0.835);
-  const trFont1 = isVertical ? s(31) : isPortrait ? s(24) : s(19.5);
-  const trFont2 = isVertical ? s(34) : isPortrait ? s(26) : s(21);
-  const trTopY = isVertical ? s(34) : isPortrait ? s(24) : s(17);
-
-  ctx.save();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'top';
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
-  ctx.shadowBlur = s(8);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = `italic 800 ${trFont1}px ${FONT_DISPLAY}`;
-  ctx.fillText('As melhores', trCenterX, trTopY);
-  ctx.fillStyle = goldLight;
-  ctx.font = `italic 900 ${trFont2}px ${FONT_DISPLAY}`;
-  ctx.fillText('ofertas do Brasil!', trCenterX, trTopY + Math.round(trFont1 * 1.08));
-
-  // Sweeping golden swoosh arc right under "ofertas do Brasil!"
-  const swY = trTopY + Math.round(trFont1 * 1.08) + Math.round(trFont2 * 1.24);
-  const swGrad = ctx.createLinearGradient(width * 0.69, swY, width * 0.97, swY - s(16));
-  swGrad.addColorStop(0, goldDeep);
-  swGrad.addColorStop(0.5, goldLight);
-  swGrad.addColorStop(1, '#fef08a');
-  ctx.fillStyle = swGrad;
-  ctx.beginPath();
-  ctx.moveTo(width * 0.695, swY + s(12));
-  ctx.quadraticCurveTo(width * 0.83, swY - s(16), width * 0.97, swY - s(8));
-  ctx.quadraticCurveTo(width * 0.835, swY - s(4), width * 0.705, swY + s(22));
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-
-  // 4. Top-Left Golden Ribbon Badge ("✓ PRONTO PARA RODAR") inside Hero Photo
-  if (input.showBadge && input.badgeText.trim()) {
-    const label = input.badgeText.trim().toUpperCase();
-    const badgeH = isVertical ? s(68) : isPortrait ? s(54) : s(44);
-    const badgeX = s(22);
-    const badgeY = headerLeftDrop + (isVertical ? s(26) : isPortrait ? s(18) : s(14));
-    const badgeFont = Math.round(badgeH * 0.44);
-    const circleR = Math.round(badgeH * 0.36);
-
-    ctx.save();
-    ctx.font = `italic 900 ${badgeFont}px ${FONT_DISPLAY}`;
-    const textW = ctx.measureText(label).width;
-    const slant = Math.round(badgeH * 0.34);
-    const pillPadL = Math.round(badgeH * 0.16);
-    const badgeW = Math.min(
-      width * 0.62,
-      pillPadL + circleR * 2 + Math.round(badgeH * 0.24) + textW + slant + Math.round(badgeH * 0.34)
+  // 3B. Header Right: Angled Editorial Tagline with Curved Gold Underline Swoosh (matches reference)
+  {
+    const rightCenterX = width - pad - Math.round(rightLockupReserve * 0.46);
+    const rightCenterY = Math.round(headerH * 0.46);
+    const maxRWidth = rightLockupReserve - s(10);
+    const rF1 = fitTextSize(
+      ctx,
+      'As melhores',
+      maxRWidth,
+      isVertical ? s(29) : isPortrait ? s(23) : s(19),
+      s(12),
+      800,
+      true,
+      FONT_DISPLAY_HEAVY
+    );
+    const rF2 = fitTextSize(
+      ctx,
+      'ofertas do Brasil!',
+      maxRWidth,
+      isVertical ? s(31) : isPortrait ? s(24) : s(20),
+      s(12.5),
+      900,
+      true,
+      FONT_DISPLAY_HEAVY
     );
 
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
-    ctx.shadowBlur = s(16);
-    ctx.shadowOffsetY = s(5);
+    ctx.save();
+    ctx.translate(rightCenterX, rightCenterY);
+    ctx.rotate((-3 * Math.PI) / 180);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
+    ctx.shadowBlur = s(6);
+    ctx.shadowOffsetY = s(2);
 
-    const bGrad = ctx.createLinearGradient(badgeX, badgeY, badgeX + badgeW, badgeY + badgeH);
-    bGrad.addColorStop(0, '#fef08a');
-    bGrad.addColorStop(0.45, goldLight);
-    bGrad.addColorStop(1, goldDeep);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `italic 800 ${rF1}px ${FONT_DISPLAY_HEAVY}`;
+    ctx.fillText('As melhores', 0, -Math.round(rF2 * 0.62));
 
-    const leftRad = badgeH * 0.5;
+    ctx.fillStyle = goldLight;
+    ctx.font = `italic 900 ${rF2}px ${FONT_DISPLAY_HEAVY}`;
+    ctx.fillText('ofertas do Brasil!', 0, Math.round(rF2 * 0.34));
+
+    // Curved gold swoosh underline beneath tagline
+    const arcW = Math.min(maxRWidth * 0.94, ctx.measureText('ofertas do Brasil!').width * 1.04);
+    const arcY = Math.round(rF2 * 1.02);
+    ctx.shadowBlur = 0;
+    const swGrad = ctx.createLinearGradient(-arcW / 2, arcY, arcW / 2, arcY);
+    swGrad.addColorStop(0, goldDeep);
+    swGrad.addColorStop(0.5, '#fef08a');
+    swGrad.addColorStop(1, goldLight);
+    ctx.strokeStyle = swGrad;
+    ctx.lineWidth = Math.max(2.5, s(4.5));
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(badgeX + leftRad, badgeY);
-    ctx.lineTo(badgeX + badgeW, badgeY);
-    ctx.lineTo(badgeX + badgeW - slant, badgeY + badgeH);
-    ctx.lineTo(badgeX + leftRad, badgeY + badgeH);
-    ctx.arc(badgeX + leftRad, badgeY + leftRad, leftRad, Math.PI * 0.5, Math.PI * 1.5, false);
+    ctx.moveTo(-arcW * 0.48, arcY + s(3));
+    ctx.quadraticCurveTo(0, arcY - s(6), arcW * 0.48, arcY - s(1));
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 3C. Floating Slanted Status Kicker Pill tucked neatly in top-left of photo stage (below curved header)
+  if (input.showBadge && input.badgeText.trim() && visMode.id !== 'foco-caminhao') {
+    const label = input.badgeText.trim().toUpperCase();
+    const chipH = isVertical ? s(52) : isPortrait ? s(40) : s(34);
+    const circleR = Math.round(chipH * 0.34);
+    const bFont = Math.max(s(12), Math.round(chipH * 0.46));
+    const fittedBadge = fitTextWithEllipsis(
+      ctx,
+      label,
+      width * 0.46 - circleR * 2 - s(36),
+      bFont,
+      s(11),
+      900,
+      true,
+      FONT_DISPLAY_HEAVY
+    );
+    ctx.save();
+    ctx.font = `italic 900 ${fittedBadge.fontSize}px ${FONT_DISPLAY_HEAVY}`;
+    const textW = ctx.measureText(fittedBadge.text).width;
+    const slant = Math.round(chipH * 0.28);
+    const chipW = circleR * 2 + textW + s(34) + slant;
+    const bx = pad;
+    const by = heroTopY + curveDrop + s(12);
+
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.48)';
+    ctx.shadowBlur = s(12);
+    ctx.shadowOffsetY = s(4);
+    const chipGrad = ctx.createLinearGradient(bx, by, bx + chipW, by + chipH);
+    chipGrad.addColorStop(0, '#fef08a');
+    chipGrad.addColorStop(0.55, goldLight);
+    chipGrad.addColorStop(1, goldDeep);
+    ctx.beginPath();
+    ctx.moveTo(bx + slant, by);
+    ctx.lineTo(bx + chipW, by);
+    ctx.lineTo(bx + chipW - slant, by + chipH);
+    ctx.lineTo(bx, by + chipH);
     ctx.closePath();
-    ctx.fillStyle = bGrad;
+    ctx.fillStyle = chipGrad;
     ctx.fill();
     ctx.restore();
 
-    const checkCx = badgeX + pillPadL + circleR;
-    const checkCy = badgeY + badgeH * 0.5;
-    drawCheckCircleIcon(ctx, checkCx, checkCy, circleR, '#04122d', '#fef08a');
-
+    const checkCx = bx + slant * 0.55 + circleR + s(6);
+    const cy = by + chipH / 2;
+    drawCheckCircleIcon(ctx, checkCx, cy, circleR, '#04122d', '#fef08a');
     ctx.save();
     ctx.fillStyle = '#04122d';
-    ctx.font = `italic 900 ${badgeFont}px ${FONT_DISPLAY}`;
+    ctx.font = `italic 900 ${fittedBadge.fontSize}px ${FONT_DISPLAY_HEAVY}`;
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    const maxBadgeTextW = badgeW - (checkCx - badgeX + circleR + Math.round(badgeH * 0.24) + slant);
-    let fittedFont = badgeFont;
-    while (fittedFont > s(14) && ctx.measureText(label).width > maxBadgeTextW) {
-      fittedFont -= 1;
-      ctx.font = `italic 900 ${fittedFont}px ${FONT_DISPLAY}`;
-    }
-    ctx.fillText(label, checkCx + circleR + Math.round(badgeH * 0.22), checkCy + s(1));
+    ctx.fillText(fittedBadge.text, checkCx + circleR + s(8), cy + s(0.5));
     ctx.restore();
   }
 
-  // 4B. Optional Top-Right High-Conversion Attention Ribbon Badge (clear of truck cab & left badge)
-  if (input.attentionBadge && input.attentionBadge !== 'none') {
-    drawAttentionRibbonBadge(
-      ctx,
-      width,
-      height,
-      input.attentionBadge,
-      headerRightDrop + (isVertical ? s(24) : isPortrait ? s(16) : s(12))
-    );
-  }
-
-  // 5. Bottom-Left Dark-Navy Angled Trapezoid Title Overlay over Hero Photo Corner
-  //    (Brand white italic + HUGE Gold Model + White Traction + "Ano XXXX" + /// Golden Racing Stripes!)
+  // 4. Dedicated Vehicle Title Dock (Brand + Outfit 900 Gold Model + Traction + Year Pill + /// Stripes)
   {
-    const baseTrapH = isVertical ? s(258) : isPortrait ? s(198) : s(160);
-    const trapH = Math.round(baseTrapH * visMode.overlayScale);
-    const trapTopY = heroBottomY - trapH;
-    const trapTopW = Math.round(width * (isVertical ? 0.46 : 0.47) * (visMode.id === 'foco-caminhao' ? 0.92 : 1));
-    const trapBotW = Math.round(width * (isVertical ? 0.59 : 0.60) * (visMode.id === 'foco-caminhao' ? 0.92 : 1));
-    const textMaxW = trapTopW - s(24);
+    const row1H = Math.round(titleDockH * 0.28);
+    const row1CenterY = titleTopY + Math.round(row1H * 0.5);
+    let curBadgeX = pad;
+    const chipH = Math.max(s(22), Math.round(row1H * 0.86));
+    const chipY = row1CenterY - chipH / 2;
 
-    ctx.save();
-    // Angled dark-navy polygon with subtle golden rim glow
-    const trapGrad = ctx.createLinearGradient(0, trapTopY, trapBotW, heroBottomY);
-    trapGrad.addColorStop(0, 'rgba(2, 11, 30, 0.97)');
-    trapGrad.addColorStop(0.75, 'rgba(4, 18, 48, 0.95)');
-    trapGrad.addColorStop(1, 'rgba(6, 26, 66, 0.91)');
+    // Show attention badge or compact status chip cleanly in dock row1
+    const attSpec = getAttentionBadgeSpec(input.attentionBadge);
+    if (attSpec.id !== 'none' && attSpec.ribbonText) {
+      const aFont = Math.max(s(12), Math.round(chipH * 0.46));
+      ctx.save();
+      ctx.font = `800 ${aFont}px ${FONT_DISPLAY_HEAVY}`;
+      const tW = ctx.measureText(attSpec.ribbonText).width;
+      const chipW = Math.min(contentW * 0.42, tW + s(26));
+      const aGrad = ctx.createLinearGradient(curBadgeX, chipY, curBadgeX + chipW, chipY + chipH);
+      aGrad.addColorStop(0, attSpec.bgStart);
+      aGrad.addColorStop(1, attSpec.bgEnd);
+      drawRoundedRect(ctx, curBadgeX, chipY, chipW, chipH, s(8));
+      ctx.fillStyle = aGrad;
+      ctx.fill();
+      ctx.strokeStyle = attSpec.borderColor;
+      ctx.lineWidth = Math.max(1.2, s(1.6));
+      ctx.stroke();
 
-    ctx.beginPath();
-    ctx.moveTo(0, trapTopY);
-    ctx.lineTo(trapTopW, trapTopY);
-    ctx.lineTo(trapBotW, heroBottomY);
-    ctx.lineTo(0, heroBottomY);
-    ctx.closePath();
-    ctx.fillStyle = trapGrad;
-    ctx.fill();
-
-    // Crisp luminous golden bevel along top & angled right edge (VW 17250 signature)
-    ctx.strokeStyle = 'rgba(250, 204, 21, 0.52)';
-    ctx.lineWidth = Math.max(2, s(3));
-    ctx.beginPath();
-    ctx.moveTo(0, trapTopY);
-    ctx.lineTo(trapTopW, trapTopY);
-    ctx.lineTo(trapBotW, heroBottomY);
-    ctx.stroke();
-
-    // Crisp Typography inside the Angled Overlay
-    const tx = s(24);
-    let ty = trapTopY + (isVertical ? s(14) : isPortrait ? s(10) : s(8));
-    ctx.textBaseline = 'top';
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
-    ctx.shadowBlur = s(8);
-    ctx.shadowOffsetY = s(3);
-
-    // Line 1: Brand (Bold White Italic)
-    const brandText = input.headlineParts.brandLine || '';
-    if (brandText) {
-      let bf = isVertical ? s(58) : isPortrait ? s(44) : s(36);
-      ctx.font = `italic 900 ${bf}px ${FONT_DISPLAY}`;
-      while (bf > s(22) && ctx.measureText(brandText).width > textMaxW + s(18)) {
-        bf -= 2;
-        ctx.font = `italic 900 ${bf}px ${FONT_DISPLAY}`;
-      }
-      ctx.fillStyle = '#ffffff';
-      ctx.fillText(brandText, tx, ty);
-      ty += Math.round(bf * 0.98);
+      ctx.fillStyle = attSpec.textColor;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(attSpec.ribbonText, curBadgeX + chipW / 2, row1CenterY + s(0.5));
+      ctx.restore();
+      curBadgeX += chipW + s(10);
+    } else if (visMode.id === 'foco-caminhao' && input.showBadge && input.badgeText.trim()) {
+      const label = input.badgeText.trim().toUpperCase();
+      const bFont = Math.max(s(11.5), Math.round(chipH * 0.44));
+      ctx.save();
+      ctx.font = `800 ${bFont}px ${FONT_DISPLAY_HEAVY}`;
+      const chipW = Math.min(contentW * 0.44, ctx.measureText(label).width + s(26));
+      drawRoundedRect(ctx, curBadgeX, chipY, chipW, chipH, s(8));
+      ctx.fillStyle = goldLight;
+      ctx.fill();
+      ctx.fillStyle = '#04122d';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, curBadgeX + chipW / 2, row1CenterY + s(0.5));
+      ctx.restore();
+      curBadgeX += chipW + s(10);
     }
 
-    // Line 2: Giant Gold Model + White Traction Suffix
+    const brandText = (input.headlineParts.brandLine || '').trim().toUpperCase();
+    const yearLabel = (input.headlineParts.yearLine || '').trim();
+    const yearReserve = yearLabel ? s(180) : 0;
+
+    // 4A. Brand Eyebrow on Left
+    if (brandText) {
+      const brandY = curBadgeX === pad ? titleTopY + s(6) : titleTopY + row1H + s(2);
+      const brandFont = isVertical ? s(34) : isPortrait ? s(26) : s(22);
+      const { availableWidth: brandMaxW } = allocateHorizontalSlot(
+        pad,
+        yearReserve,
+        width - pad,
+        s(16)
+      );
+      const fittedBrand = fitTextSize(
+        ctx,
+        brandText,
+        Math.max(s(180), brandMaxW),
+        brandFont,
+        s(15),
+        800,
+        true,
+        FONT_DISPLAY_HEAVY
+      );
+      ctx.save();
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = `italic 800 ${fittedBrand}px ${FONT_DISPLAY_HEAVY}`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(brandText, pad, brandY);
+      ctx.restore();
+    }
+
+    // 4B. Right Year Pill
+    if (yearLabel) {
+      const yFont = Math.max(s(15), Math.round(chipH * 0.56));
+      ctx.save();
+      ctx.font = `italic 900 ${yFont}px ${FONT_DISPLAY_HEAVY}`;
+      const yText = yearLabel.toUpperCase();
+      const yPillW = ctx.measureText(yText).width + s(28);
+      const yPillX = width - pad - yPillW;
+      drawRoundedRect(ctx, yPillX, chipY, yPillW, chipH, s(8));
+      ctx.fillStyle = 'rgba(13, 38, 92, 0.94)';
+      ctx.fill();
+      ctx.strokeStyle = `${goldLight}88`;
+      ctx.lineWidth = Math.max(1.2, s(1.6));
+      ctx.stroke();
+
+      ctx.fillStyle = '#fef9c3';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(yText, yPillX + yPillW / 2, row1CenterY + s(0.5));
+      ctx.restore();
+    }
+
+    // 4C. Main Model Highlight (heavy metallic gold) + Traction Suffix + Signature /// Accent Bars
     const modelText = input.headlineParts.modelHighlight || 'Oferta Especial';
     const tractText = input.headlineParts.tractionSuffix || '';
-    let mf = isVertical ? s(92) : isPortrait ? s(70) : s(56);
-    const tf = isVertical ? s(54) : isPortrait ? s(42) : s(34);
-    const row2MaxW = trapTopW + (trapBotW - trapTopW) * 0.45 - tx - s(16);
+    const modelTopOff = curBadgeX === pad ? (brandText ? s(44) : s(10)) : row1H + s(32);
+    const modelY = titleTopY + Math.min(titleDockH - s(54), modelTopOff);
+    const availModelH = titleTopY + titleDockH - modelY;
+    let mf = Math.min(isVertical ? s(68) : isPortrait ? s(52) : s(44), Math.round(availModelH * 0.94));
+    const barsReserve = s(96);
+    const row2MaxW = contentW - barsReserve;
 
+    ctx.save();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+
+    const tfRatio = 0.68;
     const tractWidth = tractText
       ? (() => {
-          ctx.font = `italic 900 ${tf}px ${FONT_DISPLAY}`;
+          ctx.font = `italic 800 ${Math.round(mf * tfRatio)}px ${FONT_DISPLAY_HEAVY}`;
           return ctx.measureText(` ${tractText}`).width;
         })()
       : 0;
 
-    ctx.font = `italic 900 ${mf}px ${FONT_DISPLAY}`;
-    while (mf > s(28) && ctx.measureText(modelText).width > row2MaxW - tractWidth) {
+    ctx.font = `italic 900 ${mf}px ${FONT_DISPLAY_HEAVY}`;
+    while (mf > s(22) && ctx.measureText(modelText).width > row2MaxW - tractWidth) {
       mf -= 2;
-      ctx.font = `italic 900 ${mf}px ${FONT_DISPLAY}`;
+      ctx.font = `italic 900 ${mf}px ${FONT_DISPLAY_HEAVY}`;
     }
 
-    const mGrad = ctx.createLinearGradient(tx, ty, tx, ty + mf);
-    mGrad.addColorStop(0, '#fef08a');
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+    ctx.shadowBlur = s(8);
+    ctx.shadowOffsetY = s(2);
+    const mGrad = ctx.createLinearGradient(pad, modelY, pad, modelY + mf);
+    mGrad.addColorStop(0, '#fef9c3');
     mGrad.addColorStop(0.5, goldLight);
     mGrad.addColorStop(1, goldDeep);
     ctx.fillStyle = mGrad;
-    ctx.fillText(modelText, tx - s(2), ty);
+    ctx.fillText(modelText, pad, modelY);
 
     if (tractText) {
       const mW = ctx.measureText(modelText).width;
+      const fittedTf = Math.round(mf * tfRatio);
       ctx.fillStyle = '#ffffff';
-      ctx.font = `italic 900 ${tf}px ${FONT_DISPLAY}`;
-      ctx.fillText(` ${tractText}`, tx - s(2) + mW, ty + Math.round((mf - tf) * 0.72));
-    }
-    ty += Math.round(mf * 0.98);
-
-    // Line 3: "Ano XXXX" (Bold White Italic) + /// 3 Slanted Golden Racing Stripes!
-    const yearLabel = input.headlineParts.yearLine || '';
-    const yf = isVertical ? s(52) : isPortrait ? s(40) : s(32);
-    let stripeStartX = tx + s(12);
-    const row3Y = Math.min(heroBottomY - Math.round(yf * 1.12), ty + s(2));
-
-    if (yearLabel) {
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `italic 900 ${yf}px ${FONT_DISPLAY}`;
-      ctx.fillText(yearLabel, tx, row3Y);
-      stripeStartX = tx + ctx.measureText(yearLabel).width + s(18);
+      ctx.font = `italic 800 ${fittedTf}px ${FONT_DISPLAY_HEAVY}`;
+      ctx.fillText(` ${tractText}`, pad + mW, modelY + Math.round((mf - fittedTf) * 0.58));
     }
 
-    // Draw /// 3 iconic slanted golden racing bars extending cleanly to the right edge of trapezoid
-    const stripeH = Math.round(yf * 0.78);
-    const stripeY = row3Y + Math.round(yf * 0.14);
+    // Crisp /// Gold Architectural Accent Bars on right
+    const stripeH = Math.round(mf * 0.72);
+    const stripeY = modelY + Math.round((mf - stripeH) * 0.55);
     const stripeSlant = Math.round(stripeH * 0.42);
-    const barW1 = isVertical ? s(18) : isPortrait ? s(14) : s(11);
-    const barGap = isVertical ? s(10) : isPortrait ? s(8) : s(6);
-    const barWidths = [barW1, barW1, Math.max(s(42), Math.round(trapBotW - stripeStartX - barW1 * 2 - barGap * 2 - s(26)))];
-
-    let curX = stripeStartX;
-    ctx.shadowBlur = 0;
-    barWidths.forEach((bw, idx) => {
-      if (bw <= 4 || curX + bw > trapBotW - s(10)) return;
-      const g = ctx.createLinearGradient(curX, stripeY, curX + bw, stripeY + stripeH);
-      g.addColorStop(0, '#fef08a');
-      g.addColorStop(0.55, goldLight);
-      g.addColorStop(1, goldDeep);
-      ctx.fillStyle = g;
+    const barW = isVertical ? s(15) : isPortrait ? s(12) : s(10);
+    const barGap = isVertical ? s(8) : s(6);
+    const totalBarsW = barW * 3 + barGap * 2 + stripeSlant;
+    let barCurX = width - pad - totalBarsW;
+    for (let b = 0; b < 3; b++) {
+      const bGrad = ctx.createLinearGradient(barCurX, stripeY, barCurX + barW, stripeY + stripeH);
+      bGrad.addColorStop(0, '#fef08a');
+      bGrad.addColorStop(1, goldDeep);
+      ctx.fillStyle = bGrad;
       ctx.beginPath();
-      ctx.moveTo(curX + stripeSlant, stripeY);
-      ctx.lineTo(curX + stripeSlant + bw, stripeY);
-      // Last bar tapers smoothly with the diagonal trapezoid right edge
-      const bottomRightX = idx === 2 ? Math.min(trapBotW - s(14), curX + bw + stripeSlant) : curX + bw;
-      ctx.lineTo(bottomRightX, stripeY + stripeH);
-      ctx.lineTo(curX, stripeY + stripeH);
+      ctx.moveTo(barCurX + stripeSlant, stripeY);
+      ctx.lineTo(barCurX + stripeSlant + barW, stripeY);
+      ctx.lineTo(barCurX + barW, stripeY + stripeH);
+      ctx.lineTo(barCurX, stripeY + stripeH);
       ctx.closePath();
       ctx.fill();
-      curX += bw + barGap;
-    });
-
+      barCurX += barW + barGap;
+    }
     ctx.restore();
   }
 
-  // 6. 3-Photo Golden-Bordered Thumbnail Strip (directly under Hero Photo)
+  // 5. 3-Photo Clean Gold-Framed Thumbnail Strip
   if (hasThumbs) {
     const thumbCount = extraPhotos.length;
-    const thumbGap = isVertical ? s(18) : s(14);
+    const thumbGap = isVertical ? s(16) : s(12);
     const thumbW = Math.floor((contentW - thumbGap * (thumbCount - 1)) / thumbCount);
-    const thumbRadius = isVertical ? s(22) : isPortrait ? s(18) : s(14);
-    const borderThick = isVertical ? s(4.5) : s(3.5);
+    const thumbRadius = isVertical ? s(18) : isPortrait ? s(14) : s(12);
+    const borderThick = isVertical ? s(2.8) : s(2.2);
 
     extraPhotos.forEach((photo, idx) => {
       const tx = pad + idx * (thumbW + thumbGap);
+      const tAdj = sanitizePhotoAdjustment(input.extraPhotoAdjustments?.[idx]);
+
       ctx.save();
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.52)';
-      ctx.shadowBlur = s(14);
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
+      ctx.shadowBlur = s(12);
       ctx.shadowOffsetY = s(4);
       drawRoundedRect(ctx, tx, thumbY, thumbW, thumbH, thumbRadius);
       ctx.fillStyle = '#071736';
@@ -910,10 +1017,21 @@ export function drawConcessionariaVitrinePoster(
       ctx.save();
       drawRoundedRect(ctx, tx, thumbY, thumbW, thumbH, thumbRadius);
       ctx.clip();
-      drawCoverImage(ctx, photo, tx, thumbY, thumbW, thumbH, 'thumbnail', 0, 0, 1, photoFilterCss);
+      drawCoverImage(
+        ctx,
+        photo,
+        tx,
+        thumbY,
+        thumbW,
+        thumbH,
+        'thumbnail',
+        tAdj.offsetX,
+        tAdj.offsetY,
+        tAdj.zoom,
+        photoFilterCss
+      );
       ctx.restore();
 
-      // Iconic crisp golden border (#facc15)
       ctx.save();
       drawRoundedRect(ctx, tx, thumbY, thumbW, thumbH, thumbRadius);
       ctx.strokeStyle = goldLight;
@@ -923,76 +1041,78 @@ export function drawConcessionariaVitrinePoster(
     });
   }
 
-  // 7. Horizontal Dark-Navy Rounded Spec Bar with GOLDEN Vector Icons
+  // 6. Horizontal Spec Bar with Proportional Columns + Golden Vector Icons + Crisp Body Type
   {
-    const barRadius = Math.round(specBarH * 0.28);
+    const barRadius = Math.round(specBarH * 0.34);
     ctx.save();
     drawRoundedRect(ctx, pad, specY, contentW, specBarH, barRadius);
     const barGrad = ctx.createLinearGradient(pad, specY, pad, specY + specBarH);
-    barGrad.addColorStop(0, 'rgba(6, 23, 56, 0.92)');
-    barGrad.addColorStop(1, 'rgba(3, 13, 34, 0.96)');
+    barGrad.addColorStop(0, 'rgba(9, 25, 62, 0.94)');
+    barGrad.addColorStop(1, 'rgba(4, 13, 34, 0.96)');
     ctx.fillStyle = barGrad;
     ctx.fill();
-    ctx.strokeStyle = 'rgba(147, 197, 253, 0.42)';
-    ctx.lineWidth = Math.max(1.6, s(2.2));
+    ctx.strokeStyle = 'rgba(147, 197, 253, 0.36)';
+    ctx.lineWidth = Math.max(1.2, s(1.8));
     ctx.stroke();
 
     const list = input.specs.slice(0, 4);
-    const iconSize = Math.round(specBarH * 0.56);
-    const baseTextFont = isVertical ? s(31) : isPortrait ? s(24) : s(20);
+    const iconSize = Math.round(specBarH * 0.52);
+    const baseTextFont = isVertical ? s(26) : isPortrait ? s(20) : s(16.5);
 
-    // Proportional column widths so longer city/implement names stay large and readable
     const displayStrings = list.map((item) => (item.subtext ? `${item.text}/${item.subtext}` : item.text));
-    const weights = displayStrings.map((str) => Math.max(8, Math.min(18, str.length + 3)));
-    const totalWeight = weights.reduce((acc, w) => acc + w, 0) || 1;
-    const colWidths = weights.map((w) => (contentW * w) / totalWeight);
+    const colWidths = computeProportionalColWidths(contentW, displayStrings, 8, 22);
 
     let runningColX = pad;
     list.forEach((item, idx) => {
-      const colW = colWidths[idx];
+      const colW = colWidths[idx] ?? contentW / Math.max(1, list.length);
       const colX = runningColX;
       runningColX += colW;
       const centerY = specY + specBarH * 0.5;
 
       if (idx > 0) {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.26)';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
         ctx.fillRect(
           Math.round(colX),
-          Math.round(specY + specBarH * 0.16),
-          Math.max(1.2, s(1.6)),
-          Math.round(specBarH * 0.68)
+          Math.round(specY + specBarH * 0.2),
+          Math.max(1, s(1.5)),
+          Math.round(specBarH * 0.6)
         );
       }
 
       const iconPad = Math.max(s(8), Math.round(colW * 0.06));
-      const textMaxW = Math.max(s(40), colW - iconPad * 2 - iconSize - s(10));
+      const textMaxW = Math.max(s(40), colW - iconPad * 2 - iconSize - s(8));
       const displayStr = displayStrings[idx];
 
-      let f = baseTextFont;
-      ctx.font = `700 ${f}px ${FONT_DISPLAY}`;
+      ctx.font = `700 ${baseTextFont}px ${FONT_BODY}`;
       const fitsSingleLine = ctx.measureText(displayStr).width <= textMaxW;
 
-      if (fitsSingleLine || displayStr.length <= 15) {
-        while (f > s(15) && ctx.measureText(displayStr).width > textMaxW) {
-          f -= 1;
-          ctx.font = `700 ${f}px ${FONT_DISPLAY}`;
-        }
-        const textW = ctx.measureText(displayStr).width;
-        const groupW = iconSize + s(10) + textW;
+      if (fitsSingleLine || displayStr.length <= 16) {
+        const fitted = fitTextWithEllipsis(
+          ctx,
+          displayStr,
+          textMaxW,
+          baseTextFont,
+          s(12),
+          700,
+          false,
+          FONT_BODY
+        );
+        ctx.font = `700 ${fitted.fontSize}px ${FONT_BODY}`;
+        const textW = ctx.measureText(fitted.text).width;
+        const groupW = iconSize + s(8) + textW;
         const startX = colX + Math.max(s(8), (colW - groupW) / 2);
 
         drawGoldenSpecIcon(ctx, item.icon, startX + iconSize * 0.5, centerY, iconSize, goldLight);
         ctx.fillStyle = '#ffffff';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText(displayStr, startX + iconSize + s(10), centerY + s(1));
+        ctx.fillText(fitted.text, startX + iconSize + s(8), centerY + s(0.5));
       } else {
-        // Wrap long Brazilian city names / body names cleanly on 2 balanced lines
-        const twoLineFont = Math.max(s(14), Math.round(baseTextFont * 0.74));
-        ctx.font = `700 ${twoLineFont}px ${FONT_DISPLAY}`;
-        const lines = wrapLines(ctx, displayStr, textMaxW, 2);
+        const twoLineFont = Math.max(s(12), Math.round(baseTextFont * 0.74));
+        ctx.font = `700 ${twoLineFont}px ${FONT_BODY}`;
+        const lines = wrapBalancedTwoLines(ctx, displayStr, textMaxW);
         const widest = Math.max(...lines.map((l) => ctx.measureText(l).width));
-        const groupW = iconSize + s(10) + widest;
+        const groupW = iconSize + s(8) + widest;
         const startX = colX + Math.max(s(8), (colW - groupW) / 2);
 
         drawGoldenSpecIcon(ctx, item.icon, startX + iconSize * 0.5, centerY, iconSize, goldLight);
@@ -1000,284 +1120,321 @@ export function drawConcessionariaVitrinePoster(
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         if (lines.length === 2) {
-          ctx.fillText(lines[0], startX + iconSize + s(10), centerY - Math.round(twoLineFont * 0.58));
-          ctx.fillText(lines[1], startX + iconSize + s(10), centerY + Math.round(twoLineFont * 0.58));
+          ctx.fillText(lines[0], startX + iconSize + s(8), centerY - Math.round(twoLineFont * 0.58));
+          ctx.fillText(lines[1], startX + iconSize + s(8), centerY + Math.round(twoLineFont * 0.58));
         } else {
-          ctx.fillText(lines[0] || displayStr, startX + iconSize + s(10), centerY);
+          ctx.fillText(lines[0] || displayStr, startX + iconSize + s(8), centerY);
         }
       }
     });
     ctx.restore();
   }
 
-  // 8. Giant Slanted Yellow Price Ribbon + Right-Side Tagline & Golden Swoosh
+  // 7. Signature Slanted 3D-Folded Metallic Gold Price Ribbon + Floating Angled Value Copy (NO dark box!)
   if (hasPrice) {
-    const ribbonW = Math.round(contentW * 0.70);
-    const slant = Math.round(priceRowH * 0.22);
-    const radius = Math.min(s(20), Math.round(priceRowH * 0.14));
+    const cardW = Math.round(contentW * 0.63);
+    const slant = Math.round(priceRowH * 0.16);
+    const rad = Math.min(s(22), Math.round(priceRowH * 0.16));
 
     ctx.save();
     ctx.shadowColor = 'rgba(250, 204, 21, 0.34)';
-    ctx.shadowBlur = s(24);
+    ctx.shadowBlur = s(22);
     ctx.shadowOffsetY = s(6);
 
-    const ribGrad = ctx.createLinearGradient(pad, priceY, pad + ribbonW, priceY + priceRowH);
+    const ribGrad = ctx.createLinearGradient(pad, priceY, pad + cardW, priceY + priceRowH);
     ribGrad.addColorStop(0, '#fef08a');
-    ribGrad.addColorStop(0.35, goldLight);
+    ribGrad.addColorStop(0.42, goldLight);
     ribGrad.addColorStop(1, goldDeep);
 
     ctx.beginPath();
-    ctx.moveTo(pad + slant + radius, priceY);
-    ctx.lineTo(pad + ribbonW, priceY);
-    ctx.lineTo(pad + ribbonW - slant, priceY + priceRowH);
-    ctx.lineTo(pad, priceY + priceRowH);
-    ctx.lineTo(pad + slant - s(2), priceY + radius);
-    ctx.quadraticCurveTo(pad + slant + s(4), priceY, pad + slant + radius, priceY);
+    ctx.moveTo(pad + slant + rad, priceY);
+    ctx.lineTo(pad + cardW - rad, priceY);
+    ctx.quadraticCurveTo(pad + cardW, priceY, pad + cardW - s(4), priceY + rad);
+    ctx.lineTo(pad + cardW - slant, priceY + priceRowH - rad);
+    ctx.quadraticCurveTo(pad + cardW - slant - s(4), priceY + priceRowH, pad + cardW - slant - rad, priceY + priceRowH);
+    ctx.lineTo(pad + rad, priceY + priceRowH);
+    ctx.quadraticCurveTo(pad, priceY + priceRowH, pad + s(4), priceY + priceRowH - rad);
+    ctx.lineTo(pad + slant, priceY + rad);
+    ctx.quadraticCurveTo(pad + slant + s(4), priceY, pad + slant + rad, priceY);
     ctx.closePath();
     ctx.fillStyle = ribGrad;
     ctx.fill();
     ctx.restore();
 
-    // Subtle specular top glint on yellow price ribbon
+    // Folded-ribbon subtle corner ears + specular top edge glint
     ctx.save();
-    const hiGrad = ctx.createLinearGradient(pad + slant, priceY, pad + ribbonW, priceY);
+    ctx.fillStyle = 'rgba(180, 118, 6, 0.36)';
+    ctx.beginPath();
+    ctx.moveTo(pad + s(6), priceY + priceRowH - s(24));
+    ctx.lineTo(pad + s(32), priceY + priceRowH);
+    ctx.lineTo(pad + s(8), priceY + priceRowH);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(pad + cardW - s(34), priceY);
+    ctx.lineTo(pad + cardW - s(4), priceY + s(24));
+    ctx.lineTo(pad + cardW - s(34), priceY + s(24));
+    ctx.closePath();
+    ctx.fill();
+
+    const hiGrad = ctx.createLinearGradient(pad + slant, priceY, pad + cardW, priceY);
     hiGrad.addColorStop(0, 'rgba(255,255,255,0)');
-    hiGrad.addColorStop(0.5, 'rgba(255,255,255,0.82)');
+    hiGrad.addColorStop(0.5, 'rgba(255,255,255,0.8)');
     hiGrad.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = hiGrad;
-    ctx.fillRect(pad + slant + s(18), priceY + s(2), ribbonW - slant - s(44), Math.max(2, s(3)));
+    ctx.fillRect(pad + slant + s(18), priceY + s(2), Math.max(20, cardW - slant - s(48)), Math.max(2, s(3)));
+    ctx.restore();
 
-    // Price Typography ("R$" + HUGE dark-navy bold italic amount)
-    const innerMaxW = ribbonW - slant * 1.85 - s(24);
-    const prefixFont = Math.round(priceRowH * 0.34);
-    let amountFont = Math.round(priceRowH * 0.72);
-    const baselineY = priceY + Math.round(priceRowH * 0.77);
+    // Heavy Italic Price Typography centered strictly inside inner parallelogram bounds
+    const innerMaxW = cardW - slant * 2 - s(24);
+    const prefixFont = Math.round(priceRowH * 0.32);
+    let amountFont = Math.round(priceRowH * 0.68);
+    const baselineY = priceY + Math.round(priceRowH * 0.74);
 
+    ctx.save();
     if (input.pricePrefix) {
-      ctx.font = `italic 900 ${prefixFont}px ${FONT_DISPLAY}`;
+      ctx.font = `italic 900 ${prefixFont}px ${FONT_DISPLAY_HEAVY}`;
       const prefW = ctx.measureText(`${input.pricePrefix} `).width;
-      ctx.font = `italic 900 ${amountFont}px ${FONT_DISPLAY}`;
-      while (amountFont > s(26) && ctx.measureText(input.priceAmount).width > innerMaxW - prefW) {
+      ctx.font = `italic 900 ${amountFont}px ${FONT_DISPLAY_HEAVY}`;
+      while (amountFont > s(22) && ctx.measureText(input.priceAmount).width > innerMaxW - prefW) {
         amountFont -= 2;
-        ctx.font = `italic 900 ${amountFont}px ${FONT_DISPLAY}`;
+        ctx.font = `italic 900 ${amountFont}px ${FONT_DISPLAY_HEAVY}`;
       }
       const totalW = prefW + ctx.measureText(input.priceAmount).width;
-      const startX = pad + slant * 0.75 + Math.max(s(8), (ribbonW - slant * 1.45 - totalW) / 2);
+      const startX = pad + slant * 0.5 + Math.max(s(14), (cardW - slant - totalW) / 2);
 
       ctx.fillStyle = '#04122d';
       ctx.textBaseline = 'alphabetic';
-      ctx.font = `italic 900 ${prefixFont}px ${FONT_DISPLAY}`;
-      ctx.fillText(input.pricePrefix, startX, baselineY - Math.round(amountFont * 0.13));
+      ctx.font = `italic 900 ${prefixFont}px ${FONT_DISPLAY_HEAVY}`;
+      ctx.fillText(input.pricePrefix, startX, baselineY - Math.round(amountFont * 0.14));
 
-      ctx.font = `italic 900 ${amountFont}px ${FONT_DISPLAY}`;
+      ctx.font = `italic 900 ${amountFont}px ${FONT_DISPLAY_HEAVY}`;
       ctx.fillText(input.priceAmount, startX + prefW, baselineY);
     } else {
-      ctx.font = `italic 900 ${amountFont}px ${FONT_DISPLAY}`;
-      while (amountFont > s(24) && ctx.measureText(input.priceAmount).width > innerMaxW) {
-        amountFont -= 2;
-        ctx.font = `italic 900 ${amountFont}px ${FONT_DISPLAY}`;
-      }
+      const fittedAmt = fitTextSize(
+        ctx,
+        input.priceAmount,
+        innerMaxW,
+        amountFont,
+        s(20),
+        900,
+        true,
+        FONT_DISPLAY_HEAVY
+      );
       ctx.fillStyle = '#04122d';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(input.priceAmount, pad + ribbonW / 2, priceY + priceRowH * 0.52);
+      ctx.font = `italic 900 ${fittedAmt}px ${FONT_DISPLAY_HEAVY}`;
+      ctx.fillText(input.priceAmount, pad + cardW / 2, priceY + priceRowH * 0.52);
     }
     ctx.restore();
 
-    // Right-Side Trust Tagline + Golden Swoosh ("Qualidade e / procedência em / um só lugar!")
-    const tagLeftX = pad + ribbonW + s(4);
-    const tagCenterX = tagLeftX + Math.round((width - pad - tagLeftX) / 2);
-    const tagMaxW = width - pad - tagLeftX - s(8);
-    const tagFont = isVertical ? s(33) : isPortrait ? s(24) : s(20);
+    // Right-Side Floating Angled Tagline + Gold Underline Arc (NO bordered rectangle box)
+    const blockLeftX = pad + cardW + s(12);
+    const blockW = width - pad - blockLeftX;
+    const tagFont = isVertical ? s(28) : isPortrait ? s(21) : s(17);
 
     let line1 = input.taglineLines?.[0] || 'Qualidade e';
     let line2 = input.taglineLines?.[1] || 'procedência em';
     let line3 = input.taglineLines?.[2] || 'um só lugar!';
 
     if (input.showQuickCaption && input.quickCaption?.trim()) {
-      ctx.font = `italic 800 ${Math.round(tagFont * 0.84)}px ${FONT_DISPLAY}`;
-      const wrapped = wrapLines(ctx, input.quickCaption.trim(), tagMaxW, 3);
+      ctx.font = `italic 800 ${Math.round(tagFont * 0.86)}px ${FONT_BODY}`;
+      const wrapped = wrapBalancedTwoLines(ctx, input.quickCaption.trim(), blockW - s(12));
       if (wrapped.length >= 1) {
         line1 = wrapped[0] || '';
         line2 = wrapped[1] || '';
-        line3 = wrapped[2] || 'Consulte agora!';
+        line3 = 'Consulte agora!';
       }
     }
 
     ctx.save();
-    // Subtle angled separator edge right of the price ribbon
-    ctx.strokeStyle = 'rgba(147, 197, 253, 0.32)';
-    ctx.lineWidth = Math.max(1.5, s(2));
-    ctx.beginPath();
-    ctx.moveTo(pad + ribbonW + s(18), priceY + s(4));
-    ctx.lineTo(pad + ribbonW - slant + s(18), priceY + priceRowH - s(4));
-    ctx.stroke();
-
+    const blockCenterX = blockLeftX + blockW * 0.5;
+    const blockCenterY = priceY + priceRowH * 0.48;
+    ctx.translate(blockCenterX, blockCenterY);
+    ctx.rotate((-2.2 * Math.PI) / 180);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+    ctx.shadowBlur = s(6);
+    ctx.shadowOffsetY = s(2);
 
-    const drawFittedTag = (text: string, yPos: number, color: string, weight: number) => {
+    const maxTagW = blockW - s(10);
+    const drawFittedCenteredTag = (text: string, yOff: number, color: string, weight: number, ff: string) => {
       if (!text) return;
-      let tf = tagFont;
-      ctx.font = `italic ${weight} ${tf}px ${FONT_DISPLAY}`;
-      while (tf > s(13) && ctx.measureText(text).width > tagMaxW) {
-        tf -= 1;
-        ctx.font = `italic ${weight} ${tf}px ${FONT_DISPLAY}`;
-      }
+      const fitted = fitTextSize(ctx, text, maxTagW, tagFont, s(11.5), weight, true, ff);
+      ctx.font = `italic ${weight} ${fitted}px ${ff}`;
       ctx.fillStyle = color;
-      ctx.fillText(text, tagCenterX, yPos);
+      ctx.fillText(text, 0, yOff);
     };
 
-    drawFittedTag(line1, priceY + Math.round(priceRowH * 0.22), '#ffffff', 800);
-    drawFittedTag(line2, priceY + Math.round(priceRowH * 0.45), '#ffffff', 800);
-    drawFittedTag(line3, priceY + Math.round(priceRowH * 0.69), goldLight, 900);
+    const rowStep = Math.round(priceRowH * 0.25);
+    drawFittedCenteredTag(line1, -rowStep, '#f8fafc', 700, FONT_BODY);
+    drawFittedCenteredTag(line2, 0, '#f8fafc', 700, FONT_BODY);
+    drawFittedCenteredTag(line3, rowStep, goldLight, 900, FONT_DISPLAY_HEAVY);
 
-    // Golden curved underline swoosh
-    const swY = priceY + Math.round(priceRowH * 0.90);
-    const swStartX = tagLeftX + s(6);
-    const swEndX = width - pad - s(6);
-    const swGrad = ctx.createLinearGradient(swStartX, swY, swEndX, swY - s(10));
-    swGrad.addColorStop(0, goldDeep);
-    swGrad.addColorStop(0.55, goldLight);
-    swGrad.addColorStop(1, '#fef08a');
-    ctx.strokeStyle = swGrad;
-    ctx.lineWidth = Math.max(2.5, s(5));
+    // Subtle golden curve underline below tagline
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = goldLight;
+    ctx.lineWidth = Math.max(2, s(3.2));
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(swStartX, swY + s(3));
-    ctx.quadraticCurveTo((swStartX + swEndX) / 2, swY - s(12), swEndX, swY - s(6));
+    ctx.moveTo(-maxTagW * 0.42, rowStep + Math.round(tagFont * 0.65));
+    ctx.quadraticCurveTo(0, rowStep + Math.round(tagFont * 0.42), maxTagW * 0.44, rowStep + Math.round(tagFont * 0.52));
     ctx.stroke();
     ctx.restore();
   } else {
-    // Slim high-contrast tagline bar when user chooses to hide price
     const bannerText =
       input.showQuickCaption && input.quickCaption?.trim()
         ? input.quickCaption.trim()
         : 'Qualidade e procedência em um só lugar — Consulte condições!';
     ctx.save();
-    drawRoundedRect(ctx, pad, priceY, contentW, priceRowH, Math.round(priceRowH * 0.3));
-    ctx.fillStyle = 'rgba(10, 32, 78, 0.72)';
+    drawRoundedRect(ctx, pad, priceY, contentW, priceRowH, Math.round(priceRowH * 0.28));
+    ctx.fillStyle = 'rgba(10, 28, 66, 0.84)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
-    ctx.lineWidth = Math.max(1.5, s(2));
+    ctx.strokeStyle = `${goldLight}77`;
+    ctx.lineWidth = Math.max(1.2, s(1.8));
     ctx.stroke();
 
-    let bf = isVertical ? s(28) : isPortrait ? s(22) : s(18);
-    ctx.font = `italic 800 ${bf}px ${FONT_DISPLAY}`;
-    while (bf > s(13) && ctx.measureText(bannerText).width > contentW - s(36)) {
-      bf -= 1;
-      ctx.font = `italic 800 ${bf}px ${FONT_DISPLAY}`;
-    }
+    const fitted = fitTextWithEllipsis(
+      ctx,
+      bannerText,
+      contentW - s(36),
+      isVertical ? s(24) : isPortrait ? s(19) : s(16),
+      s(12),
+      800,
+      false,
+      FONT_BODY
+    );
     ctx.fillStyle = goldLight;
+    ctx.font = `800 ${fitted.fontSize}px ${FONT_BODY}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(bannerText, pad + contentW / 2, priceY + priceRowH / 2 + s(1));
+    ctx.fillText(fitted.text, pad + contentW / 2, priceY + priceRowH / 2 + s(1));
     ctx.restore();
   }
 
-  // 9. Glossy Emerald-Green WhatsApp Pill CTA + Golden-Bordered White QR Code Card
+  // 8. Glossy Emerald-Green WhatsApp CTA Pill + White QR Code Card + Golden Spark Rays
   {
     const qrBoxSize = hasQr ? ctaH : 0;
-    const ctaGap = hasQr ? (isVertical ? s(24) : s(18)) : 0;
-    const pillW = hasQr ? contentW - qrBoxSize - ctaGap : contentW;
-    const pillRadius = Math.round(ctaH * 0.5);
+    const sparkSpace = hasQr ? s(16) : 0;
+    const ctaGap = hasQr ? (isVertical ? s(18) : s(14)) : 0;
+    const pillW = hasQr ? contentW - qrBoxSize - ctaGap - sparkSpace : contentW;
+    const pillRadius = Math.round(ctaH * 0.48);
 
     ctx.save();
-    ctx.shadowColor = 'rgba(22, 163, 74, 0.46)';
-    ctx.shadowBlur = s(22);
-    ctx.shadowOffsetY = s(7);
+    ctx.shadowColor = 'rgba(22, 163, 74, 0.42)';
+    ctx.shadowBlur = s(20);
+    ctx.shadowOffsetY = s(6);
 
-    const waGrad = ctx.createLinearGradient(pad, ctaY, pad, ctaY + ctaH);
+    const waGrad = ctx.createLinearGradient(pad, ctaY, pad + pillW, ctaY + ctaH);
     waGrad.addColorStop(0, '#22c55e');
-    waGrad.addColorStop(0.52, '#16a34a');
+    waGrad.addColorStop(0.5, '#16a34a');
     waGrad.addColorStop(1, '#15803d');
     drawRoundedRect(ctx, pad, ctaY, pillW, ctaH, pillRadius);
     ctx.fillStyle = waGrad;
     ctx.fill();
     ctx.restore();
 
-    // Inner specular top gloss highlight on WhatsApp pill
     ctx.save();
     drawRoundedRect(ctx, pad, ctaY, pillW, ctaH, pillRadius);
     ctx.clip();
-    const glossGrad = ctx.createLinearGradient(pad, ctaY, pad, ctaY + ctaH * 0.52);
-    glossGrad.addColorStop(0, 'rgba(255, 255, 255, 0.34)');
+    const glossGrad = ctx.createLinearGradient(pad, ctaY, pad, ctaY + ctaH * 0.46);
+    glossGrad.addColorStop(0, 'rgba(255, 255, 255, 0.28)');
     glossGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
     ctx.fillStyle = glossGrad;
-    ctx.fillRect(pad, ctaY, pillW, ctaH * 0.52);
+    ctx.fillRect(pad, ctaY, pillW, ctaH * 0.46);
     ctx.restore();
 
-    // Crisp luminous lime-green outer rim
     ctx.save();
     drawRoundedRect(ctx, pad, ctaY, pillW, ctaH, pillRadius);
-    ctx.strokeStyle = '#86efac';
-    ctx.lineWidth = Math.max(2, s(3));
+    ctx.strokeStyle = 'rgba(134, 239, 172, 0.78)';
+    ctx.lineWidth = Math.max(1.5, s(2.4));
     ctx.stroke();
 
-    // WhatsApp speech-bubble icon on left
-    const iconRadius = Math.round(ctaH * 0.34);
-    const iconCx = pad + Math.round(ctaH * 0.62);
+    const iconRadius = Math.round(ctaH * 0.31);
+    const iconCx = pad + Math.round(ctaH * 0.56);
     const iconCy = ctaY + ctaH * 0.5;
     drawWhatsAppBubbleIcon(ctx, iconCx, iconCy, iconRadius);
 
-    // Crisp Bold White CTA Typography
-    const textAreaLeft = iconCx + iconRadius + Math.round(ctaH * 0.22);
-    const textAreaW = pad + pillW - textAreaLeft - Math.round(ctaH * 0.35);
-    const ctaLine1 = input.showWhatsapp ? 'Entre em contato' : 'Veja fotos e detalhes';
-    const ctaLine2 = input.showWhatsapp ? 'pelo WhatsApp' : 'no anúncio completo';
-    const hasPhoneSubtitle = Boolean(input.showWhatsapp && input.whatsappText.trim());
+    // Subtle right chevron indicator inside green pill
+    const chevX = pad + pillW - Math.round(ctaH * 0.34);
+    const chevH = Math.round(ctaH * 0.14);
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = Math.max(2.5, Math.round(ctaH * 0.036));
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(chevX - chevH * 0.6, iconCy - chevH);
+    ctx.lineTo(chevX + chevH * 0.35, iconCy);
+    ctx.lineTo(chevX - chevH * 0.6, iconCy + chevH);
+    ctx.stroke();
 
-    let f1 = Math.round(ctaH * (hasPhoneSubtitle ? 0.275 : 0.315));
-    let f2 = Math.round(ctaH * (hasPhoneSubtitle ? 0.245 : 0.29));
-    ctx.font = `900 ${f1}px ${FONT_DISPLAY}`;
-    while (f1 > s(16) && ctx.measureText(ctaLine1).width > textAreaW) {
-      f1 -= 1;
-      ctx.font = `900 ${f1}px ${FONT_DISPLAY}`;
-    }
+    const textAreaLeft = iconCx + iconRadius + Math.round(ctaH * 0.18);
+    const textAreaW = chevX - chevH - textAreaLeft - s(12);
+    const hasPhoneSubtitle = Boolean(input.showWhatsapp && input.whatsappText.trim());
+    const ctaLine1 = input.showWhatsapp ? 'Entre em contato pelo WhatsApp' : 'Veja fotos e detalhes completos';
 
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const textCenterX = textAreaLeft + textAreaW * 0.48;
-
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.24)';
-    ctx.shadowBlur = s(6);
-    ctx.shadowOffsetY = s(2);
+    const textCenterX = textAreaLeft + textAreaW * 0.5;
 
     if (hasPhoneSubtitle) {
-      ctx.font = `900 ${f1}px ${FONT_DISPLAY}`;
-      ctx.fillText(ctaLine1, textCenterX, ctaY + ctaH * 0.30);
+      const f1 = fitTextWithEllipsis(
+        ctx,
+        ctaLine1,
+        textAreaW,
+        Math.round(ctaH * 0.25),
+        s(12),
+        800,
+        false,
+        FONT_DISPLAY_HEAVY
+      );
+      ctx.font = `800 ${f1.fontSize}px ${FONT_DISPLAY_HEAVY}`;
+      ctx.fillText(f1.text, textCenterX, ctaY + ctaH * 0.35);
 
-      ctx.font = `800 ${f2}px ${FONT_DISPLAY}`;
-      while (f2 > s(14) && ctx.measureText(ctaLine2).width > textAreaW) {
-        f2 -= 1;
-        ctx.font = `800 ${f2}px ${FONT_DISPLAY}`;
-      }
-      ctx.fillText(ctaLine2, textCenterX, ctaY + ctaH * 0.58);
-
-      const phoneFont = Math.max(s(14), Math.round(ctaH * 0.165));
-      ctx.font = `800 ${phoneFont}px ${FONT_DISPLAY}`;
-      ctx.fillStyle = '#dcfce7';
-      ctx.fillText(input.whatsappText.trim(), textCenterX, ctaY + ctaH * 0.83);
+      const phoneStr = input.whatsappText.trim();
+      const f2 = fitTextSize(
+        ctx,
+        phoneStr,
+        textAreaW,
+        Math.max(s(14), Math.round(ctaH * 0.25)),
+        s(12),
+        900,
+        false,
+        FONT_DISPLAY_HEAVY
+      );
+      ctx.font = `900 ${f2}px ${FONT_DISPLAY_HEAVY}`;
+      ctx.fillStyle = '#ecfdf5';
+      ctx.fillText(phoneStr, textCenterX, ctaY + ctaH * 0.69);
     } else {
-      ctx.font = `900 ${f1}px ${FONT_DISPLAY}`;
-      ctx.fillText(ctaLine1, textCenterX, ctaY + ctaH * 0.36);
-      ctx.font = `800 ${f2}px ${FONT_DISPLAY}`;
-      ctx.fillText(ctaLine2, textCenterX, ctaY + ctaH * 0.68);
+      const f1 = fitTextWithEllipsis(
+        ctx,
+        ctaLine1,
+        textAreaW,
+        Math.round(ctaH * 0.29),
+        s(13),
+        900,
+        false,
+        FONT_DISPLAY_HEAVY
+      );
+      ctx.font = `900 ${f1.fontSize}px ${FONT_DISPLAY_HEAVY}`;
+      ctx.fillText(f1.text, textCenterX, ctaY + ctaH * 0.51);
     }
     ctx.restore();
 
-    // Right: Crisp White QR Code Card with Iconic Golden Border (#facc15)
     if (hasQr && input.qrImage) {
       const qx = pad + pillW + ctaGap;
       const qy = ctaY;
-      const qRadius = isVertical ? s(22) : isPortrait ? s(18) : s(14);
-      const qPad = Math.max(s(8), Math.round(qrBoxSize * 0.075));
+      const qRadius = Math.min(s(18), Math.round(qrBoxSize * 0.18));
+      const qPad = Math.max(s(6), Math.round(qrBoxSize * 0.08));
 
       ctx.save();
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.48)';
-      ctx.shadowBlur = s(16);
-      ctx.shadowOffsetY = s(5);
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.44)';
+      ctx.shadowBlur = s(14);
+      ctx.shadowOffsetY = s(4);
       drawRoundedRect(ctx, qx, qy, qrBoxSize, qrBoxSize, qRadius);
       ctx.fillStyle = '#ffffff';
       ctx.fill();
@@ -1294,39 +1451,58 @@ export function drawConcessionariaVitrinePoster(
       );
       ctx.restore();
 
-      // Golden border frame around QR code
       ctx.save();
       drawRoundedRect(ctx, qx, qy, qrBoxSize, qrBoxSize, qRadius);
       ctx.strokeStyle = goldLight;
-      ctx.lineWidth = Math.max(3, s(4.5));
+      ctx.lineWidth = Math.max(2, s(3));
       ctx.stroke();
       ctx.restore();
+
+      drawQrSparks(ctx, qx + qrBoxSize + s(2), qy + qrBoxSize * 0.36, Math.round(qrBoxSize * 0.36), goldLight);
     }
   }
 
-  // 10. Bottom 3-Pillar Trust Bar with GOLDEN Icons + Sweeping Bottom-Right Golden Diagonal Stripe
+  // 9. 3-Pillar Trust Bar (strictly padded left of sweeping bottom-right gold/cobalt wave)
   {
-    const topLineY = footerTopY + s(4);
+    const divGrad = ctx.createLinearGradient(pad, footerTopY, width - pad, footerTopY);
+    divGrad.addColorStop(0, 'rgba(250, 204, 21, 0.16)');
+    divGrad.addColorStop(0.5, 'rgba(147, 197, 253, 0.48)');
+    divGrad.addColorStop(1, 'rgba(250, 204, 21, 0.16)');
+    ctx.fillStyle = divGrad;
+    ctx.fillRect(pad, footerTopY, contentW, Math.max(1.5, s(2)));
+
+    // Sweeping bottom-right gold & royal-blue wave strictly right of 76% width
     ctx.save();
-    const divGrad = ctx.createLinearGradient(0, topLineY, width, topLineY);
-    divGrad.addColorStop(0, 'rgba(56, 189, 248, 0.15)');
-    divGrad.addColorStop(0.45, 'rgba(96, 165, 250, 0.78)');
-    divGrad.addColorStop(0.85, 'rgba(56, 189, 248, 0.35)');
-    divGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
-    ctx.strokeStyle = divGrad;
-    ctx.lineWidth = Math.max(2, s(2.8));
+    const waveGrad = ctx.createLinearGradient(width * 0.72, height, width, footerTopY + footerH * 0.15);
+    waveGrad.addColorStop(0, 'rgba(245, 158, 11, 0)');
+    waveGrad.addColorStop(0.35, goldDeep);
+    waveGrad.addColorStop(0.8, goldLight);
+    waveGrad.addColorStop(1, '#fde047');
+    ctx.fillStyle = waveGrad;
     ctx.beginPath();
-    ctx.moveTo(0, topLineY + s(4));
-    ctx.quadraticCurveTo(width * 0.46, topLineY - s(6), width * 0.92, topLineY + s(6));
-    ctx.stroke();
+    ctx.moveTo(width * 0.68, height);
+    ctx.quadraticCurveTo(width * 0.87, height - footerH * 0.06, width, footerTopY + footerH * 0.18);
+    ctx.lineTo(width, footerTopY + footerH * 0.46);
+    ctx.quadraticCurveTo(width * 0.9, height - footerH * 0.02, width * 0.78, height);
+    ctx.closePath();
+    ctx.fill();
+
+    const blueWave = ctx.createLinearGradient(width * 0.8, height, width, footerTopY + footerH * 0.5);
+    blueWave.addColorStop(0, 'rgba(30, 64, 175, 0)');
+    blueWave.addColorStop(1, 'rgba(37, 99, 235, 0.6)');
+    ctx.fillStyle = blueWave;
+    ctx.beginPath();
+    ctx.moveTo(width * 0.79, height);
+    ctx.quadraticCurveTo(width * 0.92, height - footerH * 0.1, width, footerTopY + footerH * 0.52);
+    ctx.lineTo(width, height);
+    ctx.closePath();
+    ctx.fill();
     ctx.restore();
 
-    // Trust pillars reside cleanly in left 83% safe zone so the bottom-right gold ribbon NEVER overlaps text
-    const safeTrustRightX = Math.round(width * 0.835);
-    const trustW = safeTrustRightX - pad;
     const trustCenterY = footerTopY + Math.round(footerH * 0.54);
-    const iconSize = Math.round(footerH * 0.48);
-    const fontSize = isVertical ? s(24) : isPortrait ? s(19.5) : s(16.5);
+    const iconSize = Math.round(footerH * 0.42);
+    const fontSize = isVertical ? s(22) : isPortrait ? s(17.5) : s(14.5);
+    const pillarsWidth = Math.round(width * 0.76);
 
     const pillars: readonly {
       icon: 'handshake' | 'shield' | 'pin';
@@ -1334,86 +1510,50 @@ export function drawConcessionariaVitrinePoster(
       line2: string;
       weight: number;
     }[] = [
-      { icon: 'handshake', line1: 'Negociação', line2: 'Segura', weight: 0.30 },
+      { icon: 'handshake', line1: 'Negociação', line2: 'Segura', weight: 0.31 },
       { icon: 'shield', line1: 'Veículos', line2: 'Revisados', weight: 0.30 },
-      { icon: 'pin', line1: 'Atendimento', line2: 'em Todo o Brasil', weight: 0.40 },
+      { icon: 'pin', line1: 'Atendimento', line2: 'Todo o Brasil', weight: 0.39 },
     ];
 
     let curX = pad;
     pillars.forEach((p, idx) => {
-      const colW = Math.round(trustW * p.weight);
+      const colW = Math.round(pillarsWidth * p.weight);
 
       if (idx > 0) {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.32)';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
         ctx.fillRect(
-          curX - s(4),
+          curX,
           Math.round(footerTopY + footerH * 0.24),
-          Math.max(1.2, s(1.6)),
-          Math.round(footerH * 0.56)
+          Math.max(1, s(1.5)),
+          Math.round(footerH * 0.54)
         );
       }
 
-      const iconCx = curX + Math.round(iconSize * 0.62);
+      const iconCx = curX + Math.round(iconSize * 0.78);
       drawTrustFooterIcon(ctx, p.icon, iconCx, trustCenterY, iconSize, goldLight);
 
-      const textX = iconCx + Math.round(iconSize * 0.68);
-      const maxTextW = Math.max(s(80), curX + colW - textX - s(8));
+      const textX = iconCx + Math.round(iconSize * 0.72);
+      const maxTextW = Math.max(s(70), curX + colW - textX - s(8));
       let tf = fontSize;
-      ctx.font = `700 ${tf}px ${FONT_DISPLAY}`;
+      ctx.font = `700 ${tf}px ${FONT_BODY}`;
       while (
-        tf > s(12) &&
+        tf > s(10.5) &&
         (ctx.measureText(p.line1).width > maxTextW || ctx.measureText(p.line2).width > maxTextW)
       ) {
         tf -= 1;
-        ctx.font = `700 ${tf}px ${FONT_DISPLAY}`;
+        ctx.font = `700 ${tf}px ${FONT_BODY}`;
       }
 
-      ctx.fillStyle = '#f8fafc';
+      ctx.fillStyle = '#f1f5f9';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(p.line1, textX, trustCenterY - Math.round(tf * 0.58));
-      ctx.fillText(p.line2, textX, trustCenterY + Math.round(tf * 0.62));
+      ctx.fillText(p.line1, textX, trustCenterY - Math.round(tf * 0.56));
+      ctx.fillText(p.line2, textX, trustCenterY + Math.round(tf * 0.58));
 
       curX += colW;
     });
-
-    // Sweeping bottom-right diagonal golden corner stripe + royal-blue wedge (strictly in far right corner!)
-    ctx.save();
-    const cornerTopY = footerTopY - s(12);
-    const goldRibbonGrad = ctx.createLinearGradient(width * 0.82, height, width, cornerTopY);
-    goldRibbonGrad.addColorStop(0, goldDeep);
-    goldRibbonGrad.addColorStop(0.55, goldLight);
-    goldRibbonGrad.addColorStop(1, '#fef08a');
-
-    // Outer royal-blue diagonal accent glow behind gold ribbon
-    ctx.fillStyle = '#1d4ed8';
-    ctx.beginPath();
-    ctx.moveTo(width * 0.805, height);
-    ctx.lineTo(width, cornerTopY - s(16));
-    ctx.lineTo(width, height);
-    ctx.closePath();
-    ctx.fill();
-
-    // Primary crisp golden diagonal ribbon
-    ctx.fillStyle = goldRibbonGrad;
-    ctx.beginPath();
-    ctx.moveTo(width * 0.84, height);
-    ctx.lineTo(width, cornerTopY + s(8));
-    ctx.lineTo(width, cornerTopY + s(58));
-    ctx.lineTo(width * 0.895, height);
-    ctx.closePath();
-    ctx.fill();
-
-    // Deep-navy inner corner wedge
-    ctx.fillStyle = '#031130';
-    ctx.beginPath();
-    ctx.moveTo(width * 0.895, height);
-    ctx.lineTo(width, cornerTopY + s(58));
-    ctx.lineTo(width, height);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
   }
 
   ctx.restore();
 }
+

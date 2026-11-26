@@ -31,6 +31,8 @@ export interface SmartFramingOptions {
   containThreshold?: number;
   /** Optional CSS canvas filter (e.g. showroom/vibrant enhancement) applied only to photo pixels */
   filterCss?: string;
+  /** Aspect fill mode for vertical Reels stages when photo is horizontal/non-proportional */
+  aspectFillMode?: 'depth-3d-smart' | 'cover-crop' | 'contain-clean';
 }
 
 const DEFAULT_FOCUS: SmartPhotoFocus = {
@@ -191,27 +193,48 @@ export function computeSmartCropRect(
   const bh = Math.max(1, boxH);
 
   const role = options?.role || 'thumbnail';
-  const zoom = Math.max(1, options?.zoom ?? 1);
+  const zoom = Math.max(0.65, Math.min(2.2, options?.zoom ?? 1));
+  const nudgeX = options?.nudgeX || 0;
+  const nudgeY = options?.nudgeY || 0;
   const imgRatio = iw / ih;
   const boxRatio = bw / bh;
   const ratioMismatch = Math.max(imgRatio / boxRatio, boxRatio / imgRatio);
 
-  // Thumbnails use a tighter threshold (1.42) so portrait truck photos inside wide golden frames
-  // are never awkwardly sliced; hero stages allow up to 1.68 before studio-backdrop protection.
-  const threshold = options?.containThreshold ?? (role === 'thumbnail' ? 1.42 : 1.68);
+  // Thumbnails use a tighter threshold (1.42) so portrait truck photos inside wide frames
+  // are never awkwardly sliced; hero stages allow up to 1.68 before studio-backdrop protection,
+  // unless aspectFillMode is explicitly set to 'depth-3d-smart' or 'contain-clean' (1.12) or 'cover-crop' (99).
+  const modeThreshold =
+    options?.aspectFillMode === 'cover-crop'
+      ? 99
+      : options?.aspectFillMode === 'depth-3d-smart' || options?.aspectFillMode === 'contain-clean'
+        ? 1.12
+        : undefined;
+  const threshold =
+    modeThreshold ?? options?.containThreshold ?? (role === 'thumbnail' ? 1.42 : 1.68);
+  const explicitZoomOut = zoom < 0.995;
+  const autoContain = ratioMismatch > threshold && zoom <= 1.25;
 
-  if (ratioMismatch > threshold) {
-    const fitScale = Math.min(bw / iw, bh / ih) * (role === 'thumbnail' ? 1.02 : 1.0);
-    const rw = iw * fitScale;
-    const rh = ih * fitScale;
+  if (explicitZoomOut || autoContain) {
+    const baseFitScale = Math.min(bw / iw, bh / ih);
+    const widthBoost =
+      options?.aspectFillMode === 'depth-3d-smart' && !explicitZoomOut && role === 'hero'
+        ? 1.03
+        : 1.0;
+    const effScale = explicitZoomOut
+      ? baseFitScale * Math.max(0.6, zoom / 0.98)
+      : baseFitScale * Math.max(1, zoom) * widthBoost;
+    const rw = iw * effScale;
+    const rh = ih * effScale;
+    const verticalBiasY =
+      options?.aspectFillMode === 'depth-3d-smart' && role === 'hero' ? -bh * 0.04 : 0;
     return {
       mode: 'contain-backdrop',
       sx: 0,
       sy: 0,
       sw: iw,
       sh: ih,
-      dx: (bw - rw) / 2,
-      dy: (bh - rh) / 2,
+      dx: (bw - rw) / 2 + bw * nudgeX * 0.75,
+      dy: (bh - rh) / 2 + verticalBiasY + bh * nudgeY * 0.75,
       dw: rw,
       dh: rh,
     };
@@ -222,8 +245,8 @@ export function computeSmartCropRect(
   const sw = Math.min(iw, bw / coverScale);
   const sh = Math.min(ih, bh / coverScale);
 
-  const targetFocusX = Math.max(0.15, Math.min(0.85, focus.focusX - (options?.nudgeX || 0)));
-  const targetFocusY = Math.max(0.15, Math.min(0.85, focus.focusY - (options?.nudgeY || 0)));
+  const targetFocusX = Math.max(0.04, Math.min(0.96, focus.focusX - nudgeX));
+  const targetFocusY = Math.max(0.04, Math.min(0.96, focus.focusY - nudgeY));
 
   const sx = Math.max(0, Math.min(iw - sw, targetFocusX * iw - sw / 2));
   const sy = Math.max(0, Math.min(ih - sh, targetFocusY * ih - sh / 2));
@@ -262,26 +285,80 @@ export function drawSmartCenteredPhoto(
   const photoFilter = options?.filterCss && options.filterCss !== 'none' ? options.filterCss : 'none';
 
   if (plan.mode === 'contain-backdrop') {
-    // Rich dark studio blurred fill behind the full centered vehicle
+    // Layer 1: Deep 3D Studio Atmospheric Backdrop behind the full uncropped vehicle
     ctx.save();
     ctx.beginPath();
     ctx.rect(dx, dy, dw, dh);
     ctx.clip();
-    ctx.filter = 'blur(18px) brightness(0.46) saturate(1.12)';
-    const bgScale = Math.max(dw / iw, dh / ih) * 1.1;
-    const bgW = iw * bgScale;
-    const bgH = ih * bgScale;
-    ctx.drawImage(img, dx + (dw - bgW) / 2, dy + (dh - bgH) / 2, bgW, bgH);
+    try {
+      ctx.filter = 'blur(22px) brightness(0.40) saturate(1.12)';
+      const bgScale = Math.max(dw / iw, dh / ih) * 1.14;
+      const bgW = iw * bgScale;
+      const bgH = ih * bgScale;
+      ctx.drawImage(img, dx + (dw - bgW) / 2, dy + (dh - bgH) / 2, bgW, bgH);
+    } catch {
+      ctx.filter = 'none';
+    }
+    ctx.filter = 'none';
+    const edgeShade = ctx.createLinearGradient(dx, dy, dx, dy + dh);
+    edgeShade.addColorStop(0, 'rgba(2, 8, 23, 0.58)');
+    edgeShade.addColorStop(0.28, 'rgba(4, 14, 36, 0.18)');
+    edgeShade.addColorStop(0.72, 'rgba(4, 14, 36, 0.24)');
+    edgeShade.addColorStop(1, 'rgba(2, 8, 23, 0.72)');
+    ctx.fillStyle = edgeShade;
+    ctx.fillRect(dx, dy, dw, dh);
+
+    // Layer 2: Mid-Depth Ground Horizon Contact Shadow below vehicle
+    const shadowCx = dx + plan.dx + plan.dw * 0.5;
+    const shadowCy = dy + plan.dy + plan.dh * 0.94;
+    const shadowRx = Math.max(20, plan.dw * 0.46);
+    const shadowRy = Math.max(10, plan.dh * 0.13);
+    const contactShadow = ctx.createRadialGradient(
+      shadowCx,
+      shadowCy,
+      shadowRy * 0.15,
+      shadowCx,
+      shadowCy,
+      shadowRx
+    );
+    contactShadow.addColorStop(0, 'rgba(2, 6, 18, 0.82)');
+    contactShadow.addColorStop(0.55, 'rgba(2, 6, 18, 0.38)');
+    contactShadow.addColorStop(1, 'rgba(2, 6, 18, 0)');
+    ctx.fillStyle = contactShadow;
+    ctx.beginPath();
+    ctx.ellipse(shadowCx, shadowCy, shadowRx, shadowRy, 0, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
 
+    // Layer 3: Full Uncropped Vehicle Subject with 3D Elevation Drop Shadow & Horizon Edge Feathering
     ctx.save();
     ctx.beginPath();
     ctx.rect(dx, dy, dw, dh);
     ctx.clip();
     if (photoFilter !== 'none') ctx.filter = photoFilter;
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
-    ctx.shadowBlur = Math.max(10, Math.round(dw * 0.03));
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.78)';
+    ctx.shadowBlur = Math.max(14, Math.round(dw * 0.034));
+    ctx.shadowOffsetY = Math.max(4, Math.round(dh * 0.01));
     ctx.drawImage(img, dx + plan.dx, dy + plan.dy, plan.dw, plan.dh);
+    ctx.filter = 'none';
+    ctx.shadowBlur = 0;
+
+    if (options?.role === 'hero' && plan.dh < dh * 0.92) {
+      const featherH = Math.max(10, Math.round(plan.dh * 0.075));
+      const topY = dy + plan.dy;
+      const topGrad = ctx.createLinearGradient(0, topY, 0, topY + featherH);
+      topGrad.addColorStop(0, 'rgba(3, 10, 26, 0.45)');
+      topGrad.addColorStop(1, 'rgba(3, 10, 26, 0)');
+      ctx.fillStyle = topGrad;
+      ctx.fillRect(dx + plan.dx, topY, plan.dw, featherH);
+
+      const botY = dy + plan.dy + plan.dh - featherH;
+      const botGrad = ctx.createLinearGradient(0, botY, 0, botY + featherH);
+      botGrad.addColorStop(0, 'rgba(3, 10, 26, 0)');
+      botGrad.addColorStop(1, 'rgba(3, 10, 26, 0.48)');
+      ctx.fillStyle = botGrad;
+      ctx.fillRect(dx + plan.dx, botY, plan.dw, featherH);
+    }
     ctx.restore();
     return;
   }

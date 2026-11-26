@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, ExternalLink } from 'lucide-react';
+import { ArrowRight, ExternalLink, Sparkles } from 'lucide-react';
 import type {
   AdSenseSettings,
   AdSenseSlotConfig,
@@ -414,21 +414,37 @@ export const AdSenseBannerSlot: React.FC<AdSenseBannerSlotProps> = ({
         )}
 
         {showPreviewSurface && (
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-xl border border-dashed border-slate-300 dark:border-blue-400/35 bg-white/80 dark:bg-[#050d20]/80 px-4 py-4 min-h-[96px]">
-            <div className="space-y-1">
-              <div className="text-xs font-bold text-slate-900 dark:text-white">
-                Espaço Google AdSense — {slot.nome}
+          <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 rounded-xl border border-dashed border-slate-300 dark:border-blue-400/35 bg-white/90 dark:bg-[#050d20]/90 px-4 py-4 min-h-[96px]">
+            <div className="space-y-1 max-w-xl">
+              <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <span>Espaço Google AdSense — {slot.nome}</span>
+                <span className="font-mono tabular-nums text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-400/30">
+                  {settings.publisherId || 'ca-pub-não-definido'} · slot {slot.slotId || 'pendente'}
+                </span>
               </div>
-              <div className="text-xs text-slate-600 dark:text-slate-300">
+              <p className="text-xs text-slate-600 dark:text-slate-300">
                 {hasLiveIds
                   ? consentBlocked
                     ? 'Aguardando consentimento de cookies (LGPD) para carregar anúncio.'
                     : 'Modo Prévia ativo (data-adtest="on"): o banner real do Google AdSense será exibido aqui em produção.'
-                  : 'Configure o Publisher ID (ca-pub-...) e o ID numérico deste slot ou cadastre um Patrocinador Direto no Admin Publicidade.'}
-              </div>
+                  : 'Configure seu Publisher ID (ca-pub-...) e ID de slot, cadastre um Patrocinador Direto, ou crie uma arte profissional com IA para este espaço.'}
+              </p>
             </div>
-            <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
-              {settings.publisherId || 'ca-pub-não-definido'} · slot {slot.slotId || 'pendente'}
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => navigate('/admin/publicidade')}
+                className="px-3.5 py-2 bg-[#1877f2] hover:bg-[#0f5fc8] text-white rounded-xl text-xs font-extrabold transition cursor-pointer shadow"
+              >
+                Configurar AdSense / Patrocinadores
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/painel/artes')}
+                className="px-3.5 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl text-xs font-extrabold transition flex items-center gap-1.5 cursor-pointer shadow"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-300" /> Criar Arte com IA
+              </button>
             </div>
           </div>
         )}

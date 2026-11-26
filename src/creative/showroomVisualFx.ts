@@ -116,7 +116,8 @@ export function drawTruckPhotoDepthAndReflections(
   ctx.rect(rx, ry, rw, rh);
   ctx.clip();
 
-  // 1. Overhead soft showroom spotlight cone (creates 3D studio depth on cab & chrome)
+  // 1. Subtle overhead studio spotlight cone (only when reflections/motion enabled or very gentle)
+  const spotAlpha = showReflections ? 0.14 : 0.05;
   const spotX = rx + rw * (0.52 + Math.sin(progress * Math.PI * 2) * 0.05);
   const spotGrad = ctx.createRadialGradient(
     spotX,
@@ -126,47 +127,50 @@ export function drawTruckPhotoDepthAndReflections(
     ry + rh * 0.35,
     Math.max(rw, rh) * 0.72
   );
-  spotGrad.addColorStop(0, 'rgba(255, 252, 235, 0.22)');
-  spotGrad.addColorStop(0.45, 'rgba(186, 230, 253, 0.07)');
+  spotGrad.addColorStop(0, `rgba(255, 252, 235, ${spotAlpha})`);
+  spotGrad.addColorStop(0.45, `rgba(186, 230, 253, ${(spotAlpha * 0.3).toFixed(3)})`);
   spotGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
   ctx.fillStyle = spotGrad;
   ctx.fillRect(rx, ry, rw, rh);
 
-  // 2. Subtle warm golden rim highlight on upper-right cab/implement edge
-  const rimGrad = ctx.createRadialGradient(
-    rx + rw * 0.88,
-    ry + rh * 0.26,
-    rw * 0.02,
-    rx + rw * 0.88,
-    ry + rh * 0.26,
-    rw * 0.45
-  );
-  rimGrad.addColorStop(0, `${accentHex}1e`);
-  rimGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = rimGrad;
-  ctx.fillRect(rx, ry, rw, rh);
+  // 2. Subtle warm golden rim highlight on upper-right edge (only visible in dynamic reflections)
+  if (showReflections) {
+    const rimGrad = ctx.createRadialGradient(
+      rx + rw * 0.88,
+      ry + rh * 0.26,
+      rw * 0.02,
+      rx + rw * 0.88,
+      ry + rh * 0.26,
+      rw * 0.45
+    );
+    rimGrad.addColorStop(0, `${accentHex}14`);
+    rimGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = rimGrad;
+    ctx.fillRect(rx, ry, rw, rh);
+  }
 
-  // 3. Soft photographic edge vignette (keeps the center bright & crisp while framing depth)
+  // 3. Soft photographic edge vignette (keeps center crisp and original tones un-darkened)
+  const effVig = showReflections ? vignetteStrength * 0.7 : vignetteStrength * 0.4;
   const vigGrad = ctx.createRadialGradient(
     rx + rw * 0.52,
     ry + rh * 0.46,
-    Math.min(rw, rh) * 0.28,
+    Math.min(rw, rh) * 0.34,
     rx + rw * 0.5,
     ry + rh * 0.5,
-    Math.max(rw, rh) * 0.74
+    Math.max(rw, rh) * 0.76
   );
   vigGrad.addColorStop(0, 'rgba(2, 8, 23, 0)');
-  vigGrad.addColorStop(0.72, `rgba(2, 8, 23, ${(vignetteStrength * 0.38).toFixed(3)})`);
-  vigGrad.addColorStop(1, `rgba(2, 8, 23, ${vignetteStrength.toFixed(3)})`);
+  vigGrad.addColorStop(0.75, `rgba(2, 8, 23, ${(effVig * 0.32).toFixed(3)})`);
+  vigGrad.addColorStop(1, `rgba(2, 8, 23, ${effVig.toFixed(3)})`);
   ctx.fillStyle = vigGrad;
   ctx.fillRect(rx, ry, rw, rh);
 
-  // 4. Crisp top glass highlight edge
-  const topGlint = ctx.createLinearGradient(rx, ry, rx, ry + Math.max(12, rh * 0.05));
-  topGlint.addColorStop(0, 'rgba(255, 255, 255, 0.16)');
+  // 4. Crisp subtle top glass highlight edge
+  const topGlint = ctx.createLinearGradient(rx, ry, rx, ry + Math.max(10, rh * 0.04));
+  topGlint.addColorStop(0, showReflections ? 'rgba(255, 255, 255, 0.12)' : 'rgba(255, 255, 255, 0.05)');
   topGlint.addColorStop(1, 'rgba(255, 255, 255, 0)');
   ctx.fillStyle = topGlint;
-  ctx.fillRect(rx, ry, rw, Math.max(12, rh * 0.05));
+  ctx.fillRect(rx, ry, rw, Math.max(10, rh * 0.04));
 
   if (showReflections) {
     // 5. Slow sweeping showroom chrome reflection beam across vehicle

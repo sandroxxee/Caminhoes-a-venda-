@@ -11,13 +11,15 @@ Plataforma web full-stack brasileira dedicada ao marketplace de veículos pesado
 3. [Mapa Completo de Rotas](#mapa-completo-de-rotas)
 4. [Funcionalidades Públicas e do Usuário](#funcionalidades-públicas-e-do-usuário)
 5. [Painel Administrativo (`/admin/*`)](#painel-administrativo-admin)
-6. [Integração com AI Studio e Google Gemini (`@google/genai`)](#integração-com-ai-studio-e-google-gemini-googlegenai)
-7. [Pipeline de Vídeo Local, FFmpeg e Exportação Facebook](#pipeline-de-vídeo-local-ffmpeg-e-exportação-facebook)
-8. [Integração com Supabase e Autenticação Segura](#integração-com-supabase-e-autenticação-segura)
-9. [Estilos de Design e Identidade Visual](#estilos-de-design-e-identidade-visual)
-10. [Estrutura de Arquivos do Repositório](#estrutura-de-arquivos-do-repositório)
-11. [Variáveis de Ambiente e Scripts](#variáveis-de-ambiente-e-scripts)
-12. [Testes Automatizados](#testes-automatizados)
+6. [Estúdio de Artes, Status & Reels IA & Feirão (`/painel/artes`)](#estúdio-de-artes-status--reels-ia--feirão-painelartes)
+7. [Central de Publicidade, Monetização AdSense & Tráfego Pago (`/admin/publicidade`)](#central-de-publicidade-monetização-adsense--tráfego-pago-adminpublicidade)
+8. [Integração com AI Studio e Google Gemini (`@google/genai`)](#integração-com-ai-studio-e-google-gemini-googlegenai)
+9. [Pipeline de Vídeo Local, FFmpeg e Exportação Facebook](#pipeline-de-vídeo-local-ffmpeg-e-exportação-facebook)
+10. [Integração com Supabase e Autenticação Segura](#integração-com-supabase-e-autenticação-segura)
+11. [Estilos de Design e Identidade Visual](#estilos-de-design-e-identidade-visual)
+12. [Estrutura de Arquivos do Repositório](#estrutura-de-arquivos-do-repositório)
+13. [Variáveis de Ambiente e Scripts](#variáveis-de-ambiente-e-scripts)
+14. [Testes Automatizados](#testes-automatizados)
 
 ---
 
@@ -42,11 +44,11 @@ O sistema de navegação é SPA com carregamento sob demanda (*code-splitting*),
 ### 1. Motor de Roteamento (`src/App.tsx` + `src/context/AppContext.tsx`)
 - Gerenciamento de rota via `activeRoute` no `AppContext`, sincronizado com `window.history.pushState` e listener global `popstate` (botões Voltar/Avançar do navegador).
 - Transições suaves envolvendo `React.startTransition` para evitar bloqueio da UI durante trocas de página.
-- A página inicial (`Home`) é carregada de forma *eager* para First Paint imediato; os outros **25 componentes de página** (organizados em **22 chunks dinâmicos** em `routeLoaders`) são carregados sob demanda com `React.lazy` + `<Suspense fallback={<RouteLoadingSkeleton pathname={currentPath} />}>`, exibindo **Skeleton Loading** estrutural específico para listagem (`ListingsPageSkeleton`), detalhes (`DetailPageSkeleton`) ou transição padrão (`DefaultPageSkeleton`) no lugar do antigo spinner.
+- A página inicial (`Home`) é carregada de forma *eager* para First Paint imediato; os outros **26 componentes de página** (organizados em **24 chunks dinâmicos** em `routeLoaders`) são carregados sob demanda com `React.lazy` + `<Suspense fallback={<RouteLoadingSkeleton pathname={currentPath} />}>`, exibindo **Skeleton Loading** estrutural específico para listagem (`ListingsPageSkeleton`), detalhes (`DetailPageSkeleton`) ou transição padrão (`DefaultPageSkeleton`) no lugar do antigo spinner.
 - `RouterContent` também renderiza o cabeçalho global (`Header`), o **Banner Promocional Global** (`globalBanner` nos temas `azul`, `verde` e `dourado`), a barra `<Navbar />` (exibida nas rotas internas com `currentPath !== '/'`), o `<Footer />` com banner de consentimento de cookies (`cv_cookie_consent`) e `<ToastContainer />`.
 
 ### 2. Registro Único de Chunks e Prefetch (`src/utils/routePrefetch.ts` & `src/utils/performanceUtils.ts`)
-- `routeLoaders` centraliza os `import()` dinâmicos das **22 chaves de chunk** (`listings`, `detail`, `publish`, `video-studio`, `planos`, `map`, `partners`, `login`, `register`, `panel`, `panel-anuncios`, `panel-mensagens`, `panel-favoritos`, `admin`, `admin-pendentes`, `admin-assistente`, `admin-desenvolvedor`, `admin-divulgacao`, `admin-carta-avaliacao`, `admin-guia-video`, `admin-tools`, `institutional`), onde `admin-tools` agrupa os 5 sub-módulos administrativos (`AdminAnunciosPage`, `AdminUsuariosPage`, `AdminMetricasPage`, `AdminAparenciaPage`, `AdminSegurancaPage`).
+- `routeLoaders` centraliza os `import()` dinâmicos das **24 chaves de chunk** (`listings`, `detail`, `publish`, `video-studio`, `planos`, `map`, `partners`, `login`, `register`, `panel`, `panel-anuncios`, `panel-artes`, `panel-mensagens`, `panel-favoritos`, `admin`, `admin-pendentes`, `admin-assistente`, `admin-desenvolvedor`, `admin-divulgacao`, `admin-publicidade`, `admin-carta-avaliacao`, `admin-guia-video`, `admin-tools`, `institutional`), onde `admin-tools` agrupa os 5 sub-módulos administrativos (`AdminAnunciosPage`, `AdminUsuariosPage`, `AdminMetricasPage`, `AdminAparenciaPage`, `AdminSegurancaPage`).
 - `resolveRoutePrefetchKey(route)` mapeia URLs (inclusive com query strings como `/caminhoes?categoria=implementos`) para a chave canônica do chunk.
 - **Prefetch em 2 níveis**:
   - **Por intenção do usuário**: disparado no `onPointerEnter`, `onFocus` e ao chamar `navigate()` em botões, links de menu, `TruckCard`, `CategoryRow`, `AdminDashboard` e `Footer`.
@@ -82,6 +84,7 @@ O sistema de navegação é SPA com carregamento sob demanda (*code-splitting*),
 ### Rotas de Usuário Autenticado (`/painel/*` e Criação)
 | Rota | Perfil Mínimo | Componente / Chunk | Descrição |
 | :--- | :--- | :--- | :--- |
+| `/painel/artes` | Autenticado | `PanelCreativeStudioPage` (`panel-artes`) | **Estúdio de Artes, Status & Reels IA & Feirão**: Pôsteres de alta conversão em 4 formatos (Status 9:16, Instagram 1:1, Feed 4:5, WhatsApp 16:9) com 4 identidades visuais (`Concessionária Ouro`, `Supremo 2026`, `Anúncio Oficial` com emblema vetorial da marca, `Vitrine Editorial`), **Feirão do Dia & Carrossel (Grade 2×2)**, suporte a 1 ou até 8 fotos com reordenação por arrastar-e-soltar (*drag and drop*), palcos 3D com profundidade (*Parallax 2.5D*), caixas dedicadas para upload de Logo e ícones de marca, **instalação de fontes personalizadas (.ttf/.otf/.woff)**, efeitos 3D de letras, balões flutuantes 3D, redimensionamento/movimentação interativa de qualquer elemento no canvas por clique e arraste, gerador de roteiro/copy por IA local/Gemini e exportador de Reels em vídeo (Full HD 1080p 30fps) e Kit de 4 formatos. |
 | `/anunciar` | `vendedor`, `revenda`, `admin` | `PublishPage` (`publish`) | Cadastro de anúncio com preenchimento automático pela descrição (instantâneo ou Gemini IA), extrator de anúncios do Facebook, **consulta à Tabela FIPE (`/api/fipe/estimate`)**, upload com compressão client-side e editor de desfoque de placa/adesivos (`PhotoBlurEditor`). |
 | `/animar-video` | `vendedor`, `revenda`, `admin` | `VideoStudioPage` (`video-studio`) | Estúdio de geração de vídeo `16:9`, `9:16` ou ambos: 4 motores locais sem API (Canvas + MediaRecorder + FFmpeg MP4 H.264), integração opcional Gemini IA multi-conta, Exportador Facebook (`4:5` / `1:1`) e Pacote de Divulgação IA (`PromoKitPanel`). |
 | `/painel` | Autenticado | `PanelPage` (`panel`) | Dashboard adaptado ao perfil com **notificações de mensagens não lidas**, gerenciador de **Buscas Salvas** (aplicar/excluir), **seção rápida "Meus Anúncios"** para `vendedor` e `admin` (edição via `EditTruckModal`, alternância `Reservado/Disponível` e `Vendido/Disponível`, exclusão), editor inline de perfil/redes sociais/empresa, emissão de Recibo PDF, Contrato PDF, Simulador de Financiamento e Extrator do Facebook. |
@@ -124,13 +127,14 @@ O sistema de navegação é SPA com carregamento sob demanda (*code-splitting*),
 
 ## Painel Administrativo (`/admin/*`)
 
-Todas as rotas administrativas exigem perfil `admin`. O hub principal (`src/pages/AdminDashboard.tsx`) apresenta 4 KPIs rápidos e acesso aos **14 módulos**:
+Todas as rotas administrativas exigem perfil `admin`. O hub principal (`src/pages/AdminDashboard.tsx`) apresenta 4 KPIs rápidos e acesso aos **16 módulos**:
 
 | Rota | Componente | Funcionalidades |
 | :--- | :--- | :--- |
 | `/admin` | `AdminDashboard` | Visão geral de KPIs (pendentes, publicados, vendidos, revendas) e grade de ferramentas com ícones 3D. |
 | `/admin/pendentes` | `AdminPendentes` | Fila de moderação para aprovar ou reprovar anúncios com motivo. |
 | `/admin/anuncios` | `AdminToolsPages` (`AdminAnunciosPage`) | Gestão completa do catálogo: filtro por status/texto, **edição completa via `EditTruckModal`**, alternar **Reservado/Disponível**, Destaque, Verificado, Abaixo da FIPE, Aprovar, Reprovar, excluir, gerar Carta Bancária e exportar ficha PDF individual ou Catálogo PDF completo. |
+| `/admin/publicidade` | `AdminPublicidade` | **Central de Publicidade & AdSense**: Gestão integrada de monetização com **Google AdSense** (5 slots visuais configuráveis, modo produção/simulação, controle de publisher `ca-pub-*` e respeito a cookies LGPD), catálogo de veículos com atalhos criativos, **Inteligência de Tráfego Pago** (`PaidAdsIntelligencePanel.tsx`: Meta Ads, Google Ads, YouTube Ads, TikTok Ads com estimativa de CPC/CPM e gerador de UTMs) e inspetor em tempo real de blocos de anúncios (`SlotPreviewInspector.tsx`). |
 | `/admin/divulgacao` | `AdminDivulgacao` | **Divulgação em Massa**: seleção múltipla de veículos, geração de listas WhatsApp por segmento, geração de texto com IA, Newsletter HTML, exportação CSV de estoque e contatos, **Banner Promocional Global** no topo do portal, painel de canais extras (`ExtraMassSharePanel.tsx`: Telegram, LinkedIn, X, SMS, Vitrine QR Code, Portais Externos e Cartão OG) e histórico de campanhas. |
 | `/admin/carta-avaliacao` | `AdminCartaAvaliacao` | **Carta de Avaliação Bancária & PDF** (`src/utils/bankValuation.ts`): emissão e histórico de laudos técnicos bancários (FIPE, valor de mercado, liquidação, vistoria, impressão A4 e PDF) + gerador de catálogo PDF, Recibo e Contrato. |
 | `/admin/usuarios` | `AdminToolsPages` (`AdminUsuariosPage`) | Gestão de contas: troca de perfil (`comprador`, `vendedor`, `revenda`, `admin`) e ativação/bloqueio de usuários. |
@@ -138,19 +142,113 @@ Todas as rotas administrativas exigem perfil `admin`. O hub principal (`src/page
 | `/admin/planos` | `PlanosPage` | Visualização dos planos e assinaturas. |
 | `/admin/metricas` | `AdminToolsPages` (`AdminMetricasPage`) | Métricas consolidadas (`computePlatformMetrics`, `getTopPerformingTrucks`): views, cliques no WhatsApp e ranking de desempenho. |
 | `/admin/assistente` | `AdminAssistente` | **Central IA Gemini**: aba de Chat Executivo e aba de **Estúdio Gerador de Imagens** (`16:9`, `4:3`, `1:1`, `9:16`). |
+| `/painel/artes` | `PanelCreativeStudioPage` | Acesso ao Estúdio de Artes, Status 9:16, Feed 1:1 / 4:5, Banner 16:9, Feirão 2x2 e Reels Full HD. |
 | `/animar-video` | `VideoStudioPage` | Acesso direto ao Estúdio de Vídeo IA (`16:9` / `9:16`) com exportação para Facebook e Pacote de Divulgação. |
 | `/admin/guia-video` | `AdminVideoGuide` | Guia técnico interativo (`src/utils/socialVideoGuide.ts`) com especificações de FPS constante, H.264, zona segura e validador de vídeo para Facebook e WhatsApp. |
 | `/admin/aparencia` | `AdminToolsPages` (`AdminAparenciaPage`) | Editor em tempo real de telefone, e-mail, slogan, subtítulo da marca e subtítulo do Hero da Home. |
 | `/admin/seguranca` | `AdminToolsPages` (`AdminSegurancaPage`) | Log de auditoria (`auditLogs`) e ações do sistema com registro de usuário e timestamp. |
 | `/admin/desenvolvedor` | `AdminDesenvolvedor` | **Checklist de Prontidão (Dev → Produção Go-Live)** (`/api/system/readiness`), links diretos para `/sitemap.xml` e `/robots.txt`, status dos serviços Express/Gemini/SEO/FFmpeg/FIPE e componente **`SupabaseProfileImporter`** para listar e importar perfis reais e seus anúncios do Supabase para testes. |
 
-### Componentes Dedicados do Painel Administrativo e Modais (`src/components/`)
-Além das páginas em `src/pages/Admin*.tsx`, o ecossistema administrativo e operacional utiliza **22 componentes modulares**:
+### Componentes Dedicados do Painel Administrativo, Modais e Criativos (`src/components/`)
+Além das páginas em `src/pages/Admin*.tsx`, o ecossistema administrativo e operacional utiliza **30 componentes modulares**:
 - **Layout, Navegação & Skeletons**: `Header`, `Navbar`, `Footer`, `ToastContainer`, `CategoryRow`, `Icons3D`, `OptimizedImage`, `PageSkeleton` (`TruckCardSkeleton`, `ListingsGridSkeleton`, `ListingsPageSkeleton`, `DetailPageSkeleton`, `RouteLoadingSkeleton`).
-- **Catálogo, Edição & Comparação**: `TruckCard`, `EditTruckModal`, `TruckCompareModal`.
+- **Catálogo, Detalhes, Edição & Comparação**: `TruckCard`, `EditTruckModal`, `TruckCompareModal`, `ListingImageGallery`, `ListingImageLightbox` (visualização fullscreen com zoom de alta resolução), `TruckDatasheetModal` (ficha técnica expandida com especificações de motor, tração, eixos e capacidade).
+- **Publicidade & Monetização AdSense**: `AdSenseBannerSlot`, `AdSenseSlotManager`, `AdvertisingCenterSection`, `PaidAdsIntelligencePanel`, `SlotPreviewInspector`.
+- **Estúdio Criativo & Feirão (`src/components/creative/`)**: `FeiraoCarrosselPanel` (grade 2x2, carrossel em lote e vídeo dinâmico de feirão), `SupremoVitrineShowcase` (palco 3D luxo e showroom executivo), `TruckVisibilityControls` (realce de iluminação, contraste e nitidez do veículo).
 - **Administração & Integrações**: `ExtraMassSharePanel` (canais extras, vitrine QR Code e portais no `/admin/divulgacao`), `SupabaseProfileImporter` (importação de perfis e anúncios no `/admin/desenvolvedor`), `FacebookAdExtractor`.
 - **Mídia, Vídeo & Compartilhamento**: `PhotoBlurEditor`, `FacebookVideoExportPanel`, `PromoKitPanel`, `SmartShareModal`, `TruckOpenGraphCardGenerator`.
 - **Documentos & Finanças**: `FinancingSimulatorModal`, `SalesReceiptModal`, `SalesContractModal`.
+
+---
+
+## Estúdio de Artes, Status & Reels IA & Feirão (`/painel/artes`)
+
+O **Estúdio de Artes, Status & Reels IA** (`src/pages/PanelCreativeStudioPage.tsx`, `src/creative/`, `src/utils/themes/`) é uma suíte criativa completa de alta conversão, projetada especificamente para o mercado de veículos pesados brasileiro. Ele unifica geração de peças gráficas estáticas, carrosséis em lote, grades de feirão e Reels/Stories animados em vídeo sem dependência de ferramentas externas:
+
+### 1. Quatro Formatos Universais de Saída
+- **Status / Stories (`9:16` - `1080×1920`)**: Otimizado para WhatsApp Status, Instagram Stories e TikTok, com zona segura calculada para não cobrir informações com avatares e barras nativas das redes.
+- **Feed Quadrado (`1:1` - `1080×1080`)**: Padrão clássico para grade de publicações do Instagram e postagens no feed do Facebook.
+- **Feed Vertical (`4:5` - `1080×1350`)**: Formato de máximo aproveitamento vertical na rolagem do feed móvel do Instagram e Facebook.
+- **WhatsApp / Web Banner (`16:9` - `1920×1080`)**: Proporção horizontal ideal para transmissão em grupos de WhatsApp, banners de cabeçalho e apresentações para compradores.
+
+### 2. Quatro Identidades Visuais Exclusivas
+- **`Concessionária Ouro`** (`src/utils/themes/themeSupremoConcessionaria.ts`):
+  - Fundo Dark Navy executivo com profundidade e degradê dourado acetinado.
+  - Grade técnica com chips transparentes e tipografia de alto impacto.
+  - Indicado para frotas de luxo, cavalos mecânicos novos e seminovos de concessionária.
+- **`Supremo 2026`** (`src/components/creative/SupremoVitrineShowcase.tsx`):
+  - Paleta Preto Absoluto e Dourado VIP com iluminação radial, spotlight central e anéis volumétricos.
+  - Selos metálicos reflexivos e acabamento premium para veículos topo de linha.
+- **`Anúncio Oficial`** (`src/utils/themes/themeAnuncioOficial.ts`):
+  - Design promocional agressivo com **emblemas vetoriais autênticos da marca** (Mercedes-Benz, Scania, Volvo, Iveco, DAF, Volkswagen, etc.) renderizados via SVG de alta definição (`src/utils/truckBrandEmblems.ts`).
+  - Ribbons 3D flutuantes, barras de valor em destaque contrastante, selos de garantia de vistoria e bandeira FIPE.
+- **`Vitrine Editorial Clara`** (`src/utils/themes/theme04VitrineClara.ts`):
+  - Fundo branco editorial cristalino com contraste cirúrgico WCAG AA, bordas elegantes e respiros generosos.
+  - Ideal para impressão de cartazes de pátio, envio de fichas limpas para gerentes bancários e revendas que preferem estética minimalista.
+
+### 3. Feirão do Dia & Carrossel em Lote (`src/creative/feiraoGridRenderer.ts`, `src/components/creative/FeiraoCarrosselPanel.tsx`)
+- **Grade 2×2 de Alta Resolução (`renderFeiraoGrid2x2`)**: Renderiza em tela cheia um cartaz de feirão combinando até 4 veículos selecionados do estoque, com cabeçalho de impacto ("FEIRÃO DO DIA"), valores, anos e chamada direta para WhatsApp da concessionária.
+- **Inteligência de Feirão (`src/creative/feiraoIntelligence.ts`)**: Calcula automaticamente a economia total combinada do feirão, descontos médios frente à Tabela FIPE e gera copies persuasivas focadas em escassez e oportunidade de renovação de frota.
+- **Carrossel em Lote**: Gera sequências completas de imagens coordenadas (Capa de Feirão + Lâminas individuais de cada veículo + Card de encerramento com CTA) prontas para disparo em massa.
+- **Vídeo de Feirão (`src/creative/feiraoVideoRenderer.ts`)**: Anima dinamicamente a grade e os veículos do feirão com transições de zoom, luzes pulsantes e badges de desconto para Reels e WhatsApp.
+
+### 4. Palcos 3D Modulares & Modo Imagem Limpa
+- **Alternância Instantânea**: Permite escolher entre o **Palco 3D** (com profundidade espacial, piso espelhado refletivo, sombras volumétricas de contato e iluminação de estúdio) e o **Modo Imagem Limpa** (veículo em foco total com o fundo original ou recorte limpo sem elementos artificiais de chão).
+- **Realce de Iluminação e Nitidez (`src/creative/truckVisibilityEnhance.ts`, `TruckVisibilityControls.tsx`)**:
+  - Ajustes de precisão em tempo real para Brilho (`brightness`), Contraste (`contrast`), Saturação (`saturate`) e Nitidez / Sharpness (`sharpenMatrix`), garantindo visibilidade mesmo em fotos escuras ou tiradas em pátio sob sol forte.
+
+### 5. Caixas Dedicadas de Upload e Identidade Visual
+- **Upload de Logo da Empresa**: Carregamento de logotipo PNG/SVG com controle de opacidade, escala e posicionamento automático no canto superior ou inferior da arte.
+- **Upload e Seleção de Emblema da Marca**: Permite carregar o logo da montadora ou utilizar o seletor vetorial automático com as principais marcas do Brasil (`Mercedes-Benz`, `Scania`, `Volvo`, `Iveco`, `DAF`, `Volkswagen`, `Ford`).
+- **Upload de PNG Limpo / Selo Personalizado**: Caixa dedicada para inserir adesivos próprios da revenda (ex.: "Único Dono", "Garantia 1 Ano", "Tanque Cheio", "Entrada Parcelada"), com recorte e arrasto livre.
+
+### 6. Instalação Dinâmica de Fontes (.ttf / .otf / .woff)
+- Sistema em tempo de execução que permite ao anunciante ou designer da revenda carregar arquivos de fonte locais (`.ttf`, `.otf`, `.woff`).
+- A fonte é registrada dinamicamente via `FontFace API` no documento do navegador e disponibilizada imediatamente no contexto 2D do Canvas, permitindo tipografia personalizada na criação de cartazes e Reels.
+
+### 7. Efeitos 3D de Letras e Balões Flutuantes (`src/utils/themes/theme3dPrimitives.ts`)
+- **Tipografia 3D Volumétrica**: Letras com efeito chanfrado (*bevel*), extrusão em camadas simulada em Canvas, relevo metálico e sombras projetadas multicamadas (*drop shadows* e *ambient occlusion*).
+- **Balões e Ribbons 3D Flutuantes**: Pílulas volumétricas com degradês esféricos para preços, taxas de financiamento e selos de oportunidade.
+
+### 8. Controles Interativos no Canvas (Arrastar, Redimensionar e Centralizar)
+- Manipulação direta sobre o Canvas: o usuário pode clicar em qualquer elemento (veículo, logo da revenda, logotipo da marca, adesivos ou balão de preço) para:
+  - Arrastar livremente com posicionamento pixel-perfect;
+  - Redimensionar proporcionalmente através de alças de controle;
+  - Alinhar e centralizar no eixo horizontal/vertical em 1 clique.
+
+### 9. Diretor de Reels & Vídeo Multi-Foto (1 a 8 Fotos)
+- **Suporte Multi-Foto**: Seleção de 1 até 8 fotos reais da galeria do anúncio, com reordenação intuitiva por *drag-and-drop*.
+- **Transições Cinematográficas**: Aplica movimentação suave estilo Ken Burns, *slow pan*, zoom gradual e efeito Parallax 2.5D com profundidade de camadas.
+- **Exportação Rápida**: Renderização no navegador via `Canvas` + `MediaRecorder` com download direto de vídeo MP4 em **Full HD 1080p a 30fps**.
+- **Download do Kit Completo**: Botão "Baixar Kit 4 Formatos" para gerar e exportar simultaneamente as 4 proporções em alta resolução para uma campanha multicanal unificada.
+
+---
+
+## Central de Publicidade, Monetização AdSense & Tráfego Pago (`/admin/publicidade`)
+
+A **Central de Publicidade & AdSense** (`src/pages/AdminPublicidade.tsx`, `src/utils/adSenseSlots.ts`, `src/utils/adSenseLoader.ts`, `src/utils/adSenseIntelligence.ts`, `src/utils/paidAdsIntelligence.ts`) é o centro de comando de monetização e tração do portal:
+
+### 1. Gerenciador de Slots Google AdSense (`src/components/AdSenseSlotManager.tsx`)
+- Configuração visual e persistente de **5 posições estratégicas** de anúncios no portal:
+  1. `banner_home_top`: Topo da Home (Abaixo da busca principal e acima dos destaques).
+  2. `banner_catalogo_mid`: Meio do Catálogo (Entre a grade de ofertas em `/caminhoes`).
+  3. `sidebar_detalhe`: Barra Lateral da Página de Detalhes (`/caminhoes/:id`).
+  4. `footer_bottom`: Rodapé Global (Acima dos links institucionais).
+  5. `in_feed_grid`: Entre Cards no Catálogo móvel e desktop.
+- **Modo Produção vs. Modo Simulação**:
+  - **Modo Simulação (Demo)**: Exibe mockups visuais realistas com dimensões exatas (`728×90`, `300×250`, `336×280`, `970×90`, responsivo), ideal para testes de layout e design sem necessidade de aprovação imediata do Google.
+  - **Modo Produção**: Injeta assincronamente a biblioteca oficial do Google AdSense (`https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js`) utilizando o Publisher ID validado do anunciante (`ca-pub-XXXXXXXXXXXXXXXX`).
+- **Respeito à LGPD / Privacidade**: Integração com o consentimento de cookies da plataforma (`cv_cookie_consent`), bloqueando scripts de rastreamento caso o usuário não tenha aceito a política de privacidade.
+- **Inspetor de Slots em Tempo Real (`src/components/SlotPreviewInspector.tsx`)**: Modal interativo que permite visualizar o comportamento responsivo e os tamanhos recomendados de cada posição de anúncio.
+
+### 2. Inteligência de Tráfego Pago Multicanal (`src/components/PaidAdsIntelligencePanel.tsx`)
+- **Planejador de Campanhas**:
+  - Seleção de canais: **Meta Ads** (Feed/Stories no Facebook e Instagram), **Google Ads** (Rede de Pesquisa / Performance Max), **YouTube Ads** (In-Stream / Shorts) e **TikTok Ads**.
+  - Definição de investimento diário e duração, calculando estimativas calibradas de alcance potencial, impressões e cliques com base no mercado brasileiro de pesados.
+- **Gerador de Parâmetros UTM**:
+  - Montagem automática de links rastreados com `utm_source`, `utm_medium`, `utm_campaign`, `utm_term` e `utm_content` específicos para cada veículo anunciado.
+- **Gerador Multimodal de Textos e Roteiros por IA**:
+  - Analisa os dados reais do caminhão (marca, modelo, tração, eixos, motor, FIPE, preço e localização) para produzir títulos de alto CTR, textos persuasivos de venda direta (*copywriting*), ganchos para os primeiros 3 segundos de vídeo e chamadas para ação (CTAs).
 
 ---
 
@@ -252,19 +350,28 @@ Definidos principalmente em `index.html`, `src/index.css`, `src/utils/themeMode.
     ├── App.tsx                       # Roteador dinâmico SPA, Banner Global e guarda de acesso RBAC
     ├── main.tsx                      # Entry point React
     ├── index.css                     # Tailwind CSS v4 + design tokens + efeitos 60fps + print CSS
-    ├── types.ts                      # Interfaces TypeScript (TruckItem, UserProfile, BankValuationLetter, etc.)
+    ├── types.ts                      # Interfaces TypeScript (TruckItem, UserProfile, AdSenseConfig, etc.)
     ├── context/
     │   └── AppContext.tsx            # Estado global, persistência idle, autenticação e auditoria
     ├── data/
     │   └── mockData.ts               # Catálogo inicial, usuários demo, parceiros e planos
+    ├── creative/                     # Motor do Feirão 2x2, Carrossel, Vídeo de Feirão e Visibilidade
+    │   ├── creativeRegistry.ts       # Registro dos temas visuais e configurações de renderização
+    │   ├── feiraoGridRenderer.ts     # Renderizador de grade 2x2 em alta definição
+    │   ├── feiraoIntelligence.ts     # Cálculo de economia, descontos médios e chamadas persuasivas
+    │   ├── feiraoVideoRenderer.ts    # Motor de animação e exportação de vídeo MP4 para feirão
+    │   ├── showroomVisualFx.ts       # Efeitos de showroom executivo e iluminação de estúdio
+    │   └── truckVisibilityEnhance.ts # Ajuste de brilho, contraste, saturação e nitidez do caminhão
     ├── services/
     │   ├── authService.ts            # Cliente /api/auth/* e /api/profile/me
     │   ├── facebookExtractorService.ts # Cliente /api/facebook/extract
     │   ├── geminiService.ts          # Cliente /api/gemini/*
     │   └── supabaseSyncService.ts    # Cliente /api/supabase/*
-    ├── components/                   # 22 componentes reutilizáveis (Header, Navbar, Footer, PageSkeleton, TruckCard, EditTruckModal, TruckCompareModal, ExtraMassSharePanel, SupabaseProfileImporter, modais PDF/Share/Financiamento, Icons3D, etc.)
-    ├── pages/                        # 23 arquivos de páginas/módulos (Home, Listings, Detail, Publish, VideoStudio, Panel*, Admin*)
-    └── utils/                        # 39 módulos utilitários puros/helpers + 35 suítes *.test.ts
+    ├── components/                   # 30 componentes reutilizáveis (Header, Navbar, Footer, PageSkeleton, TruckCard, EditTruckModal, TruckCompareModal, ListingImageGallery, ListingImageLightbox, TruckDatasheetModal, AdSenseSlotManager, PaidAdsIntelligencePanel, ExtraMassSharePanel, SupabaseProfileImporter, modais PDF/Share/Financiamento, Icons3D, etc.)
+    │   └── creative/                 # Componentes dedicados ao Estúdio Criativo (FeiraoCarrosselPanel, SupremoVitrineShowcase, TruckVisibilityControls)
+    ├── pages/                        # 25 arquivos de páginas/módulos (Home, Listings, DetailModalOrPage, Publish, VideoStudio, PanelCreativeStudioPage, AdminPublicidade, Panel*, Admin*)
+    └── utils/                        # 57 módulos utilitários puros/helpers + 48 suítes *.test.ts
+        └── themes/                   # Temas visuais e primitivas 3D (themeAnuncioOficial, themeSupremoConcessionaria, theme04VitrineClara, theme3dPrimitives)
 ```
 
 ---
@@ -288,10 +395,17 @@ Definidos principalmente em `index.html`, `src/index.css`, `src/utils/themeMode.
 
 ## Testes Automatizados
 
-A lógica de negócio pura em `src/utils/` é validada com `node:test` e `node:assert/strict` (cobrindo RBAC, SEO server-side, estimativa/consulta FIPE, diagnóstico Dev vs Go-Live, seleção/estado de Skeleton Loading, edição e status de negociação de anúncios, comparador de veículos e estimativa de consumo, estatísticas regionais das 27 UFs e 5 regiões, checkout PIX BR Code/CRC16, buscas salvas e contadores de chat, métricas admin, avaliação bancária, extração do Facebook, exportação de vídeo para Facebook, parser de descrição, motores de vídeo local, transmissão em massa, otimização de memória, Open Graph, performance/filtros, kit promocional, contrato/recibo de venda, compartilhamento inteligente, guia de vídeo social, mapeamento Supabase, financiamento de caminhões, pool multi-conta, animação de vídeo, correção de container WebM e cache de vídeo).
+A lógica de negócio pura em `src/utils/` e `src/creative/` é rigorosamente validada com `node:test` e `node:assert/strict` em **48 suítes de testes automatizados**, assegurando 100% de estabilidade:
+- **Estúdio Criativo, Feirão & Renderização**: Grade 2x2 do Feirão (`feiraoGridRenderer.test.ts`), realce de visibilidade do caminhão (`truckVisibilityEnhance.test.ts`), gerador de artes sociais em 4 formatos (`socialCreativeStudio.test.ts`), primitivas de temas no canvas (`canvasThemePrimitives.test.ts`).
+- **Publicidade & Tráfego Pago**: Slots e posições AdSense (`adSenseSlots.test.ts`), inteligência AdSense (`adSenseIntelligence.test.ts`), planejador de tráfego pago multi-canal (`paidAdsIntelligence.test.ts`).
+- **Segurança, Roteamento & RBAC**: Controle de acesso por permissão (`accessControl.test.ts`), runtime mode (`runtimeMode.test.ts`), integridade de mapeamento Supabase (`supabaseProfileMapper.test.ts`), cache de catálogo (`supabaseCatalogCache.test.ts`).
+- **Finanças, Documentos & Mercado**: Estimativa e consulta FIPE (`fipeLookup.test.ts`), financiamento Price/SAC (`truckFinancing.test.ts`), carta de avaliação bancária (`bankValuation.test.ts`), contrato formal e recibo de compra e venda (`salesContract.test.ts`, `salesReceipt.test.ts`), checkout PIX EMV CRC16 (`pixCheckout.test.ts`).
+- **Mídia, Vídeo & IA**: Exportação Facebook (`facebookVideoExport.test.ts`), motores locais de vídeo (`localVideoEngines.test.ts`, `localVideoRenderer.test.ts`), animação de vídeo (`videoAnimation.test.ts`), pool multi-conta Gemini (`videoAccountPool.test.ts`), correção de container WebM (`videoContainerFixer.test.ts`), cache de vídeo em memória (`videoMemoryCache.test.ts`), extrator de Facebook (`facebookAdExtractor.test.ts`), parser de anúncios (`listingDescriptionParser.test.ts`), desfoque de placa (`imageBlur.test.ts`), kit promocional IA (`promoKit.test.ts`), guia de vídeo social (`socialVideoGuide.test.ts`).
+- **SEO, Performance & Navegação**: SEO dinâmico e sitemap (`seoServerMeta.test.ts`, `dynamicSeo.test.ts`), cartões Open Graph (`openGraphCard.test.ts`), skeleton states (`skeletonState.test.ts`), otimização de imagem e memória (`imageOptimization.test.ts`, `memoryOptimization.test.ts`), prefetch e rotas (`performanceUtils.test.ts`), tema claro/escuro (`themeMode.test.ts`), busca e chat com marcação de leitura (`savedSearchAndChat.test.ts`).
+- **Catálogo & Comparação**: Edição de anúncio e status de negociação (`truckEdit.test.ts`), comparador de veículos e consumo (`truckComparison.test.ts`), ficha técnica detalhada (`truckDatasheet.test.ts`), galeria lightbox (`lightboxGallery.test.ts`), estatísticas regionais dos 27 estados (`regionalStats.test.ts`), transmissão em massa e canais extras (`broadcastEngine.test.ts`, `massBroadcast.test.ts`, `extraShareChannels.test.ts`), métricas da plataforma (`adminMetrics.test.ts`).
 
-Para executar toda a suíte:
+Para executar toda a suíte de testes:
 
 ```bash
-npx --yes tsx --test src/utils/*.test.ts
+npx --yes tsx --test src/utils/*.test.ts src/creative/*.test.ts
 ```

@@ -279,7 +279,13 @@ const RouterContent: React.FC = () => {
     if (currentPath === '/cadastro') return <RegisterPage />;
     if (currentPath === '/painel') return <PanelPage />;
     if (currentPath === '/painel/anuncios') return <PanelAnunciosPage />;
-    if (currentPath === '/painel/artes') return <PanelCreativeStudioPage />;
+    if (
+      currentPath === '/painel/artes' ||
+      currentPath === '/estudio-artes' ||
+      currentPath === '/artes-reels'
+    ) {
+      return <PanelCreativeStudioPage />;
+    }
     if (currentPath === '/painel/divulgacao') return <AdminDivulgacao mode="panel" />;
     if (currentPath === '/painel/mensagens') return <PanelMensagensPage />;
     if (currentPath === '/painel/favoritos') return <PanelFavoritosPage />;

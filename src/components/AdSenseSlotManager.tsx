@@ -9,6 +9,7 @@ import {
   Eye,
   ImagePlus,
   LayoutGrid,
+  Maximize2,
   Pencil,
   Plus,
   RefreshCw,
@@ -17,6 +18,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { SlotPreviewInspector } from './SlotPreviewInspector';
 import type {
   AdSenseFormat,
   AdSensePlacement,
@@ -276,6 +278,7 @@ export const AdSenseSlotManager: React.FC<AdSenseSlotManagerProps> = ({
   const [sponsorDraft, setSponsorDraft] = useState<DirectSponsorBanner | null>(null);
   const [sponsorFormError, setSponsorFormError] = useState<string | null>(null);
   const [uploadingSponsorImage, setUploadingSponsorImage] = useState(false);
+  const [showPreviewInspector, setShowPreviewInspector] = useState(false);
 
   useEffect(() => {
     setDraft(settings);
@@ -634,6 +637,14 @@ export const AdSenseSlotManager: React.FC<AdSenseSlotManagerProps> = ({
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <button
               type="button"
+              onClick={() => setShowPreviewInspector(true)}
+              className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+              <span>Preview Slot Leaderboard (1920x300)</span>
+            </button>
+            <button
+              type="button"
               data-testid="adsense-open-listings-btn"
               onClick={onOpenListingsPreview}
               className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#060f24] dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/30 text-slate-800 dark:text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
@@ -659,6 +670,12 @@ export const AdSenseSlotManager: React.FC<AdSenseSlotManagerProps> = ({
             </button>
           </div>
         </div>
+
+        {showPreviewInspector && (
+          <div className="pt-4 border-t border-slate-200 dark:border-blue-500/25">
+            <SlotPreviewInspector onClose={() => setShowPreviewInspector(false)} />
+          </div>
+        )}
 
         {formError && (
           <div

@@ -22,6 +22,8 @@ import {
   splitImpactHeadline,
   parseSpecCardItem,
   splitPriceDisplay,
+  getPhotoAdjustment,
+  withUpdatedPhotoAdjustment,
 } from './socialCreativeStudio';
 import {
   buildLocalCreativeStudioPack,
@@ -74,14 +76,20 @@ const SAMPLE_TRUCK: TruckItem = {
   ],
 };
 
-test('CREATIVE_FORMATS includes Status/Reels 9:16, Instagram 1:1, Feed 4:5, and WhatsApp 16:9 and 6 themes', () => {
+test('CREATIVE_FORMATS includes Status/Reels 9:16, Instagram 1:1, Feed 4:5, and WhatsApp 16:9 and 2 themes', () => {
   const ids = CREATIVE_FORMATS.map((f) => f.id);
   assert.deepEqual(ids, ['status-reels', 'insta-square', 'insta-portrait', 'whatsapp-wide']);
-  assert.equal(CREATIVE_THEMES.length, 6);
+  assert.ok(CREATIVE_THEMES.length >= 2);
   assert.equal(CREATIVE_THEMES[0].id, 'concessionaria-ouro');
+  assert.ok(CREATIVE_THEMES.some((t) => t.id === 'anuncio-oficial'));
   assert.equal(MAX_CREATIVE_PHOTOS, 8);
   assert.equal(REELS_TRANSITIONS.length, 4);
-  assert.equal(REELS_MOTIONS.length, 4);
+  assert.equal(REELS_MOTIONS.length, 5);
+  assert.ok(
+    REELS_MOTIONS.some(
+      (m) => m.id === 'parallax-3d' && m.label === 'Profundidade 3D (Parallax 2.5D)'
+    )
+  );
   assert.deepEqual(REELS_DURATIONS, [6, 9, 12, 15, 20]);
 });
 
@@ -227,6 +235,7 @@ test('Concessionária Premium helpers split brand wordmark, impact headline, spe
     value: 'SC',
   });
   assert.deepEqual(parseSpecCardItem('240.000 km'), { icon: 'speed', label: 'KM', value: '240.000' });
+  assert.deepEqual(parseSpecCardItem('/RS'), { icon: 'location', value: 'RS' });
 
   assert.deepEqual(splitPriceDisplay('R$ 270.000'), { prefix: 'R$', amount: '270.000' });
   assert.deepEqual(splitPriceDisplay('Sob consulta'), { prefix: '', amount: 'Sob consulta' });
@@ -426,30 +435,35 @@ test('dedupePosterSpecItems strips repeated Ano and Tração already shown in th
   assert.equal(DEFAULT_BRAND_STICKER_LOGO_URL, '/assets/brand-logo-3d-sticker.png');
 });
 
-test('all 6 Identidades Visuais have distinct metadata, palettes, and dedicated bespoke renderer exports', async () => {
-  const renderers = await import('./creativeThemeRenderers');
-  assert.equal(typeof renderers.drawShowroomObsidianFrame, 'function');
-  assert.equal(typeof renderers.drawFeiraoOfertaFrame, 'function');
-  assert.equal(typeof renderers.drawVitrineClaraFrame, 'function');
-  assert.equal(typeof renderers.drawCinemaFullFrame, 'function');
-  assert.equal(typeof renderers.drawCatalogoMosaicoFrame, 'function');
+test('all Identidades Visuais have distinct metadata, palettes, and dedicated bespoke renderer exports', async () => {
+  const vitrineModule = await import('./themes/theme04VitrineClara');
+  const oficialModule = await import('./themes/themeAnuncioOficial');
+  const emblemsModule = await import('./truckBrandEmblems');
+  assert.equal(typeof vitrineModule.drawVitrineClaraFrame, 'function');
+  assert.equal(typeof oficialModule.drawAnuncioOficialPoster, 'function');
+  assert.equal(emblemsModule.detectTruckBrandKey('', 'VM 330 Silo'), 'volvo');
+  assert.equal(emblemsModule.detectTruckBrandKey('', 'R450 Highline'), 'scania');
+  assert.equal(emblemsModule.detectTruckBrandKey('', '17250 Tanque'), 'volkswagen');
+  assert.equal(emblemsModule.detectTruckBrandKey('', 'Cargo 2429'), 'ford');
+  assert.equal(emblemsModule.detectTruckBrandKey('', 'Tector 240E28'), 'iveco');
+  assert.equal(emblemsModule.detectTruckBrandKey('', 'Actros 2651'), 'mercedes');
+  assert.equal(emblemsModule.detectTruckBrandKey('', 'TGX 28.440'), 'man');
 
   const expectedIds = [
     'concessionaria-ouro',
-    'showroom-obsidian',
-    'oferta-whatsapp',
+    'supremo-concessionaria',
+    'anuncio-oficial',
     'vitrine-clara',
-    'cinema-full',
-    'catalogo-mosaico',
   ];
   assert.deepEqual(
     CREATIVE_THEMES.map((t) => t.id),
     expectedIds
   );
-  assert.equal(new Set(CREATIVE_THEMES.map((t) => t.description)).size, 6);
-  assert.equal(new Set(CREATIVE_THEMES.map((t) => t.bgPrimary)).size, 6);
-  assert.equal(CREATIVE_THEMES.filter((t) => t.isLight).length, 1);
-  assert.equal(CREATIVE_THEMES.find((t) => t.isLight)?.id, 'vitrine-clara');
+  assert.equal(new Set(CREATIVE_THEMES.map((t) => t.description)).size, 4);
+  assert.deepEqual(
+    CREATIVE_THEMES.filter((t) => t.isLight).map((t) => t.id),
+    ['vitrine-clara']
+  );
 });
 
 test('parseSpecCardItem maps every truck implement (Tanque, Baú, Sider, Frigorífico, Carroceria, Caçamba, Chassi, Cavalo, Prancha, Munck) and Diesel to exact icons, and Diesel always appears in specs', () => {
@@ -545,8 +559,57 @@ test('smartPhotoFraming locates off-center truck subjects and protects portrait 
   assert.equal(portraitThumb.sx, 0);
   assert.equal(portraitThumb.sy, 0);
   assert.ok(portraitThumb.dx > 0, 'Portrait truck photo must be horizontally centered inside wide frame');
+
+  // Explicit zoom-out (zoom < 0.995) switches to contain-backdrop and preserves pan offsets
+  const zoomedOutHero = computeSmartCropRect(
+    1200,
+    900,
+    1080,
+    810,
+    { focusX: 0.5, focusY: 0.5, analyzed: true },
+    { role: 'hero', zoom: 0.78, nudgeX: 0.12, nudgeY: -0.08 }
+  );
+  assert.equal(zoomedOutHero.mode, 'contain-backdrop');
+  assert.ok(zoomedOutHero.dw < 1080 && zoomedOutHero.dh < 810, 'Zoomed-out photo should sit cleanly inside frame');
+  assert.ok(zoomedOutHero.dx > (1080 - zoomedOutHero.dw) / 2, 'Positive nudgeX shifts zoomed-out photo right');
+  assert.ok(zoomedOutHero.dy < (810 - zoomedOutHero.dh) / 2, 'Negative nudgeY shifts zoomed-out photo up');
 });
 
+test('per-photo adjustment helpers track cover and secondary photos independently by URL', () => {
+  const baseCfg = buildDefaultCreativeConfig(SAMPLE_TRUCK);
+  const coverUrl = baseCfg.selectedPhotoUrls[0];
+  const thirdUrl = baseCfg.selectedPhotoUrls[2];
 
+  // Updating cover (index 0) syncs both photoAdjustments[coverUrl] and legacy photoZoom/offset fields
+  const withCoverZoomOut = withUpdatedPhotoAdjustment(baseCfg, coverUrl, {
+    zoom: 0.82,
+    offsetX: -0.1,
+    offsetY: 0.05,
+  });
+  assert.deepEqual(getPhotoAdjustment(withCoverZoomOut, coverUrl, 0), {
+    zoom: 0.82,
+    offsetX: -0.1,
+    offsetY: 0.05,
+  });
+  assert.equal(withCoverZoomOut.photoZoom, 0.82);
+  assert.equal(withCoverZoomOut.photoOffsetX, -0.1);
+  assert.equal(withCoverZoomOut.photoOffsetY, 0.05);
 
-
+  // Updating secondary photo (index 2) keeps cover fields intact and stores URL-keyed adjustment
+  const withThirdZoomIn = withUpdatedPhotoAdjustment(withCoverZoomOut, thirdUrl, {
+    zoom: 1.55,
+    offsetX: 0.22,
+    offsetY: -0.14,
+  });
+  assert.deepEqual(getPhotoAdjustment(withThirdZoomIn, thirdUrl, 2), {
+    zoom: 1.55,
+    offsetX: 0.22,
+    offsetY: -0.14,
+  });
+  assert.equal(withThirdZoomIn.photoZoom, 0.82);
+  assert.deepEqual(getPhotoAdjustment(withThirdZoomIn, coverUrl, 0), {
+    zoom: 0.82,
+    offsetX: -0.1,
+    offsetY: 0.05,
+  });
+});

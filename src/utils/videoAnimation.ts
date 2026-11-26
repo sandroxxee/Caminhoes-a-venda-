@@ -25,6 +25,20 @@ export interface VideoMotionPreset {
 
 export const VIDEO_MOTION_PRESETS: readonly VideoMotionPreset[] = [
   {
+    id: 'depth-parallax-3d',
+    label: 'Profundidade 3D (Parallax 2.5D)',
+    shortDesc: 'Mapa de profundidade local + deslocamento 3D em camadas com overscan',
+    prompt:
+      'Efeito cinematográfico de Profundidade 3D (Parallax 2.5D) com separação real entre o caminhão em primeiro plano e o cenário ao fundo, órbita suave horizontal e vertical da câmera com zoom progressivo sutil e reflexos naturais.',
+  },
+  {
+    id: 'cinematic-ken-burns',
+    label: 'Cinematic Ken Burns (Drone)',
+    shortDesc: 'Zoom constante + rotação 3D sutil estilo voo de drone',
+    prompt:
+      'Tomada cinematográfica estilo voo de drone com zoom lento constante combinado com leve rotação 3D da câmera ao redor do caminhão; luzes de farol acesas, reflexos do céu e asfalto deslizando suavemente com estabilização profissional.',
+  },
+  {
     id: 'highway-motion',
     label: 'Rodovia & Movimento Real',
     shortDesc: 'Caminhão rodando + câmera acompanhando + reflexos dourados',

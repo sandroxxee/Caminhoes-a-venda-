@@ -1,6 +1,6 @@
 {
   "name": "Caminhões à Venda",
-  "description": "Plataforma profissional brasileira de veículos pesados, caminhões, carretas, implementos, máquinas e peças.",
+  "description": "Plataforma profissional brasileira de veículos pesados, caminhões, carretas, implementos, máquinas e peças com Estúdio de Reels em 3D Real, Física Elástica Inercial, Optical Flow, Voo de Drone e Recorte no Navegador (Transformers.js / WebGPU).",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

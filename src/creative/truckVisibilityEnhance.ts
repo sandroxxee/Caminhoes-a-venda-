@@ -1,3 +1,5 @@
+import { FONT_DISPLAY_HEAVY } from '../utils/canvasThemePrimitives';
+
 export type TruckVisibilityMode = 'equilibrado' | 'foco-caminhao' | 'impacto-oferta';
 
 export type PhotoEnhancementPreset = 'natural' | 'showroom' | 'vibrante' | 'hdr-pesado';
@@ -45,7 +47,7 @@ export const TRUCK_VISIBILITY_MODES: readonly TruckVisibilityModeSpec[] = [
     shortDesc: 'Padrão VW 17250 clássico',
     headerScale: 1.0,
     overlayScale: 1.0,
-    vignetteAlpha: 0.4,
+    vignetteAlpha: 0.14,
     spotlightStrength: 0,
   },
   {
@@ -54,8 +56,8 @@ export const TRUCK_VISIBILITY_MODES: readonly TruckVisibilityModeSpec[] = [
     shortDesc: 'Mais espaço limpo para o veículo',
     headerScale: 0.86,
     overlayScale: 0.84,
-    vignetteAlpha: 0.16,
-    spotlightStrength: 0.12,
+    vignetteAlpha: 0.04,
+    spotlightStrength: 0.06,
   },
   {
     id: 'impacto-oferta',
@@ -63,8 +65,8 @@ export const TRUCK_VISIBILITY_MODES: readonly TruckVisibilityModeSpec[] = [
     shortDesc: 'Alto contraste para parar o feed',
     headerScale: 0.96,
     overlayScale: 1.0,
-    vignetteAlpha: 0.32,
-    spotlightStrength: 0.24,
+    vignetteAlpha: 0.18,
+    spotlightStrength: 0.16,
   },
 ] as const;
 
@@ -178,17 +180,55 @@ export function getAttentionBadgeSpec(badgeId?: AttentionBadgeId): AttentionBadg
   );
 }
 
+export interface PhotoFrameAdjustment {
+  zoom: number;
+  offsetX: number;
+  offsetY: number;
+}
+
+export const DEFAULT_PHOTO_FRAME_ADJUSTMENT: PhotoFrameAdjustment = {
+  zoom: 1,
+  offsetX: 0,
+  offsetY: 0,
+};
+
+export const PHOTO_ZOOM_MIN = 0.65;
+export const PHOTO_ZOOM_MAX = 2.2;
+export const PHOTO_OFFSET_LIMIT = 0.45;
+
 export function clampPhotoZoom(zoom?: number): number {
   if (typeof zoom !== 'number' || !Number.isFinite(zoom)) return 1;
-  return Math.max(1, Math.min(1.45, Number(zoom.toFixed(2))));
+  return Math.max(PHOTO_ZOOM_MIN, Math.min(PHOTO_ZOOM_MAX, Number(zoom.toFixed(2))));
 }
 
 export function clampPhotoOffset(offset?: number): number {
   if (typeof offset !== 'number' || !Number.isFinite(offset)) return 0;
-  return Math.max(-0.25, Math.min(0.25, Number(offset.toFixed(3))));
+  return Math.max(-PHOTO_OFFSET_LIMIT, Math.min(PHOTO_OFFSET_LIMIT, Number(offset.toFixed(3))));
 }
 
-const FONT_DISPLAY = '"Plus Jakarta Sans", "Outfit", "Manrope", system-ui, -apple-system, sans-serif';
+export function sanitizePhotoAdjustment(
+  adj?: Partial<PhotoFrameAdjustment> | null
+): PhotoFrameAdjustment {
+  return {
+    zoom: clampPhotoZoom(adj?.zoom),
+    offsetX: clampPhotoOffset(adj?.offsetX),
+    offsetY: clampPhotoOffset(adj?.offsetY),
+  };
+}
+
+export function isCustomPhotoAdjustment(
+  adj?: Partial<PhotoFrameAdjustment> | null
+): boolean {
+  if (!adj) return false;
+  const safe = sanitizePhotoAdjustment(adj);
+  return (
+    Math.abs(safe.zoom - 1) > 0.005 ||
+    Math.abs(safe.offsetX) > 0.005 ||
+    Math.abs(safe.offsetY) > 0.005
+  );
+}
+
+const FONT_DISPLAY = FONT_DISPLAY_HEAVY;
 
 /**
  * Draws a crisp, high-conversion slanted attention ribbon in the top-right photo corner

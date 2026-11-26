@@ -10,7 +10,9 @@ import {
 } from '../utils/truckSpecIcons';
 import {
   computeTruckPhotoFilterCss,
+  sanitizePhotoAdjustment,
   type PhotoEnhancementPreset,
+  type PhotoFrameAdjustment,
 } from './truckVisibilityEnhance';
 import {
   DEFAULT_BRAND_STICKER_LOGO_URL,
@@ -22,7 +24,6 @@ import {
   drawGlossySpecularSweep,
   drawShowroomBackdropDepth,
   drawShowroomTrustIcon,
-  drawTruckPhotoDepthAndReflections,
 } from './showroomVisualFx';
 
 export type FeiraoFormatId = 'status-9-16' | 'feed-4-5' | 'grupo-1-1';
@@ -82,6 +83,7 @@ export interface FeiraoGridConfig {
   showPrice: boolean;
   showQrCode: boolean;
   brandLogoDataUrl?: string;
+  adjustmentsByTruckId?: Record<string, PhotoFrameAdjustment>;
 }
 
 export interface FeiraoCardDisplayData {
@@ -105,7 +107,7 @@ export interface FeiraoGridRenderAssets {
   qrImage: HTMLImageElement | null;
 }
 
-const FONT_DISPLAY = '"Plus Jakarta Sans", "Outfit", "Manrope", system-ui, -apple-system, sans-serif';
+const FONT_DISPLAY = '"Outfit", "Plus Jakarta Sans", "Manrope", system-ui, -apple-system, sans-serif';
 
 export function getFeiraoFormatSpec(id: FeiraoFormatId): FeiraoFormatSpec {
   return FEIRAO_FORMATS.find((f) => f.id === id) || FEIRAO_FORMATS[0];
@@ -296,13 +298,14 @@ function drawWhatsappIcon(
 
 /**
  * Renders the multi-truck "Feirão do Dia" (up to 4 trucks in 2x2 golden-bordered grid)
- * matching the flagship Concessionária Premium visual identity across 9:16, 4:5, and 1:1.
+ * with a sleek architectural header, 100% unobstructed truck photos, and crisp Outfit typography.
  */
 export function drawFeiraoGridPoster(
   ctx: CanvasRenderingContext2D,
   config: FeiraoGridConfig,
   trucks: readonly TruckItem[],
-  assets: FeiraoGridRenderAssets
+  assets: FeiraoGridRenderAssets,
+  renderScale = 1
 ): void {
   const spec = getFeiraoFormatSpec(config.format);
   const width = spec.width;
@@ -324,12 +327,12 @@ export function drawFeiraoGridPoster(
   const contentW = width - pad * 2;
   const cards = trucks.slice(0, 4).map((t, idx) => extractFeiraoCardData(t, idx));
 
-  const headerH = isVertical ? s(224) : isPortrait ? s(172) : s(142);
+  const headerH = isVertical ? s(172) : isPortrait ? s(134) : s(108);
   const footerH = isVertical ? s(96) : isPortrait ? s(78) : s(66);
-  const ctaH = isVertical ? s(146) : isPortrait ? s(118) : s(98);
-  const gapFooter = isVertical ? s(18) : s(12);
-  const gapCta = isVertical ? s(24) : s(16);
-  const gapHeader = isVertical ? s(20) : s(14);
+  const ctaH = isVertical ? s(142) : isPortrait ? s(114) : s(96);
+  const gapFooter = isVertical ? s(16) : s(12);
+  const gapCta = isVertical ? s(20) : s(14);
+  const gapHeader = isVertical ? s(18) : s(12);
 
   const footerTopY = height - footerH;
   const ctaY = footerTopY - gapFooter - ctaH;
@@ -338,61 +341,58 @@ export function drawFeiraoGridPoster(
   const gridH = Math.max(s(320), gridBottomY - gridTopY);
 
   ctx.save();
+  if (renderScale !== 1) {
+    ctx.scale(renderScale, renderScale);
+  }
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
 
   // 1. Deep Royal-Navy Metallic Canvas Background with Showroom Depth
   drawShowroomBackdropDepth(ctx, width, height, goldLight, 0.2);
 
-  // 2. Curved Royal-Navy Metallic Header with Cobalt Light Beam
+  // 2. Modern Sleek Straight Architectural Header (Zero overlap onto grid cards)
   ctx.save();
-  const headerLeftDrop = headerH;
-  const headerRightDrop = Math.round(headerH * 0.88);
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(width, 0);
-  ctx.lineTo(width, headerRightDrop);
-  ctx.quadraticCurveTo(width * 0.52, headerLeftDrop + s(16), 0, headerLeftDrop);
-  ctx.closePath();
-
-  const headerGrad = ctx.createLinearGradient(0, 0, width, headerLeftDrop);
-  headerGrad.addColorStop(0, '#020b24');
-  headerGrad.addColorStop(0.55, '#07225c');
-  headerGrad.addColorStop(1, '#031233');
+  const headerGrad = ctx.createLinearGradient(0, 0, width, headerH);
+  headerGrad.addColorStop(0, '#030816');
+  headerGrad.addColorStop(0.55, '#081736');
+  headerGrad.addColorStop(1, '#040c1f');
   ctx.fillStyle = headerGrad;
-  ctx.fill();
+  ctx.fillRect(0, 0, width, headerH);
 
   ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, width, headerH);
   ctx.clip();
-  const beamGrad = ctx.createLinearGradient(width * 0.52, 0, width * 0.76, headerLeftDrop);
+  const beamGrad = ctx.createLinearGradient(width * 0.52, 0, width * 0.78, headerH);
   beamGrad.addColorStop(0, 'rgba(56, 189, 248, 0)');
-  beamGrad.addColorStop(0.5, 'rgba(59, 130, 246, 0.52)');
+  beamGrad.addColorStop(0.48, 'rgba(56, 189, 248, 0.16)');
+  beamGrad.addColorStop(0.55, 'rgba(250, 204, 21, 0.12)');
   beamGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
   ctx.fillStyle = beamGrad;
   ctx.beginPath();
-  ctx.moveTo(width * 0.58, 0);
+  ctx.moveTo(width * 0.60, 0);
   ctx.lineTo(width * 0.76, 0);
-  ctx.lineTo(width * 0.58, headerLeftDrop + s(20));
-  ctx.lineTo(width * 0.42, headerLeftDrop + s(20));
+  ctx.lineTo(width * 0.62, headerH);
+  ctx.lineTo(width * 0.48, headerH);
   ctx.closePath();
   ctx.fill();
   ctx.restore();
 
-  // Golden rim line at bottom curve of header
-  ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
-  ctx.lineWidth = Math.max(2, s(3));
-  ctx.beginPath();
-  ctx.moveTo(0, headerLeftDrop);
-  ctx.quadraticCurveTo(width * 0.52, headerLeftDrop + s(16), width, headerRightDrop);
-  ctx.stroke();
+  const headerRuleGrad = ctx.createLinearGradient(0, headerH, width, headerH);
+  headerRuleGrad.addColorStop(0, goldLight);
+  headerRuleGrad.addColorStop(0.45, 'rgba(250, 204, 21, 0.78)');
+  headerRuleGrad.addColorStop(0.78, 'rgba(56, 189, 248, 0.62)');
+  headerRuleGrad.addColorStop(1, 'rgba(56, 189, 248, 0.2)');
+  ctx.fillStyle = headerRuleGrad;
+  ctx.fillRect(0, headerH - Math.max(2, s(2.5)), width, Math.max(2, s(2.5)));
   ctx.restore();
 
-  // 2A. Brand 3D Sticker Logo + Wordmark (Left)
+  // 2A. Brand 3D Sticker Logo + Clean Modern Geometric Wordmark (Left)
   const logoImg = assets.customLogoImg || assets.brandLogoImg;
-  const logoBoxH = Math.round(headerH * 0.72);
+  const logoBoxH = Math.round(headerH * 0.76);
   const logoBoxW = Math.round(logoBoxH * 1.15);
-  const logoX = s(24);
-  const logoY = Math.round((headerH - logoBoxH) * 0.44);
+  const logoX = pad;
+  const logoY = Math.round((headerH - logoBoxH) / 2);
 
   if (logoImg) {
     ctx.save();
@@ -417,93 +417,105 @@ export function drawFeiraoGridPoster(
   }
 
   const wordmark = splitBrandWordmark(config.brandName || 'Caminhões à Venda');
-  const wmX = logoImg ? logoX + logoBoxW + s(12) : s(28);
-  const wmTopY = Math.round(headerH * 0.16);
-  let wmFont1 = isVertical ? s(44) : isPortrait ? s(35) : s(29);
-  let wmFont2 = isVertical ? s(48) : isPortrait ? s(38) : s(32);
-  const wmMaxW = width * 0.36;
+  const wmX = logoImg ? logoX + logoBoxW + s(14) : pad;
+  const rightReserve = Math.round(width * 0.36);
+  const wmMaxW = Math.max(s(190), width - pad - rightReserve - wmX - s(12));
+  let wmFont1 = isVertical ? s(40) : isPortrait ? s(32) : s(26);
+  let wmFont2 = isVertical ? s(42) : isPortrait ? s(33) : s(27);
+  const wmSubFont = isVertical ? s(15) : isPortrait ? s(12.5) : s(10.5);
+
+  const hasWmLine2 = Boolean(wordmark.line2?.trim());
+  const wmBlockH = hasWmLine2
+    ? Math.round(wmFont1 * 0.96 + wmFont2 * 1.04 + wmSubFont * 1.35)
+    : Math.round(wmFont1 * 1.1 + wmSubFont * 1.35);
+  const wmTopY = Math.max(s(8), Math.round((headerH - wmBlockH) / 2));
 
   ctx.save();
   ctx.textBaseline = 'top';
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+  ctx.textAlign = 'left';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
   ctx.shadowBlur = s(8);
-  ctx.font = `italic 900 ${wmFont1}px ${FONT_DISPLAY}`;
-  while (wmFont1 > s(18) && ctx.measureText(wordmark.line1).width > wmMaxW) {
-    wmFont1 -= 2;
-    ctx.font = `italic 900 ${wmFont1}px ${FONT_DISPLAY}`;
+  ctx.font = `800 ${wmFont1}px ${FONT_DISPLAY}`;
+  while (wmFont1 > s(17) && ctx.measureText(wordmark.line1).width > wmMaxW) {
+    wmFont1 -= 1;
+    ctx.font = `800 ${wmFont1}px ${FONT_DISPLAY}`;
   }
   ctx.fillStyle = '#ffffff';
   ctx.fillText(wordmark.line1, wmX, wmTopY);
 
-  if (wordmark.line2) {
+  if (hasWmLine2) {
     const l2Y = wmTopY + Math.round(wmFont1 * 0.96);
-    ctx.font = `italic 900 ${wmFont2}px ${FONT_DISPLAY}`;
-    while (wmFont2 > s(18) && ctx.measureText(wordmark.line2).width > wmMaxW) {
-      wmFont2 -= 2;
-      ctx.font = `italic 900 ${wmFont2}px ${FONT_DISPLAY}`;
+    ctx.font = `900 ${wmFont2}px ${FONT_DISPLAY}`;
+    while (wmFont2 > s(17) && ctx.measureText(wordmark.line2).width > wmMaxW) {
+      wmFont2 -= 1;
+      ctx.font = `900 ${wmFont2}px ${FONT_DISPLAY}`;
     }
     const g = ctx.createLinearGradient(wmX, l2Y, wmX, l2Y + wmFont2);
     g.addColorStop(0, '#fef08a');
-    g.addColorStop(0.5, goldLight);
+    g.addColorStop(0.55, goldLight);
     g.addColorStop(1, goldDeep);
     ctx.fillStyle = g;
     ctx.fillText(wordmark.line2, wmX, l2Y);
   }
+  const wmSubY =
+    wmTopY +
+    (hasWmLine2
+      ? Math.round(wmFont1 * 0.96) + Math.round(wmFont2 * 1.04)
+      : Math.round(wmFont1 * 1.1));
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = `700 ${wmSubFont}px ${FONT_DISPLAY}`;
+  ctx.fillText('COMPRA  ·  VENDA  ·  TROCA', wmX, wmSubY);
   ctx.restore();
 
-  // 2B. Campaign Title Slanted Gold Banner (Right side of Header)
-  const campaignLabel = (config.campaignTitle || 'FEIRÃO DO DIA').trim().toUpperCase();
-  const subLabel =
-    (config.campaignSubtitle || `${cards.length} OFERTAS EM DESTAQUE`).trim().toUpperCase();
-  const pillW = Math.round(width * 0.42);
-  const pillH = Math.round(headerH * 0.42);
-  const pillX = width - pad - pillW;
-  const pillY = Math.round(headerH * 0.14);
-  const slant = Math.round(pillH * 0.24);
+  // 2B. Modern Editorial Campaign Lockup (Right side of Header)
+  {
+    const campaignLabel = (config.campaignTitle || 'FEIRÃO DO DIA').trim().toUpperCase();
+    const subLabel =
+      (config.campaignSubtitle || `${cards.length} OFERTAS EM DESTAQUE`).trim().toUpperCase();
+    const barW = Math.max(s(4), 4);
+    const barH = Math.round(headerH * 0.58);
+    const barX = width - pad - barW;
+    const barY = Math.round((headerH - barH) / 2);
 
-  ctx.save();
-  ctx.shadowColor = 'rgba(250, 204, 21, 0.35)';
-  ctx.shadowBlur = s(18);
-  const pGrad = ctx.createLinearGradient(pillX, pillY, pillX + pillW, pillY + pillH);
-  pGrad.addColorStop(0, '#fef08a');
-  pGrad.addColorStop(0.45, goldLight);
-  pGrad.addColorStop(1, goldDeep);
-  ctx.fillStyle = pGrad;
-  ctx.beginPath();
-  ctx.moveTo(pillX + slant, pillY);
-  ctx.lineTo(pillX + pillW, pillY);
-  ctx.lineTo(pillX + pillW - slant, pillY + pillH);
-  ctx.lineTo(pillX, pillY + pillH);
-  ctx.closePath();
-  ctx.fill();
-  ctx.save();
-  ctx.clip();
-  drawGlossySpecularSweep(ctx, pillX, pillY, pillW, pillH, 0.22, 0.34);
-  ctx.restore();
-  ctx.restore();
+    const accentBarGrad = ctx.createLinearGradient(barX, barY, barX, barY + barH);
+    accentBarGrad.addColorStop(0, '#fef08a');
+    accentBarGrad.addColorStop(0.5, goldLight);
+    accentBarGrad.addColorStop(1, goldDeep);
+    ctx.fillStyle = accentBarGrad;
+    drawRoundedRect(ctx, barX, barY, barW, barH, barW / 2);
+    ctx.fill();
 
-  ctx.save();
-  ctx.fillStyle = '#04122d';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  let campFont = Math.round(pillH * 0.52);
-  ctx.font = `italic 900 ${campFont}px ${FONT_DISPLAY}`;
-  while (campFont > s(16) && ctx.measureText(campaignLabel).width > pillW - slant * 2 - s(16)) {
-    campFont -= 1;
-    ctx.font = `italic 900 ${campFont}px ${FONT_DISPLAY}`;
-  }
-  ctx.fillText(campaignLabel, pillX + pillW * 0.5, pillY + pillH * 0.52);
+    const textRightX = barX - s(14);
+    const maxLockupW = Math.round(width * 0.34);
+    let campFont = isVertical ? s(27) : isPortrait ? s(22) : s(18);
+    const subFont = isVertical ? s(17) : isPortrait ? s(14) : s(12);
+    const kickerFont = isVertical ? s(14) : isPortrait ? s(11.5) : s(10);
 
-  // Subtitle right below golden ribbon
-  ctx.fillStyle = '#e2e8f0';
-  let subFont = isVertical ? s(22) : isPortrait ? s(18) : s(15);
-  ctx.font = `800 ${subFont}px ${FONT_DISPLAY}`;
-  while (subFont > s(11) && ctx.measureText(subLabel).width > pillW) {
-    subFont -= 1;
+    ctx.save();
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(0,0,0,0.6)';
+    ctx.shadowBlur = s(6);
+    const midY = headerH * 0.5;
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = `700 ${kickerFont}px ${FONT_DISPLAY}`;
+    ctx.fillText('SELEÇÃO DO ESTOQUE', textRightX, midY - Math.round(campFont * 0.98));
+
+    ctx.fillStyle = goldLight;
+    ctx.font = `900 ${campFont}px ${FONT_DISPLAY}`;
+    while (campFont > s(14) && ctx.measureText(campaignLabel).width > maxLockupW) {
+      campFont -= 1;
+      ctx.font = `900 ${campFont}px ${FONT_DISPLAY}`;
+    }
+    ctx.fillText(campaignLabel, textRightX, midY + s(1));
+
+    ctx.fillStyle = '#f8fafc';
     ctx.font = `800 ${subFont}px ${FONT_DISPLAY}`;
+    ctx.fillText(subLabel, textRightX, midY + Math.round(campFont * 0.98));
+    ctx.restore();
   }
-  ctx.fillText(subLabel, pillX + pillW * 0.5, pillY + pillH + Math.round(subFont * 0.95));
-  ctx.restore();
 
   // 3. Multi-Truck Offers Grid (Adaptive: 2x2 for 3-4 trucks, 1x2 or 2x1 for 2 trucks, 1x1 for 1)
   const count = cards.length;
@@ -539,15 +551,47 @@ export function drawFeiraoGridPoster(
     drawRoundedRect(ctx, cx, cy, cw, ch, cardRadius);
     ctx.clip();
 
-    const infoH = Math.round(
-      ch * (config.showPrice ? (isVertical ? 0.34 : 0.38) : isVertical ? 0.25 : 0.29)
+    const rawInfoH = Math.round(
+      ch *
+        (config.showPrice
+          ? isVertical
+            ? 0.36
+            : isPortrait
+              ? 0.40
+              : 0.44
+          : isVertical
+            ? 0.26
+            : isPortrait
+              ? 0.30
+              : 0.34)
     );
+    const maxInfoH = config.showPrice
+      ? isVertical
+        ? s(266)
+        : isPortrait
+          ? s(212)
+          : s(180)
+      : isVertical
+        ? s(186)
+        : isPortrait
+          ? s(150)
+          : s(128);
+    const infoH = Math.min(maxInfoH, rawInfoH);
     const photoH = ch - infoH;
     const photoImg = assets.photosByTruckId[card.id];
+    const adj = sanitizePhotoAdjustment(config.adjustmentsByTruckId?.[card.id]);
 
+    // 100% Unobstructed Truck Photo Area (zero overlays, zero badges, zero dark gradients over truck)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(cx, cy, cw, photoH);
+    ctx.clip();
     if (photoImg) {
       drawSmartCenteredPhoto(ctx, photoImg, cx, cy, cw, photoH, {
         role: isFullWidthLast ? 'hero' : 'thumbnail',
+        zoom: adj.zoom,
+        nudgeX: adj.offsetX,
+        nudgeY: adj.offsetY,
         filterCss: photoFilterCss,
       });
     } else {
@@ -557,39 +601,9 @@ export function drawFeiraoGridPoster(
       ctx.fillStyle = phGrad;
       ctx.fillRect(cx, cy, cw, photoH);
     }
+    ctx.restore();
 
-    // 3D Showroom spotlight depth, warm rim lighting & top glass highlight on every truck photo
-    drawTruckPhotoDepthAndReflections(ctx, cx, cy, cw, photoH, {
-      progress: 0.22 + idx * 0.17,
-      showReflections: false,
-      vignetteStrength: 0.24,
-      accentHex: goldLight,
-    });
-
-    // Subtle lower edge gradient over photo into dark info dock
-    const edgeGrad = ctx.createLinearGradient(cx, cy + photoH - s(52), cx, cy + photoH);
-    edgeGrad.addColorStop(0, 'rgba(4, 17, 45, 0)');
-    edgeGrad.addColorStop(1, 'rgba(4, 17, 45, 0.88)');
-    ctx.fillStyle = edgeGrad;
-    ctx.fillRect(cx, cy + photoH - s(52), cw, s(52));
-
-    // Top-left numbered / Abaixo FIPE tag on photo
-    const tagH = isVertical ? s(40) : s(32);
-    const tagText = card.isBelowFipe ? `${card.indexLabel} · ABAIXO FIPE` : `OFERTA ${card.indexLabel}`;
-    ctx.font = `italic 900 ${Math.round(tagH * 0.48)}px ${FONT_DISPLAY}`;
-    const tagW = Math.min(cw - s(24), ctx.measureText(tagText).width + s(26));
-    drawRoundedRect(ctx, cx + s(12), cy + s(12), tagW, tagH, s(10));
-    ctx.fillStyle = card.isBelowFipe ? '#16a34a' : 'rgba(4, 18, 45, 0.88)';
-    ctx.fill();
-    ctx.strokeStyle = card.isBelowFipe ? '#fef08a' : goldLight;
-    ctx.lineWidth = Math.max(1.5, s(2));
-    ctx.stroke();
-    ctx.fillStyle = '#ffffff';
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'left';
-    ctx.fillText(tagText, cx + s(24), cy + s(12) + tagH / 2 + s(1));
-
-    // Lower Solid Ultra-Contrast Dark-Navy Card Info Panel (maximum mobile readability)
+    // Lower Solid Ultra-Contrast Dark-Navy Card Info Dock (strictly below photo)
     const infoY = cy + photoH;
     const infoGrad = ctx.createLinearGradient(cx, infoY, cx, cy + ch);
     infoGrad.addColorStop(0, '#04122e');
@@ -597,21 +611,48 @@ export function drawFeiraoGridPoster(
     ctx.fillStyle = infoGrad;
     ctx.fillRect(cx, infoY, cw, infoH);
 
-    // Golden hairline separating photo and info dock
+    // Metallic gold hairline separating photo and info dock
     ctx.fillStyle = goldLight;
-    ctx.fillRect(cx, infoY, cw, Math.max(2.5, s(3.5)));
+    ctx.fillRect(cx, infoY, cw, Math.max(2, s(3)));
 
     const ix = cx + s(16);
     const iw = cw - s(32);
-    let iy = infoY + s(11);
+    let iy = infoY + (isVertical ? s(11) : s(9));
 
-    // Truck Title (Bold White Italic, crisp minimum size floor + clean ellipsis)
-    const minTitleFont = isVertical ? s(22) : isPortrait ? s(19) : s(17);
-    let titleFont = isVertical ? s(33) : isPortrait ? s(27) : s(23);
-    ctx.font = `italic 900 ${titleFont}px ${FONT_DISPLAY}`;
+    // Row 1 inside Dock: Compact Offer/FIPE Badge Chip + Year Chip (zero photo overlap!)
+    const tagH = isVertical ? s(28) : isPortrait ? s(24) : s(21);
+    const tagText = card.isBelowFipe ? `${card.indexLabel} · ABAIXO FIPE` : `OFERTA ${card.indexLabel}`;
+    const tagFont = Math.max(s(10), Math.round(tagH * 0.48));
+    ctx.save();
+    ctx.font = `800 ${tagFont}px ${FONT_DISPLAY}`;
+    const tagW = Math.min(iw * 0.68, ctx.measureText(tagText).width + s(18));
+    drawRoundedRect(ctx, ix, iy, tagW, tagH, s(7));
+    ctx.fillStyle = card.isBelowFipe ? '#16a34a' : 'rgba(250, 204, 21, 0.16)';
+    ctx.fill();
+    ctx.strokeStyle = card.isBelowFipe ? '#86efac' : goldLight;
+    ctx.lineWidth = Math.max(1.2, s(1.5));
+    ctx.stroke();
+    ctx.fillStyle = card.isBelowFipe ? '#ffffff' : goldLight;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.fillText(tagText, ix + s(9), iy + tagH / 2 + s(0.5));
+
+    if (card.yearLabel) {
+      ctx.fillStyle = '#cbd5e1';
+      ctx.textAlign = 'right';
+      ctx.font = `800 ${Math.max(s(11), Math.round(tagH * 0.54))}px ${FONT_DISPLAY}`;
+      ctx.fillText(card.yearLabel.toUpperCase(), ix + iw, iy + tagH / 2 + s(0.5));
+    }
+    ctx.restore();
+    iy += tagH + (isVertical ? s(8) : s(6));
+
+    // Row 2: Truck Title (Bold White Outfit, crisp minimum size floor + clean ellipsis)
+    const minTitleFont = isVertical ? s(21) : isPortrait ? s(18) : s(16);
+    let titleFont = isVertical ? s(31) : isPortrait ? s(25) : s(21.5);
+    ctx.font = `900 ${titleFont}px ${FONT_DISPLAY}`;
     while (titleFont > minTitleFont && ctx.measureText(card.title).width > iw) {
       titleFont -= 1;
-      ctx.font = `italic 900 ${titleFont}px ${FONT_DISPLAY}`;
+      ctx.font = `900 ${titleFont}px ${FONT_DISPLAY}`;
     }
     let fittedTitle = card.title;
     while (fittedTitle.length > 6 && ctx.measureText(`${fittedTitle}…`).width > iw && ctx.measureText(fittedTitle).width > iw) {
@@ -620,7 +661,7 @@ export function drawFeiraoGridPoster(
     if (fittedTitle !== card.title) fittedTitle = `${fittedTitle}…`;
 
     ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.78)';
     ctx.shadowBlur = s(6);
     ctx.shadowOffsetY = s(2);
     ctx.fillStyle = '#ffffff';
@@ -628,13 +669,13 @@ export function drawFeiraoGridPoster(
     ctx.textAlign = 'left';
     ctx.fillText(fittedTitle, ix, iy);
     ctx.restore();
-    iy += Math.round(titleFont * 1.18);
+    iy += Math.round(titleFont * 1.16);
 
     // Compact high-contrast spec row with golden vector implement icon + Year · Traction · City/UF
     const metaFont = isVertical ? s(22) : isPortrait ? s(18) : s(15.5);
     const minMetaFont = isVertical ? s(16) : s(13.5);
     const metaIconSize = Math.round(metaFont * 1.24);
-    const metaParts = [card.implementLabel, card.yearLabel, card.tractionLabel, card.cityState]
+    const metaParts = [card.implementLabel, card.tractionLabel, card.cityState]
       .filter(Boolean)
       .join(' · ');
 
@@ -865,16 +906,28 @@ export async function exportFeiraoGridPngBlob(
   trucks: readonly TruckItem[],
   assets: FeiraoGridRenderAssets
 ): Promise<{ blob: Blob; width: number; height: number }> {
+  if (typeof document !== 'undefined' && document.fonts?.ready) {
+    try {
+      await document.fonts.ready;
+    } catch {
+      // ignore
+    }
+  }
   const spec = getFeiraoFormatSpec(config.format);
+  const exportScale = 2;
+  const exportW = Math.round(spec.width * exportScale);
+  const exportH = Math.round(spec.height * exportScale);
   const canvas = document.createElement('canvas');
-  canvas.width = spec.width;
-  canvas.height = spec.height;
+  canvas.width = exportW;
+  canvas.height = exportH;
   const ctx = canvas.getContext('2d');
   if (!ctx) {
     throw new Error('Contexto Canvas 2D indisponível neste navegador.');
   }
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
-  drawFeiraoGridPoster(ctx, config, trucks, assets);
+  drawFeiraoGridPoster(ctx, config, trucks, assets, exportScale);
 
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
@@ -887,5 +940,5 @@ export async function exportFeiraoGridPngBlob(
     );
   });
 
-  return { blob, width: spec.width, height: spec.height };
+  return { blob, width: exportW, height: exportH };
 }

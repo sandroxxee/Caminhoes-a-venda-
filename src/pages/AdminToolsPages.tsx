@@ -73,7 +73,7 @@ const adminBrlFormatter = new Intl.NumberFormat('pt-BR', {
 const formatAdminPrice = (val: number) => adminBrlFormatter.format(val);
 
 export const AdminAnunciosPage: React.FC = () => {
-  const { trucks, siteSettings, updateTruck, markReserved, approveTruck, rejectTruck, deleteTruck, navigate, showToast } = useApp();
+  const { trucks, siteSettings, updateTruck, markReserved, markSold, approveTruck, rejectTruck, deleteTruck, navigate, showToast } = useApp();
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
   const [statusFilter, setStatusFilter] = useState('todos');
@@ -88,7 +88,12 @@ export const AdminAnunciosPage: React.FC = () => {
   const filtered = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
     return trucks.filter((t) => {
-      if (statusFilter !== 'todos' && t.status_publicacao !== statusFilter) return false;
+      const negStatus = getEffectiveNegotiationStatus(t);
+      if (statusFilter === 'aprovado' && t.status_publicacao !== 'aprovado') return false;
+      if (statusFilter === 'pendente' && t.status_publicacao !== 'pendente') return false;
+      if (statusFilter === 'reprovado' && t.status_publicacao !== 'reprovado') return false;
+      if (statusFilter === 'reservado' && negStatus !== 'reservado') return false;
+      if (statusFilter === 'vendido' && !t.vendido) return false;
       if (q) {
         return `${t.titulo} ${t.marca} ${t.cidade} ${t.estado}`.toLowerCase().includes(q);
       }
@@ -105,7 +110,7 @@ export const AdminAnunciosPage: React.FC = () => {
     <div className="site-container py-8 space-y-6">
       <AdminBackHeader
         title="Todos os Anúncios do Portal"
-        subtitle="Gerencie destaques, selo verificado, aprovação e exclusão de qualquer anúncio"
+        subtitle="Gerencie destaques, selo verificado, aprovação, vendas e exclusão de qualquer anúncio"
         icon={<Icon3DCaminhoes className="w-14 h-12" />}
       />
 
@@ -127,7 +132,9 @@ export const AdminAnunciosPage: React.FC = () => {
             className="w-full sm:w-auto bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/25 rounded-xl px-4 py-2.5 text-xs font-bold text-slate-900 dark:text-white cursor-pointer"
           >
             <option value="todos">Todos os Status ({trucks.length})</option>
-            <option value="aprovado">Publicados</option>
+            <option value="aprovado">Publicados / Ativos</option>
+            <option value="reservado">Reservados</option>
+            <option value="vendido">Vendidos (Removidos do Site)</option>
             <option value="pendente">Pendentes</option>
             <option value="reprovado">Reprovados</option>
           </select>
@@ -260,6 +267,19 @@ export const AdminAnunciosPage: React.FC = () => {
                   }`}
                 >
                   <BookmarkCheck className="w-3.5 h-3.5" /> {truck.reservado ? 'Disponível' : 'Reservado'}
+                </button>
+
+                <button
+                  type="button"
+                  data-testid={`admin-sold-truck-${truck.id}`}
+                  onClick={() => markSold(truck.id, !truck.vendido)}
+                  className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition cursor-pointer whitespace-nowrap ${
+                    truck.vendido
+                      ? 'bg-red-600 text-white border-red-500 hover:bg-red-500'
+                      : 'bg-slate-50 dark:bg-[#060f24] text-red-700 dark:text-red-400 border-red-300 dark:border-red-500/40 hover:bg-red-50 dark:hover:bg-red-500/15'
+                  }`}
+                >
+                  <CheckCircle className="w-3.5 h-3.5" /> {truck.vendido ? 'Disponível' : 'Marcar Vendido'}
                 </button>
 
                 <button

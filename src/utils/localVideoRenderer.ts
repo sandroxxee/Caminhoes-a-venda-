@@ -14,6 +14,14 @@ import {
 import { patchWebmDurationBlob } from './videoContainerFixer';
 import { releaseCanvasMemory } from './memoryOptimization';
 import { computeWorkingSourceSize, shouldRenderVideoFrame } from './videoMemoryCache';
+import {
+  estimateImageDepthMap,
+  buildDepthSliceCanvases,
+  drawDepthParallaxStage,
+  computeDepthParallaxCameraState,
+  computeDepthLayerDrawRect,
+  type DepthLayerBand,
+} from '../services/localDepthService';
 
 export type VideoResolution = '720p' | '1080p' | '1440p';
 export type EditorialOverlayStyle = 'cinema' | 'strip' | 'minimal';
@@ -113,6 +121,13 @@ export function easeOutCubic(t: number): number {
   return 1 - Math.pow(1 - clamped, 3);
 }
 
+export function easeOutElastic(t: number): number {
+  const clamped = Math.max(0, Math.min(1, t));
+  if (clamped === 0) return 0;
+  if (clamped === 1) return 1;
+  return Math.pow(2, -10 * clamped) * Math.sin((clamped * 10 - 0.75) * ((2 * Math.PI) / 3)) + 1;
+}
+
 /**
  * Computes social-safe inset margins so 9:16 Reels/TikTok/Facebook vertical videos
  * never have their price, title, or WhatsApp hidden behind bottom caption/action UI.
@@ -168,6 +183,14 @@ export function computeKenBurnsFrame(presetId: string, rawProgress: number): Ken
         panY: -0.2 + 0.4 * e,
         sheenX: (p * 1.3) % 1,
         warmGlow: 0.1,
+      };
+    case 'cinematic-ken-burns':
+      return {
+        scale: 1.12 + 0.14 * e,
+        panX: -0.3 + 0.6 * Math.sin(p * Math.PI),
+        panY: -0.1 + 0.2 * e,
+        sheenX: p,
+        warmGlow: 0.22 + 0.1 * Math.sin(p * Math.PI),
       };
     case 'orbit-showcase':
     default:
@@ -238,11 +261,12 @@ export function computeSlideTimeline(totalSlides: number, globalProgress: number
   const slideProgress = Math.max(0, Math.min(1, scaled - currentIndex));
   const nextIndex = (currentIndex + 1) % count;
 
-  const fadeWindow = 0.22;
+  const fadeWindow = 0.24;
   const isLastSlide = currentIndex === count - 1;
   let blendNextAlpha = 0;
   if (!isLastSlide && slideProgress > 1 - fadeWindow) {
-    blendNextAlpha = easeInOutSine((slideProgress - (1 - fadeWindow)) / fadeWindow);
+    const norm = (slideProgress - (1 - fadeWindow)) / fadeWindow;
+    blendNextAlpha = Number(((1 - Math.cos(Math.PI * norm)) / 2).toFixed(4));
   }
 
   return {
@@ -858,10 +882,35 @@ export async function renderLocalVideoInBrowser(
   const bakedSources = loadedImages.map((img) =>
     createBakedSourceCanvas(img, width, height, colorFilter)
   );
+  const useDepthParallax =
+    engineId === 'parallax-3d' || options.presetId === 'depth-parallax-3d';
   const bokehLayers =
-    engineId === 'parallax-3d' || engineId === 'showroom-led'
+    useDepthParallax || engineId === 'showroom-led'
       ? bakedSources.map((srcCanvas) => createBokehLayerCanvas(srcCanvas, width, height))
       : [];
+  const depthSliceGroups: DepthLayerBand[][] = [];
+
+  if (useDepthParallax) {
+    options.onStageChange?.('Calculando mapa de profundidade 3D (Parallax 2.5D)...');
+    for (let i = 0; i < loadedImages.length; i++) {
+      try {
+        const depthMap = await estimateImageDepthMap(loadedImages[i], { smoothRadius: 2 });
+        if (depthMap && depthMap.values.length > 0) {
+          const slices = buildDepthSliceCanvases(
+            bakedSources[i],
+            depthMap,
+            bakedSources[i].width,
+            bakedSources[i].height
+          );
+          depthSliceGroups.push(slices);
+        } else {
+          depthSliceGroups.push([]);
+        }
+      } catch {
+        depthSliceGroups.push([]);
+      }
+    }
+  }
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -870,6 +919,7 @@ export async function renderLocalVideoInBrowser(
   if (!ctx) {
     bakedSources.forEach((c) => releaseCanvasMemory(c));
     bokehLayers.forEach((c) => releaseCanvasMemory(c));
+    depthSliceGroups.forEach((group) => group.forEach((s) => releaseCanvasMemory(s.canvas)));
     releaseCanvasMemory(canvas);
     throw new Error('Não foi possível inicializar o motor gráfico Canvas 2D.');
   }
@@ -943,38 +993,67 @@ export async function renderLocalVideoInBrowser(
 
     // Apply subtle cinematic Steadicam camera micro-roll around canvas center
     // (guaranteed safe because cover scale includes extra margin >= 1.10)
-    if (Math.abs(rig.cameraRollRad) > 0.0001) {
+    let finalRollRad = rig.cameraRollRad;
+    if (options.presetId === 'cinematic-ken-burns') {
+      finalRollRad += Math.sin(slideProgress * Math.PI) * 0.018; // smooth drone aerial tilt
+    }
+    if (Math.abs(finalRollRad) > 0.0001) {
       ctx.translate(width / 2, height / 2);
-      ctx.rotate(rig.cameraRollRad);
+      ctx.rotate(finalRollRad);
       ctx.translate(-width / 2, -height / 2);
     }
 
     let activeRect: { x: number; y: number; width: number; height: number };
 
-    if (engineId === 'parallax-3d' && bokehLayers[slideIndex]) {
+    if ((engineId === 'parallax-3d' || options.presetId === 'depth-parallax-3d') && bokehLayers[slideIndex]) {
       const parallax = computeParallaxLayers(slideProgress);
+      const directionSign = slideIndex % 2 === 0 ? 1 : -1;
+      const depthCamera = computeDepthParallaxCameraState(slideProgress, directionSign);
       const bgRect = computeCoverDrawRect(imgW, imgH, width, height, {
-        scale: parallax.bgScale + punchBoost * 0.5 + 0.02,
+        scale: Math.max(parallax.bgScale, depthCamera.overscanScale) + punchBoost * 0.5 + 0.02,
         panX: parallax.bgPanX - rig.subjectDriftX * 6,
         panY: parallax.bgPanY,
         sheenX: slideProgress,
         warmGlow: 0,
       });
-      const fgRect = computeCoverDrawRect(imgW, imgH, width, height, {
-        scale: parallax.fgScale + punchBoost + 0.02,
-        panX: parallax.fgPanX + rig.subjectDriftX * 8,
-        panY: parallax.fgPanY + rig.subjectBreathY * 10,
-        sheenX: slideProgress,
-        warmGlow: 0,
-      });
+      const fgRect = computeDepthLayerDrawRect(
+        imgW,
+        imgH,
+        width,
+        height,
+        {
+          ...depthCamera,
+          overscanScale: depthCamera.overscanScale + punchBoost,
+        },
+        1.0
+      );
       activeRect = fgRect;
 
-      // 1. Crisp full-bleed foreground vehicle focus plane (independent motion)
-      ctx.drawImage(srcCanvas, fgRect.x, fgRect.y, fgRect.width, fgRect.height);
+      const precomputedSlices = depthSliceGroups[slideIndex];
+      const renderedDepth = drawDepthParallaxStage(
+        ctx,
+        srcCanvas,
+        0,
+        0,
+        width,
+        height,
+        slideProgress,
+        directionSign,
+        {
+          precomputedSlices,
+          fallbackDraw2D: () => {
+            ctx.drawImage(srcCanvas, fgRect.x, fgRect.y, fgRect.width, fgRect.height);
+          },
+        }
+      );
+
+      if (!renderedDepth) {
+        ctx.drawImage(srcCanvas, fgRect.x, fgRect.y, fgRect.width, fgRect.height);
+      }
 
       // 2. Seamlessly feathered shallow depth-of-field background moving at distinct parallax velocity
       ctx.save();
-      ctx.globalAlpha = alpha * 0.88;
+      ctx.globalAlpha = alpha * 0.72;
       ctx.drawImage(bokehLayers[slideIndex], bgRect.x, bgRect.y, bgRect.width, bgRect.height);
       ctx.restore();
 
@@ -1141,6 +1220,22 @@ export async function renderLocalVideoInBrowser(
 
     if (timeline.blendNextAlpha > 0.005 && timeline.nextIndex !== timeline.currentIndex) {
       const nextSrc = bakedSources[timeline.nextIndex];
+      
+      // Optical Flow & Morphing Frame Interpolation Simulation:
+      // During photo crossfade, apply an optical flow motion shimmer & directional morph displacement
+      // to eliminate hard cuts and mimic high-end optical flow interpolation (e.g. Twixtor / Premiere Pro).
+      ctx.save();
+      const peakFlow = Math.sin(timeline.blendNextAlpha * Math.PI);
+      ctx.globalCompositeOperation = 'screen';
+      const flowAlpha = peakFlow * 0.26;
+      const flowGrad = ctx.createLinearGradient(0, 0, width, height);
+      flowGrad.addColorStop(0, `rgba(56, 189, 248, ${flowAlpha.toFixed(3)})`);
+      flowGrad.addColorStop(0.5, `rgba(74, 222, 128, ${(flowAlpha * 0.7).toFixed(3)})`);
+      flowGrad.addColorStop(1, 'rgba(2, 6, 23, 0)');
+      ctx.fillStyle = flowGrad;
+      ctx.fillRect(0, 0, width, height);
+      ctx.restore();
+
       drawVehicleEngineLayer(nextSrc, timeline.nextIndex, 0, progress, timeline.blendNextAlpha);
     }
 
@@ -1199,6 +1294,7 @@ export async function renderLocalVideoInBrowser(
     audioSetup?.cleanup();
     bakedSources.forEach((c) => releaseCanvasMemory(c));
     bokehLayers.forEach((c) => releaseCanvasMemory(c));
+    depthSliceGroups.forEach((group) => group.forEach((s) => releaseCanvasMemory(s.canvas)));
     releaseCanvasMemory(canvas);
   }
 
