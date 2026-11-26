@@ -57,6 +57,7 @@ import {
   validateRegistrationPayload,
   validateProfileUpdatePayload,
 } from './src/utils/accessControl';
+import { ActiveSessionRegistry } from './src/utils/authSessions';
 import {
   validateFacebookAdUrl,
   extractFacebookHtmlMetadata,
@@ -516,6 +517,7 @@ interface StoredServerAccount {
 
 const serverAccountsByEmail = new Map<string, StoredServerAccount>();
 const serverAccountsById = new Map<string, StoredServerAccount>();
+const activeServerSessions = new ActiveSessionRegistry();
 
 function hashPasswordScrypt(plain: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -537,16 +539,20 @@ interface SessionPayload {
   uid: string;
   email: string;
   role: UserRole;
+  sid: string;
   exp: number;
 }
 
-function issueSessionToken(user: UserProfile): string {
+function issueSessionToken(user: UserProfile): string | null {
+  const expiresAt = Date.now() + SESSION_TTL_MS;
   const payload: SessionPayload = {
     uid: user.id,
     email: user.email,
     role: user.role,
-    exp: Date.now() + SESSION_TTL_MS,
+    sid: crypto.randomUUID(),
+    exp: expiresAt,
   };
+  if (!activeServerSessions.register(payload.sid, user.id, expiresAt)) return null;
   const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const signature = crypto
     .createHmac('sha256', SESSION_SIGNING_SECRET)
@@ -577,8 +583,16 @@ function verifySessionToken(authHeader: string | undefined): SessionPayload | nu
 
   try {
     const parsed = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8')) as SessionPayload;
-    if (!parsed || typeof parsed.uid !== 'string' || typeof parsed.exp !== 'number') return null;
+    if (
+      !parsed ||
+      typeof parsed.uid !== 'string' ||
+      typeof parsed.sid !== 'string' ||
+      typeof parsed.exp !== 'number'
+    ) return null;
     if (Date.now() > parsed.exp) return null;
+    if (!activeServerSessions.isActive(parsed.sid, parsed.uid)) return null;
+    const localAccount = serverAccountsById.get(parsed.uid);
+    if (localAccount && (!localAccount.profile.ativo || localAccount.profile.role !== parsed.role)) return null;
     return parsed;
   } catch {
     return null;
@@ -2827,6 +2841,9 @@ async function startServer() {
     serverAccountsById.set(profile.id, record);
 
     const token = issueSessionToken(profile);
+    if (!token) {
+      return res.status(503).json({ error: 'Capacidade de sessões temporariamente esgotada. Tente fazer login novamente em instantes.' });
+    }
     return res.status(201).json({
       user: profile,
       token,
@@ -2873,9 +2890,13 @@ async function startServer() {
       };
       localAcc.profile = updated;
       loginIdentityAttemptLimiter.clear(identityLimitKey);
+      const token = issueSessionToken(updated);
+      if (!token) {
+        return res.status(503).json({ error: 'Capacidade de sessões temporariamente esgotada. Tente novamente em instantes.' });
+      }
       return res.json({
         user: updated,
-        token: issueSessionToken(updated),
+        token,
       });
     }
 
@@ -2920,10 +2941,17 @@ async function startServer() {
               ultimo_acesso: 'Agora',
             };
           }
+          if (!mapped.ativo) {
+            return res.status(403).json({ error: 'Esta conta está temporariamente desativada.' });
+          }
           loginIdentityAttemptLimiter.clear(identityLimitKey);
+          const token = issueSessionToken(mapped);
+          if (!token) {
+            return res.status(503).json({ error: 'Capacidade de sessões temporariamente esgotada. Tente novamente em instantes.' });
+          }
           return res.json({
             user: mapped,
-            token: issueSessionToken(mapped),
+            token,
           });
         }
       } catch {
@@ -2934,6 +2962,13 @@ async function startServer() {
     return res.status(401).json({
       error: 'Credenciais inválidas. Verifique seu e-mail e senha ou crie uma conta.',
     });
+  });
+
+  // Auth: Revoke this server-side session; subsequent use of its bearer token is rejected.
+  app.post('/api/auth/logout', (req, res) => {
+    const auth = verifySessionToken(req.headers.authorization);
+    if (auth) activeServerSessions.revoke(auth.sid);
+    return res.status(204).end();
   });
 
   // Profile: Authenticated user updates own profile & social links (owner-only, blocks role escalation)
@@ -2977,9 +3012,10 @@ async function startServer() {
       existing.profile = nextProfile;
     }
 
+    const token = issueSessionToken(nextProfile);
     return res.json({
       user: nextProfile,
-      token: issueSessionToken(nextProfile),
+      ...(token ? { token } : {}),
       supabaseSynced: syncResult.synced,
       supabaseMessage: syncResult.message,
     });

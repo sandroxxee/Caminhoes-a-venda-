@@ -42,6 +42,7 @@ import {
 import { resolveNegotiationStateUpdate } from '../utils/truckEdit';
 import {
   loginAccountApi,
+  logoutAccountApi,
   registerAccountApi,
   setServerAuthToken,
   updateMyProfileApi,
@@ -651,6 +652,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const logout = useCallback(() => {
     const prevName = currentUserRef.current?.nome;
+    void logoutAccountApi(authTokenRef.current);
     authTokenRef.current = null;
     setServerAuthToken(null);
     setCurrentUser(null);

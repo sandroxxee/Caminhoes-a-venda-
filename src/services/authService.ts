@@ -55,6 +55,18 @@ export async function loginAccountApi(email: string, senha: string): Promise<Aut
   }
 }
 
+export async function logoutAccountApi(authToken: string | null): Promise<void> {
+  if (!authToken) return;
+  try {
+    await fetch('/api/auth/logout', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+  } catch {
+    // Client logout must still clear local state when the server is unreachable.
+  }
+}
+
 export async function updateMyProfileApi(
   payload: ProfileSocialUpdateInput,
   authToken: string | null
