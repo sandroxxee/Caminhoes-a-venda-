@@ -23,7 +23,7 @@
 
 ## Estado comprovado neste clone
 
-- Baseline local e `origin/main` começam alinhados no SHA `1494b6a`; alterações desta rodada ainda estão locais até commit/push.
+- `main` local e `origin/main` estão alinhadas no SHA `5d9c4e23bc0e3abb91d821857a1c13fb328acd3e`; árvore de trabalho limpa após o push. Não houve deploy.
 - O commit `e0f787c` contém proteção server-side para endpoints priorizados e teste/smoke conforme o histórico da conversa anterior.
 - O commit `1494b6a` acrescenta rate limit no login; o tracker e README do remoto descrevem 5 tentativas por combinação IP/e-mail em 15 minutos e `Retry-After`.
 - `package.json` declara `lint` (`tsc --noEmit`) e `build`, mas não declara `test`; há agora 51 arquivos `*.test.ts` e a suíte usa `node:test`/`tsx`.
@@ -35,7 +35,7 @@
 |---|---|---|---|---|
 | 2026-11-26 | Visitante por padrão em produção; modo demo/dev separado; segredo de sessão estável exigido; middleware de papéis e ownership em endpoints identificados. | `server.ts`, `src/context/AppContext.tsx`, `src/components/Header.tsx`, `src/pages/LoginPage.tsx`, serviços de autenticação/sincronização/divulgação/IA, `.env.example` | Histórico anterior reporta lint, build, 274 testes e smoke HTTP local; nenhum Supabase real ou deploy. Commit `e0f787c`. | A1/A2 PARCIAIS |
 | 2026-11-26 | Rate limit do login: 5 tentativas por IP/e-mail em 15 min, `429` + `Retry-After`, reserva anterior à etapa assíncrona. | `server.ts`, `src/utils/authRateLimit.ts`, `src/utils/authRateLimit.test.ts`, `README.md` | Histórico anterior reporta lint, build, 278 testes e smoke HTTP concorrente; armazenamento por processo, proxy e réplicas ainda não verificados. Commit `1494b6a`. | A1 PARCIAL |
-| 2026-11-26 | Acrescentado `sid` assinado e registro de sessões bounded (50.000), logout server-side idempotente, rejeição imediata do token revogado, verificação de conta/cargo local e bloqueio de perfil Supabase inativo no login. | `server.ts`, `src/context/AppContext.tsx`, `src/services/authService.ts`, `src/utils/authSessions.ts`, `src/utils/authSessions.test.ts` | `npm run lint` passou; 284 testes passaram; `npm run build` passou com avisos de `__dirname` no Vite e chunk >500 kB; smoke HTTP local: cadastro 201, rota protegida 200, logout 204, token antigo 401, logout repetido 204. Sem credenciais/Supabase real/deploy. Store é por processo; reinício invalida sessões e réplicas não compartilham revogação. | A1 permanece EM ANDAMENTO, não fechar sem arquitetura/store compartilhada e checagem ativa de estado Supabase. |
+| 2026-11-26 | Acrescentado `sid` assinado e registro de sessões bounded (50.000), logout server-side idempotente, rejeição imediata do token revogado, verificação de conta/cargo local e bloqueio de perfil Supabase inativo no login. | `server.ts`, `src/context/AppContext.tsx`, `src/services/authService.ts`, `src/utils/authSessions.ts`, `src/utils/authSessions.test.ts` | `npm run lint` passou; 284 testes passaram; `npm run build` passou com avisos de `__dirname` no Vite e chunk >500 kB; smoke HTTP local: cadastro 201, rota protegida 200, logout 204, token antigo 401, logout repetido 204. Sem credenciais/Supabase real/deploy. Store é por processo; reinício invalida sessões e réplicas não compartilham revogação. Código publicado no commit `5d9c4e2`. | A1 permanece EM ANDAMENTO, não fechar sem arquitetura/store compartilhada e checagem ativa de estado Supabase. |
 
 ## Regras de execução desta lista
 
