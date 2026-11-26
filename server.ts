@@ -98,8 +98,16 @@ import { estimateHeavyVehicleFipe } from './src/utils/fipeLookup';
 import { evaluateProductionReadiness } from './src/utils/runtimeMode';
 import { INITIAL_TRUCKS } from './src/data/mockData';
 import { SwrCache } from './src/utils/supabaseCatalogCache';
+import { SlidingWindowRateLimiter } from './src/utils/authRateLimit';
 
 const execFileAsync = promisify(execFile);
+const AUTH_ATTEMPT_WINDOW_MS = 15 * 60_000;
+const loginIdentityAttemptLimiter = new SlidingWindowRateLimiter(5, AUTH_ATTEMPT_WINDOW_MS);
+
+function createLoginAttemptKey(clientIp: string, email: string): string {
+  const digest = crypto.createHash('sha256').update(`${clientIp}\u0000${email}`).digest('hex');
+  return `login:${digest}`;
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -2831,6 +2839,20 @@ async function startServer() {
   app.post('/api/auth/login', async (req, res) => {
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const senha = typeof req.body?.senha === 'string' ? req.body.senha : '';
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const identityLimitKey = createLoginAttemptKey(clientIp, email || '<missing-email>');
+    const now = Date.now();
+
+    const decision = loginIdentityAttemptLimiter.check(identityLimitKey, now);
+    if (!decision.allowed) {
+      res.setHeader('Retry-After', String(decision.retryAfterSeconds));
+      return res.status(429).json({
+        error: 'Muitas tentativas de login. Aguarde alguns minutos e tente novamente.',
+      });
+    }
+
+    // Reserve the attempt before password verification/Supabase awaits so parallel requests cannot bypass the limit.
+    loginIdentityAttemptLimiter.record(identityLimitKey, now);
 
     if (!email || !senha) {
       return res.status(400).json({ error: 'Informe e-mail e senha para entrar.' });
@@ -2850,6 +2872,7 @@ async function startServer() {
         ultimo_acesso: 'Agora',
       };
       localAcc.profile = updated;
+      loginIdentityAttemptLimiter.clear(identityLimitKey);
       return res.json({
         user: updated,
         token: issueSessionToken(updated),
@@ -2897,6 +2920,7 @@ async function startServer() {
               ultimo_acesso: 'Agora',
             };
           }
+          loginIdentityAttemptLimiter.clear(identityLimitKey);
           return res.json({
             user: mapped,
             token: issueSessionToken(mapped),

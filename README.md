@@ -294,7 +294,7 @@ Toda comunicação com a API do Gemini é feita exclusivamente no backend (`serv
 
 - **Autenticação Local Server-Side + Supabase (`server.ts`, `src/services/authService.ts`)**:
   - `POST /api/auth/register`: valida payload (`validateRegistrationPayload`), bloqueia cargo `admin`, cria hash `scrypt` + salt aleatório, cria usuário no Supabase Auth (quando `SUPABASE_SERVICE_ROLE_KEY` configurada) e faz upsert na tabela de perfis.
-  - `POST /api/auth/login`: verifica senha via `crypto.timingSafeEqual` ou autentica via `supabase.auth.signInWithPassword`, emitindo token assinado com **HMAC-SHA256** mantido apenas em memória no cliente (`authTokenRef`, nunca em `localStorage`).
+  - `POST /api/auth/login`: verifica credenciais locais ou autentica via `supabase.auth.signInWithPassword`, emitindo token assinado com **HMAC-SHA256** mantido apenas em memória no cliente (`authTokenRef`, nunca em `localStorage`). Limita a cinco tentativas por combinação de IP/e-mail em 15 minutos; em excesso responde `429` com `Retry-After`. O contador é em memória por processo, não compartilhado entre réplicas e zerado ao reiniciar; para escala horizontal, substituir por armazenamento compartilhado. O Express não confia em cabeçalhos de proxy por padrão, então confirme a identificação do IP na topologia de produção antes de depender desse limite.
   - `PUT /api/profile/me`: exige Bearer token válido e bloqueia alteração de cargo para `admin`.
 - **Importação & Sincronização Híbrida (`src/services/supabaseSyncService.ts`, `src/utils/supabaseProfileMapper.ts`, `src/components/SupabaseProfileImporter.tsx`, `server.ts`)**:
   - `GET /api/supabase/status`, `GET /api/supabase/profiles`, `POST /api/supabase/pull-profile` e `GET /api/supabase/schema-sql`.
@@ -383,7 +383,7 @@ Definidos principalmente em `index.html`, `src/index.css`, `src/utils/themeMode.
 - `GEMINI_API_KEY_2`, `GEMINI_API_KEYS`, `GEMINI_ACCOUNT_LABELS`: chaves adicionais e rótulos amigáveis para o pool multi-conta de geração de vídeo.
 - `APP_URL`: URL pública da aplicação.
 - `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ANON_KEY`: credenciais server-side do Supabase (opcionais: `SUPABASE_PROFILES_TABLE`, `SUPABASE_LISTINGS_TABLE`, `SUPABASE_IMAGES_TABLE`).
-- `SESSION_SECRET` (opcional em runtime): segredo para assinatura HMAC dos tokens de sessão.
+- `SESSION_SECRET`: segredo estável para assinatura HMAC dos tokens de sessão; obrigatório em produção e deve ter pelo menos 32 caracteres. Nunca o exponha no cliente ou no repositório.
 
 ### Scripts (`package.json`)
 - `npm run dev` — inicia o servidor full-stack de desenvolvimento na porta `3000` (`tsx server.ts`).
@@ -395,10 +395,10 @@ Definidos principalmente em `index.html`, `src/index.css`, `src/utils/themeMode.
 
 ## Testes Automatizados
 
-A lógica de negócio pura em `src/utils/` e `src/creative/` é rigorosamente validada com `node:test` e `node:assert/strict` em **48 suítes de testes automatizados**, assegurando 100% de estabilidade:
+A lógica de negócio em `src/utils/`, `src/services/` e `src/creative/` tem testes automatizados com `node:test` e `node:assert/strict`. Os testes cobrem regras selecionadas, mas não representam cobertura de 100%, nem substituem testes E2E ou validação com serviços reais:
 - **Estúdio Criativo, Feirão & Renderização**: Grade 2x2 do Feirão (`feiraoGridRenderer.test.ts`), realce de visibilidade do caminhão (`truckVisibilityEnhance.test.ts`), gerador de artes sociais em 4 formatos (`socialCreativeStudio.test.ts`), primitivas de temas no canvas (`canvasThemePrimitives.test.ts`).
 - **Publicidade & Tráfego Pago**: Slots e posições AdSense (`adSenseSlots.test.ts`), inteligência AdSense (`adSenseIntelligence.test.ts`), planejador de tráfego pago multi-canal (`paidAdsIntelligence.test.ts`).
-- **Segurança, Roteamento & RBAC**: Controle de acesso por permissão (`accessControl.test.ts`), runtime mode (`runtimeMode.test.ts`), integridade de mapeamento Supabase (`supabaseProfileMapper.test.ts`), cache de catálogo (`supabaseCatalogCache.test.ts`).
+- **Segurança, Roteamento & RBAC**: Controle de acesso por permissão (`accessControl.test.ts`), limitador de tentativas de login (`authRateLimit.test.ts`), runtime mode (`runtimeMode.test.ts`), integridade de mapeamento Supabase (`supabaseProfileMapper.test.ts`), cache de catálogo (`supabaseCatalogCache.test.ts`).
 - **Finanças, Documentos & Mercado**: Estimativa e consulta FIPE (`fipeLookup.test.ts`), financiamento Price/SAC (`truckFinancing.test.ts`), carta de avaliação bancária (`bankValuation.test.ts`), contrato formal e recibo de compra e venda (`salesContract.test.ts`, `salesReceipt.test.ts`), checkout PIX EMV CRC16 (`pixCheckout.test.ts`).
 - **Mídia, Vídeo & IA**: Exportação Facebook (`facebookVideoExport.test.ts`), motores locais de vídeo (`localVideoEngines.test.ts`, `localVideoRenderer.test.ts`), animação de vídeo (`videoAnimation.test.ts`), pool multi-conta Gemini (`videoAccountPool.test.ts`), correção de container WebM (`videoContainerFixer.test.ts`), cache de vídeo em memória (`videoMemoryCache.test.ts`), extrator de Facebook (`facebookAdExtractor.test.ts`), parser de anúncios (`listingDescriptionParser.test.ts`), desfoque de placa (`imageBlur.test.ts`), kit promocional IA (`promoKit.test.ts`), guia de vídeo social (`socialVideoGuide.test.ts`).
 - **SEO, Performance & Navegação**: SEO dinâmico e sitemap (`seoServerMeta.test.ts`, `dynamicSeo.test.ts`), cartões Open Graph (`openGraphCard.test.ts`), skeleton states (`skeletonState.test.ts`), otimização de imagem e memória (`imageOptimization.test.ts`, `memoryOptimization.test.ts`), prefetch e rotas (`performanceUtils.test.ts`), tema claro/escuro (`themeMode.test.ts`), busca e chat com marcação de leitura (`savedSearchAndChat.test.ts`).
@@ -407,5 +407,5 @@ A lógica de negócio pura em `src/utils/` e `src/creative/` é rigorosamente va
 Para executar toda a suíte de testes:
 
 ```bash
-npx --yes tsx --test src/utils/*.test.ts src/creative/*.test.ts
+npx --yes tsx --test $(find src -type f -name '*.test.ts' -print)
 ```
