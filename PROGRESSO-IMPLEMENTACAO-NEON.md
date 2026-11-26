@@ -23,7 +23,7 @@
 
 ## Estado comprovado neste clone
 
-- `main` local e `origin/main` estão alinhadas no SHA `5d9c4e23bc0e3abb91d821857a1c13fb328acd3e`; árvore de trabalho limpa após o push. Não houve deploy.
+- Push das alterações de código e do tracker confirmado em `origin/main`; árvore de trabalho limpa após o último push. SHA do commit de código: `5d9c4e2`. Não houve deploy.
 - O commit `e0f787c` contém proteção server-side para endpoints priorizados e teste/smoke conforme o histórico da conversa anterior.
 - O commit `1494b6a` acrescenta rate limit no login; o tracker e README do remoto descrevem 5 tentativas por combinação IP/e-mail em 15 minutos e `Retry-After`.
 - `package.json` declara `lint` (`tsc --noEmit`) e `build`, mas não declara `test`; há agora 51 arquivos `*.test.ts` e a suíte usa `node:test`/`tsx`.
