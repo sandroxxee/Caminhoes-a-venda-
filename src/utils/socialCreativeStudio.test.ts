@@ -79,9 +79,9 @@ const SAMPLE_TRUCK: TruckItem = {
 test('CREATIVE_FORMATS includes Status/Reels 9:16, Instagram 1:1, Feed 4:5, and WhatsApp 16:9 and 2 themes', () => {
   const ids = CREATIVE_FORMATS.map((f) => f.id);
   assert.deepEqual(ids, ['status-reels', 'insta-square', 'insta-portrait', 'whatsapp-wide']);
-  assert.ok(CREATIVE_THEMES.length >= 2);
-  assert.equal(CREATIVE_THEMES[0].id, 'concessionaria-ouro');
-  assert.ok(CREATIVE_THEMES.some((t) => t.id === 'anuncio-oficial'));
+  assert.ok(CREATIVE_THEMES.length === 4);
+  assert.equal(CREATIVE_THEMES[0].id, 'showroom-obsidian');
+  assert.ok(CREATIVE_THEMES.some((t) => t.id === 'estudio-livre'));
   assert.equal(MAX_CREATIVE_PHOTOS, 8);
   assert.equal(REELS_TRANSITIONS.length, 4);
   assert.equal(REELS_MOTIONS.length, 5);
@@ -99,9 +99,9 @@ test('buildDefaultCreativeConfig maps truck specs, FIPE savings, photos, default
     baseUrl: 'https://portal.exemplo.com',
   });
   assert.equal(cfg.format, 'status-reels');
-  assert.equal(cfg.theme, 'concessionaria-ouro');
+  assert.equal(cfg.theme, 'showroom-obsidian');
   assert.equal(cfg.brandName, 'Sul Pesados');
-  assert.equal(cfg.kicker, 'ABAIXO DA TABELA FIPE');
+  assert.equal(cfg.kicker, 'ABAIXO DA FIPE');
   assert.match(cfg.priceText, /580\.000/);
   assert.match(cfg.fipeCompareText, /35\.000 abaixo da FIPE/);
   assert.equal(cfg.selectedPhotoUrls.length, 3);
@@ -435,12 +435,22 @@ test('dedupePosterSpecItems strips repeated Ano and Tração already shown in th
   assert.equal(DEFAULT_BRAND_STICKER_LOGO_URL, '/assets/brand-logo-3d-sticker.png');
 });
 
-test('all Identidades Visuais have distinct metadata, palettes, and dedicated bespoke renderer exports', async () => {
-  const vitrineModule = await import('./themes/theme04VitrineClara');
-  const oficialModule = await import('./themes/themeAnuncioOficial');
+test('all Minimalist Premium themes have distinct metadata, clean spec filtering, and renderer exports', async () => {
+  const minimalistModule = await import('./themes/minimalistPremiumRenderer');
   const emblemsModule = await import('./truckBrandEmblems');
-  assert.equal(typeof vitrineModule.drawVitrineClaraFrame, 'function');
-  assert.equal(typeof oficialModule.drawAnuncioOficialPoster, 'function');
+  assert.equal(typeof minimalistModule.drawMinimalistPremiumPoster, 'function');
+  assert.equal(typeof minimalistModule.hitTestMinimalistElement, 'function');
+  assert.equal(typeof minimalistModule.selectMinimalistSpecs, 'function');
+
+  // Clichés like Diesel S10, Revisado, Documentação OK must be stripped
+  const filteredSpecs = minimalistModule.selectMinimalistSpecs(
+    ['Diesel S10', 'Revisado', 'Documentação OK', '240.000 km', '6x2', 'Chapecó/SC', 'Cavalo Mecânico'],
+    { brandLine: 'Scania', modelHighlight: 'R450 Highline', tractionSuffix: '6x2', yearLine: 'Ano 2022' },
+    3
+  );
+  assert.equal(filteredSpecs.some((s) => /diesel|revisado|doc/i.test(s)), false);
+  assert.deepEqual(filteredSpecs, ['240.000 km', 'Chapecó/SC', 'Cavalo Mecânico']);
+
   assert.equal(emblemsModule.detectTruckBrandKey('', 'VM 330 Silo'), 'volvo');
   assert.equal(emblemsModule.detectTruckBrandKey('', 'R450 Highline'), 'scania');
   assert.equal(emblemsModule.detectTruckBrandKey('', '17250 Tanque'), 'volkswagen');
@@ -450,10 +460,10 @@ test('all Identidades Visuais have distinct metadata, palettes, and dedicated be
   assert.equal(emblemsModule.detectTruckBrandKey('', 'TGX 28.440'), 'man');
 
   const expectedIds = [
-    'concessionaria-ouro',
-    'supremo-concessionaria',
-    'anuncio-oficial',
-    'vitrine-clara',
+    'showroom-obsidian',
+    'galeria-branca',
+    'assinatura-grafite',
+    'estudio-livre',
   ];
   assert.deepEqual(
     CREATIVE_THEMES.map((t) => t.id),
@@ -462,7 +472,7 @@ test('all Identidades Visuais have distinct metadata, palettes, and dedicated be
   assert.equal(new Set(CREATIVE_THEMES.map((t) => t.description)).size, 4);
   assert.deepEqual(
     CREATIVE_THEMES.filter((t) => t.isLight).map((t) => t.id),
-    ['vitrine-clara']
+    ['galeria-branca']
   );
 });
 

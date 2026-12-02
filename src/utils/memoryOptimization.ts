@@ -21,6 +21,8 @@ export const STORAGE_LIMITS = {
   campaigns: 30,
   valuationLetters: 40,
   savedSearches: 25,
+  priceWatches: 50,
+  priceAlerts: 50,
 } as const;
 
 /**
@@ -111,9 +113,11 @@ export function safeStorageWrite(
 }
 
 /**
- * Immediately releases an HTMLCanvasElement's GPU/RAM pixel buffer.
+ * Immediately releases an HTMLCanvasElement or OffscreenCanvas GPU/RAM pixel buffer.
  */
-export function releaseCanvasMemory(canvas: HTMLCanvasElement | null | undefined): void {
+export function releaseCanvasMemory(
+  canvas: HTMLCanvasElement | OffscreenCanvas | null | undefined
+): void {
   if (!canvas) return;
   canvas.width = 0;
   canvas.height = 0;
@@ -163,6 +167,69 @@ export function compressImageFileToDataUrl(
         ctx.fillRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
         const dataUrl = canvas.toDataURL('image/jpeg', quality);
+        releaseCanvasMemory(canvas);
+        cleanup();
+        resolve(dataUrl);
+      } catch {
+        cleanup();
+        resolve(null);
+      }
+    };
+
+    img.onerror = () => {
+      cleanup();
+      resolve(null);
+    };
+
+    img.src = objectUrl;
+  });
+}
+
+/**
+ * Compresses an uploaded logo or sticker image while preserving alpha transparency
+ * (PNG/WebP, max 720px longest side) so Creative Studio and Feirão uploads stay lightweight.
+ */
+export function compressTransparentImageFileToDataUrl(
+  file: File,
+  maxDimension = 720
+): Promise<string | null> {
+  return new Promise((resolve) => {
+    if (!file.type.startsWith('image/')) {
+      resolve(null);
+      return;
+    }
+
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+
+    const cleanup = () => {
+      URL.revokeObjectURL(objectUrl);
+    };
+
+    img.onload = () => {
+      try {
+        const { width, height } = computeCompressedSize(
+          img.naturalWidth || img.width,
+          img.naturalHeight || img.height,
+          maxDimension
+        );
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          releaseCanvasMemory(canvas);
+          cleanup();
+          resolve(null);
+          return;
+        }
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        // Prefer WebP with alpha when supported and smaller; fall back to PNG
+        let dataUrl = canvas.toDataURL('image/webp', 0.9);
+        if (!dataUrl.startsWith('data:image/webp')) {
+          dataUrl = canvas.toDataURL('image/png');
+        }
         releaseCanvasMemory(canvas);
         cleanup();
         resolve(dataUrl);

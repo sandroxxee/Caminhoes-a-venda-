@@ -15,6 +15,7 @@ import {
   Icon3DMap,
   Icon3DSparklesAI,
 } from './Icons3D';
+import { PWAInstallButton } from './PWAInstallButton';
 
 export const BrandTruckGraphic: React.FC<{ className?: string }> = memo(
   ({ className = 'w-16 h-12' }) => {
@@ -42,6 +43,7 @@ export const Header: React.FC = memo(() => {
     switchRole,
     logout,
     favorites,
+    unreadPriceAlertsCount,
     navigate,
     prefetch,
     activeRoute,
@@ -134,6 +136,8 @@ export const Header: React.FC = memo(() => {
                 </>
               )}
             </button>
+
+            <PWAInstallButton variant="compact" />
 
             <svg viewBox="0 0 28 20" className="w-6 h-4 rounded-[2px] shadow-sm shrink-0" aria-label="Brasil">
               <rect width="28" height="20" fill="#009c3b" />
@@ -294,6 +298,11 @@ export const Header: React.FC = memo(() => {
                 <button
                   type="button"
                   data-testid="nav-admin"
+                  title={
+                    unreadPriceAlertsCount > 0
+                      ? `${unreadPriceAlertsCount} alerta(s) de redução de preço`
+                      : undefined
+                  }
                   onClick={() => navigate('/admin')}
                   onPointerEnter={() => prefetch('/admin')}
                   onFocus={() => prefetch('/admin')}
@@ -301,11 +310,24 @@ export const Header: React.FC = memo(() => {
                 >
                   <Icon3DAdminShield className="w-8 h-8 mb-0.5" />
                   <span className="text-crisp whitespace-nowrap">Admin</span>
+                  {unreadPriceAlertsCount > 0 && (
+                    <span
+                      data-testid="header-price-alerts-badge"
+                      className="absolute top-1 right-1.5 bg-emerald-500 text-white text-[10px] min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center font-extrabold shadow tabular-nums"
+                    >
+                      {unreadPriceAlertsCount}
+                    </span>
+                  )}
                 </button>
               ) : permissions.isAuthenticated ? (
                 <button
                   type="button"
                   data-testid="nav-painel"
+                  title={
+                    unreadPriceAlertsCount > 0
+                      ? `${unreadPriceAlertsCount} alerta(s) de redução de preço`
+                      : undefined
+                  }
                   onClick={() => navigate('/painel')}
                   onPointerEnter={() => prefetch('/painel')}
                   onFocus={() => prefetch('/painel')}
@@ -313,6 +335,14 @@ export const Header: React.FC = memo(() => {
                 >
                   <Icon3DUser className="w-8 h-8 mb-0.5" />
                   <span className="text-crisp whitespace-nowrap">Painel</span>
+                  {unreadPriceAlertsCount > 0 && (
+                    <span
+                      data-testid="header-price-alerts-badge"
+                      className="absolute top-1 right-1.5 bg-emerald-500 text-white text-[10px] min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center font-extrabold shadow tabular-nums"
+                    >
+                      {unreadPriceAlertsCount}
+                    </span>
+                  )}
                 </button>
               ) : (
                 <button
@@ -426,7 +456,10 @@ export const Header: React.FC = memo(() => {
                 icon: <Icon3DFavorites active={favorites.length > 0} className="w-7 h-7" />,
               },
               {
-                label: 'Meu Painel',
+                label:
+                  unreadPriceAlertsCount > 0
+                    ? `Meu Painel (${unreadPriceAlertsCount})`
+                    : 'Meu Painel',
                 path: '/painel',
                 active: isPanel,
                 show: permissions.isAuthenticated && !permissions.canAccessAdmin,
@@ -502,9 +535,14 @@ export const Header: React.FC = memo(() => {
                 <span className="icon-3d-stage w-10 h-10 shrink-0">
                   <Icon3DAdminShield className="w-7 h-7" />
                 </span>
-                <span className="text-crisp">Painel Administrativo</span>
+                <span className="text-crisp">
+                  Painel Administrativo
+                  {unreadPriceAlertsCount > 0 ? ` (${unreadPriceAlertsCount})` : ''}
+                </span>
               </button>
             )}
+
+            <PWAInstallButton variant="mobile" />
 
             {permissions.isAuthenticated && (
               <button

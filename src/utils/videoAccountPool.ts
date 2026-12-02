@@ -135,18 +135,36 @@ export function classifyAccountFailure(statusCode?: number, rawMessage?: string)
     };
   }
 
+  const isExpiredKey =
+    msg.includes('expired') ||
+    msg.includes('expirada') ||
+    msg.includes('expirado') ||
+    msg.includes('renew the api key') ||
+    msg.includes('api_key_expired');
+
+  const isInvalidKey =
+    msg.includes('api_key_invalid') ||
+    msg.includes('api key not valid') ||
+    msg.includes('invalid api key') ||
+    msg.includes('chave inválida');
+
   if (
     statusCode === 403 ||
     statusCode === 401 ||
+    isExpiredKey ||
+    isInvalidKey ||
     msg.includes('permission_denied') ||
-    msg.includes('api_key_invalid') ||
     msg.includes('billing')
   ) {
     return {
       retryNextAccount: true,
       status: 'erro_autenticacao',
       cooldownMs: AUTH_COOLDOWN_MS,
-      summary: 'Permissão negada ou faturamento inativo na conta',
+      summary: isExpiredKey
+        ? 'Chave de API expirada'
+        : isInvalidKey
+          ? 'Chave de API inválida'
+          : 'Permissão negada ou faturamento inativo na conta',
     };
   }
 
@@ -214,6 +232,15 @@ export class VideoAccountPool {
       acc.status = 'disponivel';
       acc.lastErrorSummary = null;
     }
+  }
+
+  /**
+   * Returns all configured accounts for server-side preflight checks and probes.
+   * Server-only: NEVER serialize directly to HTTP responses.
+   */
+  getAccountsForProbe(): InternalGeminiAccount[] {
+    this.refreshExpiredCooldowns();
+    return [...this.accounts];
   }
 
   /**

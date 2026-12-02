@@ -48,10 +48,26 @@ function sanitizeTag(raw?: string): string {
     .replace(/[^a-z0-9]/g, '');
 }
 
+function extractVerifiedHighlights(req: CreativeStudioAiRequest): {
+  isReviewed: boolean;
+  isDocReady: boolean;
+  isSingleOwner: boolean;
+  isImplement: boolean;
+} {
+  const text = `${req.title || ''} ${req.description || ''} ${req.bodyType || ''}`.toLowerCase();
+  return {
+    isReviewed: /\b(revisad[ao]|revis[õo]es|garantia\s*de\s*f[áa]brica)\b/i.test(text),
+    isDocReady: /\b(doc(umenta[çc][ãa]o)?\s*(ok|em\s*dia|pront[ao])|ipva\s*(pago|quitado))\b/i.test(text),
+    isSingleOwner: /\b([úu]nico\s*dono|primeiro\s*dono)\b/i.test(text),
+    isImplement: /\b(carreta|semirreboque|reboque|implemento|prancha|sider|graneleir[oa]|ca[çc]amba|tanque|dolly|bitrem|rodotrem)\b/i.test(text),
+  };
+}
+
 /**
  * Generates a complete, conversion-ready Creative Studio pack (headlines, spec chips,
  * 4+ Reels scene scripts, and channel captions) 100% locally in the browser —
  * works anywhere when deployed live without any AI account or API key.
+ * Only asserts verified attributes provided in the truck listing.
  */
 export function buildLocalCreativeStudioPack(
   req: CreativeStudioAiRequest,
@@ -72,13 +88,25 @@ export function buildLocalCreativeStudioPack(
   const brandModel = `${req.brand || ''} ${req.model || ''}`.trim() || req.title;
   const headline = req.title.trim() || brandModel;
   const location = req.cityState?.trim() || 'Brasil';
-  const phone = req.whatsapp?.trim() || '(11) 4002-8922';
+  const rawPhone = (req.whatsapp || '').trim();
+  const hasPhone = rawPhone.replace(/\D/g, '').length >= 8;
+  const phone = hasPhone ? rawPhone : '';
   const listingUrl = req.listingUrl?.trim() || '';
 
+  const facts = extractVerifiedHighlights(req);
+
+  const safeFeatureNote = facts.isReviewed
+    ? 'Revisado'
+    : facts.isDocReady
+      ? 'Documentação em dia'
+      : facts.isSingleOwner
+        ? 'Único dono'
+        : 'Pronta entrega';
+
   const subVariations = [
-    `${brandModel} · ${location} · Documentação pronta`,
-    `${req.yearText ? `Ano ${req.yearText} · ` : ''}${location} · Revisado e pronto para trabalhar`,
-    `${req.fipeText || 'Procedência verificada'} · ${location} · Atendimento direto`,
+    `${brandModel} · ${location} · ${safeFeatureNote}`,
+    `${req.yearText ? `Ano ${req.yearText} · ` : ''}${location} · Disponível no pátio`,
+    `${req.fipeText || (facts.isSingleOwner ? 'Único dono' : 'Atendimento direto')} · ${location}`,
   ];
   const subheadline = subVariations[idx % subVariations.length];
 
@@ -94,33 +122,37 @@ export function buildLocalCreativeStudioPack(
     req.bodyType || null,
     !hasTractionInTitle && req.traction ? `Tração ${req.traction.toUpperCase()}` : null,
     !hasYearInTitle && req.yearText ? `Ano ${req.yearText}` : null,
-    'Diesel',
+    !facts.isImplement ? 'Diesel' : null,
     location,
   ]
     .filter((item): item is string => Boolean(item && item.trim()))
     .slice(0, 4);
 
   const safeSpecs =
-    specChips.length > 0 ? specChips : ['Diesel', location, 'Doc. em Dia'];
+    specChips.length > 0
+      ? specChips
+      : [location, req.yearText ? `Ano ${req.yearText}` : 'Disponível'].filter(Boolean);
+
+  const contactSceneAction = phone ? `Chame no WhatsApp ${phone}` : 'Consulte detalhes e envie sua proposta';
 
   const sceneVariants: string[][] = [
     [
-      req.fipeText || 'Procedência verificada e pronta entrega',
-      'Confira os ângulos reais do veículo',
-      'Documentação em dia · Sem pendências',
-      `Chame no WhatsApp ${phone}`,
+      req.fipeText || (facts.isDocReady ? 'Documentação apta para transferência' : 'Confira os detalhes deste veículo'),
+      'Confira os ângulos reais das fotos',
+      facts.isReviewed ? 'Veículo revisado com histórico' : 'Disponível para avaliação no pátio',
+      contactSceneAction,
     ],
     [
-      `Em ${location} · Pronto para faturar`,
-      'Cabine, mecânica e estrutura conservadas',
-      'Aceitamos análise de troca e negociação',
-      `${ctaText}`,
+      `Em ${location} · Pronta entrega`,
+      'Confira cabine, estrutura e conservação',
+      'Aceitamos análise de proposta e negociação',
+      phone ? `Fale direto no WhatsApp: ${phone}` : `${ctaText}`,
     ],
     [
-      'Estoque selecionado com vistoria aprovada',
-      'Fotos reais feitas no pátio',
-      req.fipeText || 'Condição especial para fechar hoje',
-      `Atendimento imediato: ${phone}`,
+      'Estoque selecionado para entrega imediata',
+      'Fotos reais do veículo anunciado',
+      req.fipeText || 'Condição especial para fechar negócio',
+      phone ? `Atendimento imediato: ${phone}` : 'Envie sua mensagem e agende uma visita',
     ],
   ];
   const reelsScenes = sceneVariants[idx % sceneVariants.length];
@@ -138,23 +170,23 @@ export function buildLocalCreativeStudioPack(
     stateTag ? `#caminhoes${stateTag}` : '#brasil',
   ].join(' ');
 
-  const whatsapp = [
+  const whatsappLines = [
     `🚛 *${headline}*`,
     `_${kicker}_`,
     '',
     `📋 ${safeSpecs.join(' • ')}`,
     `💰 *Valor:* ${req.priceText}`,
-    req.fipeText ? `✅ ${req.fipeText}` : '✅ Procedência verificada e documentação pronta',
+    req.fipeText ? `✅ ${req.fipeText}` : facts.isReviewed ? '✅ Revisado e pronto para trabalhar' : '',
     '',
     `📲 ${ctaText}`,
-    `📞 WhatsApp: ${phone}`,
+    phone ? `📞 WhatsApp: ${phone}` : '',
     listingUrl ? `🔗 Ver fotos e detalhes completos: ${listingUrl}` : '',
   ]
     .filter((line, i, arr) => line !== '' || (i > 0 && arr[i - 1] !== ''))
     .join('\n')
     .trim();
 
-  const instagramFeed = [
+  const instagramFeedLines = [
     `${kicker} — ${headline}`,
     '',
     subheadline,
@@ -163,7 +195,9 @@ export function buildLocalCreativeStudioPack(
     `• Valor: ${req.priceText}`,
     req.fipeText ? `• ${req.fipeText}` : '',
     '',
-    `${ctaText} (${phone}) ou envie mensagem no Direct.`,
+    phone
+      ? `${ctaText} (${phone}) ou envie mensagem no Direct.`
+      : `${ctaText} pelo Direct ou pelo link da bio.`,
     '',
     hashtags,
   ]
@@ -171,10 +205,12 @@ export function buildLocalCreativeStudioPack(
     .join('\n')
     .trim();
 
-  const reelsStatus = [
+  const reelsStatusLines = [
     `🔥 ${headline} — ${req.priceText}`,
     `${safeSpecs.slice(0, 3).join(' · ')}`,
-    `Responda este Status ou chame agora no WhatsApp: ${phone}`,
+    phone
+      ? `Responda este Status ou chame no WhatsApp: ${phone}`
+      : 'Responda este Status ou envie mensagem no Direct!',
     hashtags,
   ].join('\n');
 
@@ -186,9 +222,9 @@ export function buildLocalCreativeStudioPack(
     ctaText,
     reelsScenes,
     captions: {
-      whatsapp,
-      instagramFeed,
-      reelsStatus,
+      whatsapp: whatsappLines,
+      instagramFeed: instagramFeedLines,
+      reelsStatus: reelsStatusLines,
     },
     model: 'motor-local',
   };
@@ -271,9 +307,11 @@ export function buildLocalPromoKitCaptions(payload: {
   highlight?: string;
   listingUrl?: string;
 }) {
-  const badge = payload.badge || (payload.tone === 'oferta' ? 'OFERTA ESPECIAL' : 'PRONTO PARA RODAR');
+  const badge = payload.badge || (payload.tone === 'oferta' ? 'OFERTA ESPECIAL' : 'DISPONÍVEL HOJE');
   const price = payload.priceText || 'Consulte condição especial';
-  const phone = payload.whatsapp || '(11) 4002-8922';
+  const rawPhone = (payload.whatsapp || '').trim();
+  const hasPhone = rawPhone.replace(/\D/g, '').length >= 8;
+  const phone = hasPhone ? rawPhone : '';
   const firstWord = sanitizeTag(payload.title.split(' ')[0]) || 'caminhao';
   const tags = ['#caminhoesavenda', `#${firstWord}`, '#caminhoes', '#estrada', '#transporte'];
 
@@ -282,7 +320,9 @@ export function buildLocalPromoKitCaptions(payload: {
     payload.subtitle || '',
     payload.highlight ? `Destaque: ${payload.highlight}` : '',
     `Valor: ${price}`,
-    `Chame no WhatsApp ${phone} para fotos, vídeo e negociação direta.`,
+    phone
+      ? `Chame no WhatsApp ${phone} para fotos, vídeo e negociação direta.`
+      : 'Envie uma mensagem direta para fotos, vídeo e negociação.',
     payload.listingUrl ? `Ficha completa: ${payload.listingUrl}` : '',
   ]
     .filter(Boolean)
@@ -290,9 +330,9 @@ export function buildLocalPromoKitCaptions(payload: {
 
   const igBody = [
     `${payload.title} · ${price}`,
-    payload.subtitle || 'Veículo revisado e pronto para faturar.',
-    payload.highlight || 'Procedência verificada e negociação transparente.',
-    `Chame no Direct ou WhatsApp ${phone}.`,
+    payload.subtitle || 'Veículo disponível para avaliação e negociação no pátio.',
+    payload.highlight || 'Atendimento transparente e direto com o anunciante.',
+    phone ? `Chame no Direct ou WhatsApp ${phone}.` : 'Envie uma mensagem no Direct para agendar sua visita.',
   ]
     .filter(Boolean)
     .join('\n');
@@ -303,7 +343,7 @@ export function buildLocalPromoKitCaptions(payload: {
     payload.subtitle ? `📋 ${payload.subtitle}` : '',
     `💰 *${price}*`,
     payload.highlight ? `✅ ${payload.highlight}` : '',
-    `📲 WhatsApp: ${phone}`,
+    phone ? `📲 WhatsApp: ${phone}` : '📲 Contato direto no anúncio',
     payload.listingUrl ? `🔗 ${payload.listingUrl}` : '',
   ]
     .filter(Boolean)
@@ -340,18 +380,18 @@ export function buildLocalTruckDescription(promptText: string): string {
   const clean = (promptText || '').trim();
   const baseLine = clean
     ? `Veículo anunciado: ${clean.slice(0, 180)}.`
-    : 'Veículo pesado em excelente estado de conservação.';
+    : 'Veículo pesado disponível em estoque.';
 
   return [
     baseLine,
     '',
-    'Destaques do veículo:',
-    '• Mecânica revisada, motor e câmbio em pleno funcionamento',
-    '• Cabine limpa, conservada e pronta para estrada',
-    '• Documentação rigorosamente em dia e sem pendências',
-    '• Excelente opção para trabalho imediato ou ampliação de frota',
+    'Informações do veículo:',
+    '• Motor e câmbio disponíveis para vistoria mecânica presencial',
+    '• Cabine conservada conforme imagens reais do anúncio',
+    '• Documentação apta para consulta e transferência',
+    '• Excelente opção para trabalho imediato ou renovação de frota',
     '',
-    'Aceitamos análise de troca e financiamento sob consulta. Entre em contato pelo WhatsApp para agendar visita, vistoria ou receber vídeo detalhado do veículo.',
+    'Consulte opções de negociação e proposta. Entre em contato para agendar visita ou tirar dúvidas sobre o veículo.',
   ].join('\n');
 }
 
@@ -502,7 +542,12 @@ export function buildLocalPaidAdsCampaign(
       : 'Condições especiais';
   const region =
     payload.targetStates.length > 0 ? payload.targetStates.join(', ') : 'Todo o Brasil';
-  const phone = payload.whatsapp || '(11) 4002-8922';
+  const rawPhone = (payload.whatsapp || '').trim();
+  const hasPhone = rawPhone.replace(/\D/g, '').length >= 8;
+  const phone = hasPhone ? rawPhone : '';
+  const waContactAction = phone
+    ? `📲 Toque em "Enviar mensagem" e fale agora pelo WhatsApp ${phone} para receber vídeo completo e simular negociação.`
+    : '📲 Toque em "Enviar mensagem" para falar direto com o anunciante e receber vídeo completo.';
 
   return {
     strategySummary: {
@@ -512,16 +557,16 @@ export function buildLocalPaidAdsCampaign(
           : 'Tráfego qualificado + Remarketing de catálogo para motoristas e frotistas',
       targetAudienceSummary: `Motoristas autônomos, transportadoras e revendedores em ${region} interessados em ${leadTruck?.marca || 'caminhões seminovos'}.`,
       abTestHookTip:
-        'Teste criativo A com foco no preço em destaque (faixa amarela) vs. criativo B destacando procedência, revisão e economia frente à FIPE.',
+        'Teste criativo A com foco no preço em destaque (faixa amarela) vs. criativo B destacando conservação real e detalhes do pátio.',
       conversionSetupTip:
-        'Configure evento de clique no botão WhatsApp + UTM da campanha para medir custo por conversa qualificada.',
+        'Configure evento de clique no botão de contato + UTM da campanha para medir custo por conversa qualificada.',
     },
     metaAds: {
-      primaryText: `🚛 ${title} — ${price}\n\nVeículo revisado, documentação pronta e atendimento direto em ${leadTruck?.cidadeEstado || region}.\n\n📲 Toque em "Enviar mensagem" e fale agora pelo WhatsApp ${phone} para receber vídeo completo e simular negociação.`,
-      primaryTextAlt: `Procurando ${leadTruck?.marca || 'caminhão'} pronto para trabalhar sem dor de cabeça? Confira o ${title} (${price}). Estoque verificado e negociação transparente. Chame agora!`,
+      primaryText: `🚛 ${title} — ${price}\n\nVeículo anunciado em ${leadTruck?.cidadeEstado || region}. Fotos e detalhes reais do estoque.\n\n${waContactAction}`,
+      primaryTextAlt: `Procurando ${leadTruck?.marca || 'caminhão'} com negociação transparente? Confira o ${title} (${price}). Atendimento direto. Chame agora!`,
       headline: `${title} · ${price}`,
-      linkDescription: `Procedência verificada · Atendimento direto no WhatsApp`,
-      ctaButton: 'Enviar mensagem no WhatsApp',
+      linkDescription: `Estoque em ${leadTruck?.cidadeEstado || region} · Atendimento direto`,
+      ctaButton: phone ? 'Enviar mensagem no WhatsApp' : 'Falar com Anunciante',
       interests: [
         'Transporte rodoviário de cargas',
         'Caminhoneiros do Brasil',
@@ -532,12 +577,14 @@ export function buildLocalPaidAdsCampaign(
       placements: ['Instagram Reels', 'Instagram Stories', 'Feed Facebook', 'Facebook Marketplace'],
     },
     youtubeAds: {
-      hook0to5s: `Atenção motorista e frotista: ${title} pronto para rodar disponível hoje por ${price}!`,
-      body5to20s: `Confira os detalhes reais: ${leadTruck?.ano || 'ano selecionado'}, ${leadTruck?.tracao || 'tração reforçada'}, revisado e com documentação pronta em ${leadTruck?.cidadeEstado || region}.`,
-      cta20to30s: `Clique no link na tela ou chame no WhatsApp ${phone} agora mesmo e agende sua visita.`,
-      videoTitle: `${title} à Venda — ${price} | Revisado e Pronto para Rodar`,
+      hook0to5s: `Atenção motorista e frotista: ${title} disponível hoje por ${price}!`,
+      body5to20s: `Confira os detalhes reais: ${leadTruck?.ano || 'ano selecionado'}${leadTruck?.tracao ? `, tração ${leadTruck.tracao}` : ''} em ${leadTruck?.cidadeEstado || region}.`,
+      cta20to30s: phone
+        ? `Clique no link na tela ou chame no WhatsApp ${phone} agora mesmo para agendar sua visita.`
+        : 'Clique no link na tela e fale diretamente com o anunciante agora mesmo.',
+      videoTitle: `${title} à Venda — ${price} | Disponível no Estoque`,
       shortsTitle: `Oferta ${title} (${price}) #caminhoes`,
-      companionBannerText: `${title} · ${price} · Chame no WhatsApp`,
+      companionBannerText: `${title} · ${price}${phone ? ` · WhatsApp ${phone}` : ''}`,
       targetingChannelsAndKeywords: [
         `comprar ${leadTruck?.marca || 'caminhão'} usado`,
         `${title} preço`,
@@ -549,13 +596,13 @@ export function buildLocalPaidAdsCampaign(
       headlines: [
         `${title.slice(0, 28)}`,
         `Oferta ${price}`,
-        'Pronto Para Rodar Hoje',
-        'Procedência Verificada',
-        'Atendimento no WhatsApp',
+        'Disponível no Pátio',
+        'Atendimento Direto',
+        phone ? 'Fale no WhatsApp' : 'Consulte Detalhes',
       ],
       descriptions: [
-        `${title} disponível em ${leadTruck?.cidadeEstado || region}. Veja fotos reais e fale direto pelo WhatsApp.`,
-        `Negociação segura, veículos revisados e condições facilitadas. Consulte nosso estoque atualizado.`,
+        `${title} disponível em ${leadTruck?.cidadeEstado || region}. Veja fotos reais e fale direto com o vendedor.`,
+        'Negociação transparente e condições facilitadas. Consulte nosso estoque atualizado.',
       ],
       keywordsExact: [
         `[${(leadTruck?.marca || 'caminhao').toLowerCase()} ${(leadTruck?.modelo || 'usado').toLowerCase()}]`,
@@ -563,11 +610,11 @@ export function buildLocalPaidAdsCampaign(
         '[comprar caminhao seminovo]',
       ],
       negativeKeywords: ['brinquedo', 'miniatura', 'aluguel', 'peças usadas', 'sucata', 'leilão'],
-      sitelinks: ['Ver Estoque Completo', 'Falar no WhatsApp', 'Abaixo da FIPE', 'Anunciar Grátis'],
+      sitelinks: ['Ver Estoque Completo', 'Falar com Vendedor', 'Abaixo da FIPE', 'Anunciar Grátis'],
     },
     tiktokAds: {
-      sparkHook: `Olha o estado desse ${title} que acabou de entrar no pátio!`,
-      caption: `${title} — ${price} · Pronto para rodar e faturar! Chame no WhatsApp ${phone}.`,
+      sparkHook: `Olha os detalhes desse ${title} que está disponível no pátio!`,
+      caption: `${title} — ${price}${phone ? ` · Chame no WhatsApp ${phone}.` : ' · Fale com o anunciante.'}`,
       hashtags: ['#caminhoes', '#caminhoesavenda', '#estrada', '#motorista', '#frota'],
     },
     model: 'motor-local',

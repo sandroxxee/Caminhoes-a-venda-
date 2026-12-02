@@ -12,6 +12,7 @@ import {
   computeSlideTimeline,
   pickSupportedVideoMimeType,
 } from './localVideoRenderer';
+import { createVideoFrameCompositor } from './videoFrameCompositor';
 
 test('getCanvasDimensions returns exact HD, Full HD 1080p, and 2K QHD dimensions', () => {
   assert.deepEqual(getCanvasDimensions('16:9', '720p'), { width: 1280, height: 720 });
@@ -120,4 +121,106 @@ test('computeOverlaySafeMargins elevates 9:16 Reels bottom inset above social ov
   assert.ok(vertical.bottomInset >= 200, 'Reels vertical bottom inset clears social UI');
   assert.ok(vertical.bottomInset > horizontal.bottomInset);
   assert.ok(vertical.topY > horizontal.topY);
+});
+
+test('createVideoFrameCompositor emits structured DEBUG memory transitions for bake, frames, and dispose', () => {
+  const createMockCtx = () => {
+    const noop = () => {};
+    const gradient = { addColorStop: noop };
+    return {
+      imageSmoothingEnabled: true,
+      imageSmoothingQuality: 'high',
+      filter: 'none',
+      globalAlpha: 1,
+      globalCompositeOperation: 'source-over',
+      fillStyle: '#000',
+      strokeStyle: '#000',
+      lineWidth: 1,
+      font: '12px sans-serif',
+      textAlign: 'left',
+      shadowColor: 'transparent',
+      shadowBlur: 0,
+      shadowOffsetY: 0,
+      save: noop,
+      restore: noop,
+      beginPath: noop,
+      rect: noop,
+      clip: noop,
+      translate: noop,
+      rotate: noop,
+      scale: noop,
+      moveTo: noop,
+      lineTo: noop,
+      stroke: noop,
+      fillRect: noop,
+      fillText: noop,
+      drawImage: noop,
+      measureText: () => ({ width: 50 }),
+      createLinearGradient: () => gradient,
+      createRadialGradient: () => gradient,
+      getImageData: (_x: number, _y: number, w: number, h: number) => ({
+        data: new Uint8ClampedArray(w * h * 4),
+      }),
+    };
+  };
+
+  const makeSurface = (w: number, h: number) => {
+    const ctx = createMockCtx();
+    return {
+      width: w,
+      height: h,
+      getContext: () => ctx,
+    } as unknown as HTMLCanvasElement;
+  };
+
+  const events: Array<{ stage: string; meta: Record<string, any> }> = [];
+  const srcA = makeSurface(800, 600);
+  const srcB = makeSurface(800, 600);
+
+  const compositor = createVideoFrameCompositor({
+    sources: [srcA, srcB],
+    width: 1280,
+    height: 720,
+    engineId: 'showroom-led',
+    presetId: 'orbit-showcase',
+    colorGrade: 'showroom',
+    overlay: {
+      enabled: true,
+      style: 'cinema',
+      badge: 'DESTAQUE',
+      title: 'Scania R450',
+      priceText: 'R$ 580.000',
+      subtitle: '2022',
+      whatsapp: '11999887766',
+    },
+    isVertical: false,
+    createSurface: makeSurface,
+    debugSampleEveryNFrames: 10,
+    onDebug: (stage, meta) => {
+      events.push({ stage, meta });
+    },
+  });
+
+  const outCtx = createMockCtx() as unknown as CanvasRenderingContext2D;
+  // Frame 1 (start), frame 10 (crossfade/sample), frame 20 (final)
+  compositor.drawFrameAt(outCtx, 0, 1);
+  compositor.drawFrameAt(outCtx, 0.45, 10);
+  compositor.drawFrameAt(outCtx, 1, 20);
+  compositor.dispose();
+
+  const stages = events.map((e) => e.stage);
+  assert.ok(stages.includes('compositor:highlight-anchors'));
+  assert.ok(stages.includes('compositor:color-grade-bake'));
+  assert.ok(stages.includes('compositor:bokeh-radial-mask'));
+  assert.ok(stages.includes('frame:clear-surface'));
+  assert.ok(stages.includes('frame:vehicle-layer-transform'));
+  assert.ok(stages.includes('frame:slide-crossfade'));
+  assert.ok(stages.includes('frame:vignette-and-overlay'));
+  assert.ok(stages.includes('compositor:dispose'));
+
+  const disposeEv = events.find((e) => e.stage === 'compositor:dispose');
+  assert.ok(disposeEv);
+  assert.ok(disposeEv!.meta.bufferBefore.totalBytes > 0);
+  assert.equal(disposeEv!.meta.bufferAfter.totalBytes, 0);
+  assert.ok(disposeEv!.meta.memoryDeltaBytes < 0);
 });

@@ -124,12 +124,22 @@
   content-visibility: auto;
   contain-intrinsic-size: auto 360px;
   contain: layout style paint;
+  -webkit-font-smoothing: auto;
+  -moz-osx-font-smoothing: auto;
+}
+
+.dark .truck-card-perf,
+.dark .truck-row-perf {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 .truck-row-perf {
   content-visibility: auto;
   contain-intrinsic-size: auto 132px;
   contain: layout style paint;
+  -webkit-font-smoothing: auto;
+  -moz-osx-font-smoothing: auto;
 }
 
 .truck-card-media {

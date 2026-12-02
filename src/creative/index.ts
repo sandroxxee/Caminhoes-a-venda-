@@ -17,10 +17,11 @@ export {
   drawTruckSpecVectorIcon,
   type TruckSpecIconKind,
 } from '../utils/truckSpecIcons';
+export * from './minimalistLayoutEngine';
 export {
-  drawConcessionariaVitrinePoster,
-  type ConcessionariaVitrineRenderInput,
-  type VitrineHeadlineParts,
-  type VitrineBrandWordmark,
-  type VitrineSpecEntry,
-} from '../utils/concessionariaVitrineRenderer';
+  drawMinimalistPremiumPoster,
+  selectMinimalistSpecs,
+  type MinimalistPosterInput,
+  type MinimalistThemeId,
+  type MinimalistHeadlineParts,
+} from '../utils/themes/minimalistPremiumRenderer';

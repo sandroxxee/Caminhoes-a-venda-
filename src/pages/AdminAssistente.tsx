@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { askGeminiAssistant, generateVehicleImage } from '../services/geminiService';
-import { ArrowLeft, Send, Bot, User, Image as ImageIcon, Wand2, Download, RefreshCw } from 'lucide-react';
+import { askGeminiAssistantDetailed, generateVehicleImage } from '../services/geminiService';
+import { ArrowLeft, Send, Bot, User, Image as ImageIcon, Wand2, Download, RefreshCw, AlertTriangle, X } from 'lucide-react';
 import { Icon3DSparklesAI } from '../components/Icons3D';
+import { GeminiErrorDiagnosticPanel } from '../components/GeminiErrorDiagnosticPanel';
+import type { GeminiBackendErrorDiagnostic } from '../utils/videoDebugLogger';
 
 export const AdminAssistente: React.FC = () => {
   const { navigate, showToast } = useApp();
@@ -14,6 +16,10 @@ export const AdminAssistente: React.FC = () => {
     { sender: 'ai', text: 'Olá, Administrador! Sou o Assistente IA do Caminhões à Venda integrado via Gemini. Como posso ajudar na gestão da plataforma ou geração de imagens hoje?' }
   ]);
   const [loading, setLoading] = useState(false);
+  const [chatError, setChatError] = useState<{
+    message: string;
+    diagnostic?: GeminiBackendErrorDiagnostic;
+  } | null>(null);
 
   // Image Generation Studio state
   const [imagePrompt, setImagePrompt] = useState('Caminhão Scania R540 6x4 branco impecável em uma rodovia brasileira moderna ao amanhecer, fotografia comercial automotiva');
@@ -21,6 +27,10 @@ export const AdminAssistente: React.FC = () => {
   const [selectedModel, setSelectedModel] = useState<'gemini-3.1-flash-lite-image' | 'gemini-nano-banana-2.1' | 'gemini-3-pro-image'>('gemini-3.1-flash-lite-image');
   const [generatedImages, setGeneratedImages] = useState<Array<{ url: string; prompt: string; model: string; ratio: string }>>([]);
   const [generatingImg, setGeneratingImg] = useState(false);
+  const [imageError, setImageError] = useState<{
+    message: string;
+    diagnostic?: GeminiBackendErrorDiagnostic;
+  } | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -28,11 +38,18 @@ export const AdminAssistente: React.FC = () => {
 
     const userText = question;
     setQuestion('');
+    setChatError(null);
     setMessages(prev => [...prev, { sender: 'admin', text: userText }]);
     setLoading(true);
 
-    const answer = await askGeminiAssistant(userText);
-    setMessages(prev => [...prev, { sender: 'ai', text: answer }]);
+    const res = await askGeminiAssistantDetailed(userText);
+    setMessages(prev => [...prev, { sender: 'ai', text: res.text }]);
+    if (res.error || res.diagnostic) {
+      setChatError({
+        message: res.error || 'Falha ao consultar a API Gemini (resposta local exibida).',
+        diagnostic: res.diagnostic,
+      });
+    }
     setLoading(false);
   };
 
@@ -41,6 +58,7 @@ export const AdminAssistente: React.FC = () => {
     if (!imagePrompt.trim() || generatingImg) return;
 
     setGeneratingImg(true);
+    setImageError(null);
     const result = await generateVehicleImage({
       prompt: imagePrompt,
       aspectRatio,
@@ -49,7 +67,12 @@ export const AdminAssistente: React.FC = () => {
     setGeneratingImg(false);
 
     if (result.error || !result.imageUrl) {
-      showToast(result.error || 'Não foi possível gerar a imagem.', 'error');
+      const msg = result.error || 'Não foi possível gerar a imagem.';
+      setImageError({
+        message: msg,
+        diagnostic: result.diagnostic,
+      });
+      showToast(msg, 'error');
       return;
     }
 
@@ -126,6 +149,31 @@ export const AdminAssistente: React.FC = () => {
                 <div className="bg-slate-100 dark:bg-[#060f24] text-slate-600 dark:text-slate-300 p-4 rounded-2xl text-xs">
                   Pensando na melhor resposta operacional...
                 </div>
+              </div>
+            )}
+            {chatError && (
+              <div
+                role="alert"
+                className="rounded-2xl border border-red-300 dark:border-red-500/40 bg-red-50 dark:bg-red-950/40 p-3.5 text-xs text-red-900 dark:text-red-100 space-y-2"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2 font-bold">
+                    <AlertTriangle className="w-4 h-4 shrink-0 text-red-600 dark:text-red-400" />
+                    <span>{chatError.message}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setChatError(null)}
+                    aria-label="Fechar erro do chat"
+                    className="p-1 rounded hover:bg-red-100 dark:hover:bg-red-900/50 cursor-pointer shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <GeminiErrorDiagnosticPanel
+                  diagnostic={chatError.diagnostic}
+                  onCopySuccess={() => showToast('Diagnóstico copiado.', 'info')}
+                />
               </div>
             )}
           </div>
@@ -207,6 +255,32 @@ export const AdminAssistente: React.FC = () => {
               )}
             </button>
           </form>
+
+          {imageError && (
+            <div
+              role="alert"
+              className="rounded-2xl border border-red-300 dark:border-red-500/40 bg-red-50 dark:bg-red-950/40 p-4 text-xs text-red-900 dark:text-red-100 space-y-2.5"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2 font-bold">
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-red-600 dark:text-red-400" />
+                  <span>{imageError.message}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setImageError(null)}
+                  aria-label="Fechar erro da geração de imagem"
+                  className="p-1 rounded hover:bg-red-100 dark:hover:bg-red-900/50 cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <GeminiErrorDiagnosticPanel
+                diagnostic={imageError.diagnostic}
+                onCopySuccess={() => showToast('Diagnóstico copiado.', 'info')}
+              />
+            </div>
+          )}
 
           <div className="space-y-3 pt-4 border-t border-slate-200 dark:border-blue-900/50">
             <h3 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">

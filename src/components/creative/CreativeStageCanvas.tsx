@@ -646,7 +646,7 @@ export const CreativeStageCanvas: React.FC<CreativeStageCanvasProps> = ({
               ))}
             </select>
 
-            <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+            <div className="flex flex-wrap items-center gap-1">
               {CREATIVE_DRAGGABLE_ELEMENTS.map((el) => {
                 const isSel = selectedCanvasElement === el.id;
                 const isMoved = Boolean(config.elementTransforms?.[el.id]);
@@ -656,7 +656,7 @@ export const CreativeStageCanvas: React.FC<CreativeStageCanvasProps> = ({
                     type="button"
                     data-testid={`canvas-el-chip-${el.id}`}
                     onClick={() => onSelectCanvasElement(el.id)}
-                    className={`shrink-0 px-1.5 py-0.5 rounded border text-[10px] font-extrabold transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1 ${
+                    className={`px-1.5 py-0.5 rounded border text-[10px] font-extrabold transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1 ${
                       isSel
                         ? 'border-amber-500 bg-amber-50 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300'
                         : 'border-slate-200 dark:border-blue-500/20 bg-white dark:bg-[#0b162f] text-slate-600 dark:text-slate-300'
@@ -668,6 +668,16 @@ export const CreativeStageCanvas: React.FC<CreativeStageCanvasProps> = ({
                 );
               })}
             </div>
+
+            {config.theme !== 'estudio-livre' &&
+              config.stageLayoutMode !== 'imagem-limpa-3d' &&
+              config.stageLayoutMode !== 'so-caminhao' && (
+                <p className="text-[10px] leading-snug text-slate-500 dark:text-slate-400">
+                  Neste estilo, arraste <strong className="text-slate-700 dark:text-slate-200">Foto</strong> ou{' '}
+                  <strong className="text-slate-700 dark:text-slate-200">Frase Livre</strong>. Para mover todos os elementos, use{' '}
+                  <strong className="text-slate-700 dark:text-slate-200">Estúdio Livre</strong>.
+                </p>
+              )}
 
             {/* Element Scale + Nudge Arrows */}
             {selectedCanvasElement !== 'photo' && (

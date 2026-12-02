@@ -9,6 +9,11 @@ import {
 import { BlobUrlRegistry } from '../utils/videoMemoryCache';
 import { getServerAuthHeaders } from '../services/authService';
 import {
+  createVideoTraceId,
+  classifyVideoTransportError,
+  logVideoStage,
+} from '../utils/videoDebugLogger';
+import {
   Facebook,
   Download,
   RefreshCw,
@@ -155,6 +160,11 @@ export const FacebookVideoExportPanel: React.FC<FacebookVideoExportPanelProps> =
 
     setErrorMsg(null);
     setIsExporting(true);
+    const traceId = createVideoTraceId('fb-exp');
+    const startedAt = performance.now();
+    const timeoutMs = 110_000;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
 
     try {
       let sourceBlob: Blob;
@@ -172,6 +182,16 @@ export const FacebookVideoExportPanel: React.FC<FacebookVideoExportPanelProps> =
       } else {
         throw new Error('Nenhum vídeo selecionado.');
       }
+
+      logVideoStage('fb-export', traceId, 'export:upload-start', {
+        format,
+        cropMode,
+        sourceKind: uploadedFile ? 'file-upload' : 'active-clip',
+        bufferBytes: sourceBlob.size,
+        bufferMB: Number((sourceBlob.size / (1024 * 1024)).toFixed(2)),
+        durationHint,
+        timeoutMs,
+      });
 
       const params = new URLSearchParams({
         format,
@@ -191,14 +211,44 @@ export const FacebookVideoExportPanel: React.FC<FacebookVideoExportPanelProps> =
         headers: {
           ...getServerAuthHeaders(),
           'Content-Type': 'application/octet-stream',
+          'X-Video-Trace-Id': traceId,
         },
         body: sourceBlob,
+        signal: controller.signal,
       });
 
+      const elapsedMs = Math.round(performance.now() - startedAt);
       if (!response.ok) {
-        const errJson = await response.json().catch(() => null);
+        const errText = await response.text().catch(() => '');
+        let errJson: any = null;
+        try {
+          errJson = errText ? JSON.parse(errText) : null;
+        } catch {
+          errJson = null;
+        }
+        const classified = classifyVideoTransportError(
+          { message: errJson?.error || errText.slice(0, 240) },
+          response.status
+        );
+        logVideoStage(
+          'fb-export',
+          traceId,
+          'export:server-error',
+          {
+            httpStatus: response.status,
+            elapsedMs,
+            category: classified.category,
+            isTimeout: classified.isTimeout,
+            isPermissionError: classified.isPermissionError,
+            serverError: errJson?.error || errText.slice(0, 240),
+          },
+          'error'
+        );
         throw new Error(
-          errJson?.error || 'Falha ao otimizar o vídeo para o formato do Facebook.'
+          errJson?.error ||
+            (response.status === 413
+              ? 'O vídeo excedeu o limite máximo de 80 MB aceito para exportação.'
+              : 'Falha ao otimizar o vídeo para o formato do Facebook.')
         );
       }
 
@@ -247,6 +297,15 @@ export const FacebookVideoExportPanel: React.FC<FacebookVideoExportPanelProps> =
         title: metaTitle.trim() || defaultTitle || 'Anúncio Caminhões à Venda',
       };
 
+      logVideoStage('fb-export', traceId, 'export:complete', {
+        elapsedMs,
+        outputBytes: typedBlob.size,
+        dims: result.dims,
+        bitrateKbps,
+        fps,
+        hasAudio,
+      });
+
       setExportResult(result);
       onExportSuccess?.(result);
       onNotify?.(
@@ -254,11 +313,28 @@ export const FacebookVideoExportPanel: React.FC<FacebookVideoExportPanelProps> =
         'success'
       );
     } catch (err: any) {
-      const msg =
-        err?.message || 'Não foi possível concluir a exportação otimizada para o Facebook.';
+      const elapsedMs = Math.round(performance.now() - startedAt);
+      const classified = classifyVideoTransportError(err);
+      logVideoStage(
+        'fb-export',
+        traceId,
+        'export:exception',
+        {
+          elapsedMs,
+          category: classified.category,
+          isTimeout: classified.isTimeout,
+          isPermissionError: classified.isPermissionError,
+          detail: classified.detail,
+        },
+        'error'
+      );
+      const msg = classified.isTimeout
+        ? 'Tempo limite excedido ao processar o vídeo para o Facebook no servidor.'
+        : err?.message || 'Não foi possível concluir a exportação otimizada para o Facebook.';
       setErrorMsg(msg);
       onNotify?.(msg, 'error');
     } finally {
+      window.clearTimeout(timer);
       setIsExporting(false);
     }
   };

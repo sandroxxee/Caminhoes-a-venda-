@@ -80,6 +80,8 @@ import {
   type CreativeFormatId,
   type CreativeThemeId,
 } from '../../utils/socialCreativeStudio';
+import { yieldToMainThread } from '../../utils/creativeRenderCache';
+import { compressTransparentImageFileToDataUrl } from '../../utils/memoryOptimization';
 
 export interface FeiraoCarrosselPanelProps {
   trucks: TruckItem[];
@@ -173,6 +175,7 @@ export const FeiraoCarrosselPanel: React.FC<FeiraoCarrosselPanelProps> = ({
     qrImage: null,
   });
   const [isLoadingAssets, setIsLoadingAssets] = useState(false);
+  const [isExportingGrid, setIsExportingGrid] = useState(false);
   const [isExportingCarousel, setIsExportingCarousel] = useState(false);
   const [carouselProgress, setCarouselProgress] = useState<{ current: number; total: number } | null>(
     null
@@ -180,6 +183,7 @@ export const FeiraoCarrosselPanel: React.FC<FeiraoCarrosselPanelProps> = ({
   const [copiedKey, setCopiedKey] = useState<'image' | 'caption' | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const videoProgressRef = useRef<number>(videoProgress);
   const panDragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -252,6 +256,7 @@ export const FeiraoCarrosselPanel: React.FC<FeiraoCarrosselPanelProps> = ({
   const gridConfig: FeiraoGridConfig = useMemo(
     () => ({
       format,
+      theme: activeTheme,
       campaignTitle,
       campaignSubtitle: `${gridTrucks.length} OFERTA${gridTrucks.length === 1 ? '' : 'S'} EM DESTAQUE`,
       brandName: brandName || 'Caminhões à Venda',
@@ -266,6 +271,7 @@ export const FeiraoCarrosselPanel: React.FC<FeiraoCarrosselPanelProps> = ({
     }),
     [
       format,
+      activeTheme,
       campaignTitle,
       gridTrucks.length,
       brandName,
@@ -391,77 +397,115 @@ export const FeiraoCarrosselPanel: React.FC<FeiraoCarrosselPanelProps> = ({
     return () => canvas.removeEventListener('wheel', onWheel);
   }, [activeEditableTruckId, adjustmentsByTruckId, handleUpdateTruckAdjustment]);
 
-  // Render HiDPI Canvas (either Grade 2x2 or Animated Video frame)
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const spec = getFeiraoFormatSpec(gridConfig.format);
-    const dpr =
-      typeof window !== 'undefined'
-        ? Math.min(2, Math.max(1.5, window.devicePixelRatio || 1.5))
-        : 1.5;
-    const previewScale = stageMode === 'video' && isPlayingVideo ? 1.0 : dpr;
-    const w = Math.round(spec.width * previewScale);
-    const h = Math.round(spec.height * previewScale);
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
-    }
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    videoProgressRef.current = videoProgress;
+  }, [videoProgress]);
 
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
+  const drawFeiraoStage = useCallback(
+    (progressOverride?: number) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const spec = getFeiraoFormatSpec(gridConfig.format);
+      const dpr =
+        typeof window !== 'undefined'
+          ? Math.min(2, Math.max(1.5, window.devicePixelRatio || 1.5))
+          : 1.5;
+      const previewScale = stageMode === 'video' && isPlayingVideo ? 1.0 : dpr;
+      const w = Math.round(spec.width * previewScale);
+      const h = Math.round(spec.height * previewScale);
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
 
-    if (stageMode === 'video') {
-      ctx.save();
-      ctx.scale(previewScale, previewScale);
-      drawFeiraoAnimatedVideoFrame(
-        ctx,
-        spec.width,
-        spec.height,
-        gridConfig,
-        selectedTrucks,
-        assets,
-        videoProgress,
-        timelineOptions
-      );
-      ctx.restore();
-    } else {
-      drawFeiraoGridPoster(ctx, gridConfig, gridTrucks, assets, previewScale);
-    }
-  }, [
-    stageMode,
-    isPlayingVideo,
-    gridConfig,
-    gridTrucks,
-    selectedTrucks,
-    assets,
-    videoProgress,
-    timelineOptions,
-    fontsReadyTick,
-  ]);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
 
-  // Smooth live video playback loop
+      if (stageMode === 'video') {
+        ctx.save();
+        ctx.scale(previewScale, previewScale);
+        drawFeiraoAnimatedVideoFrame(
+          ctx,
+          spec.width,
+          spec.height,
+          gridConfig,
+          selectedTrucks,
+          assets,
+          progressOverride ?? videoProgressRef.current,
+          timelineOptions
+        );
+        ctx.restore();
+      } else {
+        drawFeiraoGridPoster(ctx, gridConfig, gridTrucks, assets, previewScale);
+      }
+    },
+    [
+      stageMode,
+      isPlayingVideo,
+      gridConfig,
+      gridTrucks,
+      selectedTrucks,
+      assets,
+      timelineOptions,
+    ]
+  );
+
+  const drawFeiraoStageRef = useRef(drawFeiraoStage);
+  useEffect(() => {
+    drawFeiraoStageRef.current = drawFeiraoStage;
+  }, [drawFeiraoStage]);
+
+  // Render HiDPI Canvas (either Grade 2x2 or static/scrubbed Video frame)
+  useEffect(() => {
+    drawFeiraoStage();
+  }, [drawFeiraoStage, videoProgress, fontsReadyTick]);
+
+  // Smooth live video playback loop: paints directly to canvas via ref and throttles
+  // React state sync to ~12Hz or segment changes instead of 60fps full-component re-renders.
   useEffect(() => {
     if (!isPlayingVideo || stageMode !== 'video' || selectedTrucks.length === 0) return;
     let rafId = 0;
     const durationMs = Math.max(2000, totalVideoDurationSec * 1000);
+    const totalSegments = Math.max(
+      1,
+      selectedTrucks.length + (includeIntroCover ? 1 : 0) + (includeOutroCta ? 1 : 0)
+    );
     let lastTime = performance.now();
+    let lastReactSync = 0;
+    let lastSegmentIdx = Math.min(
+      totalSegments - 1,
+      Math.floor(videoProgressRef.current * totalSegments)
+    );
 
     const tick = (now: number) => {
       const dt = now - lastTime;
       lastTime = now;
-      setVideoProgress((prev) => {
-        const next = prev + dt / durationMs;
-        return next >= 1 ? 0 : next;
-      });
+      const next = videoProgressRef.current + dt / durationMs;
+      const wrapped = next >= 1 ? next % 1 : next;
+      videoProgressRef.current = wrapped;
+      drawFeiraoStageRef.current(wrapped);
+
+      const segIdx = Math.min(totalSegments - 1, Math.floor(wrapped * totalSegments));
+      if (segIdx !== lastSegmentIdx || now - lastReactSync > 85) {
+        lastReactSync = now;
+        lastSegmentIdx = segIdx;
+        setVideoProgress(wrapped);
+      }
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [isPlayingVideo, stageMode, totalVideoDurationSec, selectedTrucks.length]);
+  }, [
+    isPlayingVideo,
+    stageMode,
+    totalVideoDurationSec,
+    selectedTrucks.length,
+    includeIntroCover,
+    includeOutroCta,
+  ]);
 
   const handleToggleTruck = (id: string) => {
     setSelectedIds((prev) => {
@@ -504,7 +548,7 @@ export const FeiraoCarrosselPanel: React.FC<FeiraoCarrosselPanelProps> = ({
     );
   };
 
-  const handleUploadCustomLogo = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadCustomLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
@@ -512,15 +556,18 @@ export const FeiraoCarrosselPanel: React.FC<FeiraoCarrosselPanelProps> = ({
       showToast('Envie uma imagem PNG, JPG ou WebP para a logo.', 'warning');
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setLocalLogoDataUrl(reader.result);
-        onChangeBrandLogo?.(reader.result);
-        showToast('Logo da revenda carregada na grade, carrossel e vídeo!', 'success');
-      }
-    };
-    reader.readAsDataURL(file);
+    if (file.size > 6 * 1024 * 1024) {
+      showToast('Logo muito grande. Use um arquivo de até 6 MB.', 'warning');
+      return;
+    }
+    const compressed = await compressTransparentImageFileToDataUrl(file, 720);
+    if (!compressed || !compressed.startsWith('data:image/')) {
+      showToast('Não foi possível otimizar a logo enviada.', 'warning');
+      return;
+    }
+    setLocalLogoDataUrl(compressed);
+    onChangeBrandLogo?.(compressed);
+    showToast('Logo da revenda otimizada e aplicada na grade, carrossel e vídeo!', 'success');
   };
 
   const handleResetLogo = () => {
@@ -537,20 +584,26 @@ export const FeiraoCarrosselPanel: React.FC<FeiraoCarrosselPanelProps> = ({
   };
 
   const handleDownloadGridPng = async () => {
-    if (gridTrucks.length === 0) return;
+    if (gridTrucks.length === 0 || isExportingGrid) return;
+    setIsExportingGrid(true);
     try {
+      await yieldToMainThread();
       const { blob, width, height } = await exportFeiraoGridPngBlob(gridConfig, gridTrucks, assets);
       const filename = buildFeiraoFilename(gridConfig.format, gridTrucks.length);
       triggerDownloadBlob(blob, filename);
       showToast(`Grade Feirão ${width}×${height} baixada (${filename})!`, 'success');
     } catch (err: any) {
       showToast(err?.message || 'Erro ao exportar grade do Feirão.', 'error');
+    } finally {
+      setIsExportingGrid(false);
     }
   };
 
   const handleCopyGridPng = async () => {
-    if (gridTrucks.length === 0) return;
+    if (gridTrucks.length === 0 || isExportingGrid) return;
+    setIsExportingGrid(true);
     try {
+      await yieldToMainThread();
       const { blob } = await exportFeiraoGridPngBlob(gridConfig, gridTrucks, assets);
       if (
         typeof navigator !== 'undefined' &&
@@ -566,6 +619,8 @@ export const FeiraoCarrosselPanel: React.FC<FeiraoCarrosselPanelProps> = ({
       showToast('Seu navegador não permite copiar imagem direto. Use "Baixar Grade PNG".', 'warning');
     } catch {
       showToast('Não foi possível copiar a imagem. Use "Baixar Grade PNG".', 'warning');
+    } finally {
+      setIsExportingGrid(false);
     }
   };
 
@@ -633,11 +688,13 @@ export const FeiraoCarrosselPanel: React.FC<FeiraoCarrosselPanelProps> = ({
           photoAdjustments: coverUrl ? { [coverUrl]: adj } : undefined,
         };
 
+        await yieldToMainThread();
         const perTruckAssets = await preloadCreativeAssets(perTruckConfig);
         const { blob } = await exportCreativePngBlob(perTruckConfig, perTruckAssets);
         const seqPrefix = String(i + 1).padStart(2, '0');
         const baseName = buildCreativeFilename(truck, activeFormat, 'png');
         triggerDownloadBlob(blob, `${seqPrefix}-${baseName}`);
+        await yieldToMainThread();
         await new Promise((resolve) => window.setTimeout(resolve, 260));
       }
 

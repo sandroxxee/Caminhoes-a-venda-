@@ -21,7 +21,10 @@ import {
   Trash2,
   Play,
   Store,
+  WifiOff,
+  Database,
 } from 'lucide-react';
+import { formatOfflineTimestamp } from '../utils/offlineCatalogDb';
 import { buildTruckSearchIndex, filterAndSortTrucks } from '../utils/performanceUtils';
 import {
   ALL_BRAZIL_UFS,
@@ -49,6 +52,7 @@ export const ListingsPage: React.FC<{ isLoading?: boolean }> = ({ isLoading = fa
     activeRoute,
     navigate,
     showToast,
+    offlineCatalogState,
   } = useApp();
 
   const [searchTerm, setSearchTerm] = useState('');
@@ -316,6 +320,31 @@ export const ListingsPage: React.FC<{ isLoading?: boolean }> = ({ isLoading = fa
 
   return (
     <div className="site-container py-6 sm:py-8 pb-28 space-y-6">
+      {(!offlineCatalogState.isOnline || offlineCatalogState.usingOfflineCache) && (
+        <div
+          role="status"
+          data-testid="listings-offline-banner"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-xs text-amber-950 dark:text-amber-100"
+        >
+          <div className="flex items-center gap-2.5">
+            <WifiOff className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>
+              <strong>Catálogo offline ativo:</strong> exibindo as últimas listagens salvas no{' '}
+              <strong>IndexedDB</strong> ({offlineCatalogState.cachedCount || trucks.length}{' '}
+              veículo(s) em cache
+              {offlineCatalogState.lastCachedAt
+                ? ` · atualizado em ${formatOfflineTimestamp(offlineCatalogState.lastCachedAt)}`
+                : ''}
+              ). Busca e filtros continuam funcionando localmente.
+            </span>
+          </div>
+          <span className="inline-flex items-center gap-1 font-extrabold text-[11px] px-2.5 py-1 rounded-lg bg-amber-200/70 dark:bg-amber-500/20 text-amber-900 dark:text-amber-200">
+            <Database className="w-3.5 h-3.5" />
+            IndexedDB
+          </span>
+        </div>
+      )}
+
       {/* Header bar */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white dark:bg-[#09132b] p-5 sm:p-6 rounded-3xl shadow-sm dark:shadow-lg border border-slate-200 dark:border-blue-500/30">
         <div>

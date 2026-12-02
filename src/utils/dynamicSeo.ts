@@ -483,6 +483,10 @@ export function resolveRouteSeoMeta(
       title: 'Estúdio de Artes, Status e Reels IA',
       description: 'Crie artes padronizadas para Status 9:16, Instagram 1:1 e 4:5, WhatsApp 16:9 e Reels animados com IA a partir das fotos reais dos seus anúncios.',
     },
+    '/painel/estudio-ia': {
+      title: 'Laboratório Visual IA — Análise e Versão Única',
+      description: 'Analise fotos reais do caminhão com IA, crie 3 versões editoriais únicas por anúncio e refine ao vivo por conversa.',
+    },
     '/painel/divulgacao': {
       title: 'Divulgação em Massa do Meu Estoque',
       description: 'Dispare campanhas pelo WhatsApp, E-mail Marketing, Redes Sociais, CSV e Tráfego Pago IA para acelerar a venda do seu estoque.',

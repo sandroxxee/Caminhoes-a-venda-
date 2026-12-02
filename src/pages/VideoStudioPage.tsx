@@ -2,10 +2,24 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
 import {
   animateImageToVideo,
+  directVideoWithFreeAi,
   fetchVideoAccountsPool,
   updateVideoPoolStrategy,
   resetVideoPoolCooldowns,
+  checkGeminiPoolConnectivity,
+  fetchGeminiDiagnostics,
 } from '../services/geminiService';
+import type { GeminiPoolConnectivityReport } from '../utils/geminiPoolConnectivity';
+import {
+  canUseDirectOffscreenCanvasTransfer,
+  canUseVideoFrameWorker,
+} from '../utils/videoWorkerClient';
+import { canUseSharedFrameRingBuffer } from '../utils/sharedFrameRingBuffer';
+import {
+  buildVideoDiagnosticFilename,
+  buildVideoSupportDiagnosticTxt,
+  downloadDiagnosticTxtFile,
+} from '../utils/videoDiagnosticExport';
 import {
   VIDEO_MOTION_PRESETS,
   VideoAspectRatio,
@@ -53,6 +67,59 @@ import {
 } from '../components/FacebookVideoExportPanel';
 import { PromoKitPanel } from '../components/PromoKitPanel';
 import type { FacebookExportFormat } from '../utils/facebookVideoExport';
+import {
+  createVideoTraceId,
+  estimateDataUrlDecodedBytes,
+  getCapturedVideoLogs,
+  getJsHeapSnapshotMb,
+  logFrameMemoryTransition,
+  logVideoStage,
+  summarizeImageBuffers,
+  type GeminiBackendErrorDiagnostic,
+} from '../utils/videoDebugLogger';
+import { GeminiErrorDiagnosticPanel } from '../components/GeminiErrorDiagnosticPanel';
+import {
+  executeWithGeminiExponentialRetry,
+  GEMINI_MAX_RETRY_ATTEMPTS,
+  getRetryReasonShortLabel,
+  isRetryableGeminiFailure,
+} from '../utils/geminiRetry';
+import {
+  INITIAL_VIDEO_PERFORMANCE_SUMMARY,
+  LivePipelineTelemetry,
+  VideoPerformanceSummary,
+  VideoPipelinePhaseId,
+  inferVideoPipelinePhase,
+  recordExecutionAudit,
+  recordGeminiMetric,
+  recordRenderMetric,
+} from '../utils/videoPerformanceMetrics';
+import {
+  VideoPerformanceMonitor,
+  VideoProcessingStatusBanner,
+} from '../components/VideoPerformanceMonitor';
+import { VideoJobQueuePanel } from '../components/VideoJobQueuePanel';
+import {
+  VideoJobQueueState,
+  VideoQueueJob,
+  VideoQueueResultClipMeta,
+  loadVideoJobQueue,
+  saveVideoJobQueue,
+  recoverInterruptedVideoJobs,
+  enqueueVideoJob,
+  pickNextQueuedVideoJob,
+  markVideoJobProcessing,
+  markVideoJobRatioCompleted,
+  markVideoJobCompleted,
+  markVideoJobInterrupted,
+  markVideoJobFailed,
+  cancelVideoJob,
+  retryVideoJob,
+  removeVideoJob,
+  clearFinishedVideoJobs,
+  setVideoQueuePaused,
+  getQueueSessionInstanceId,
+} from '../utils/videoJobQueue';
 import {
   Upload,
   Film,
@@ -123,7 +190,8 @@ const LOCAL_RESOLUTION_OPTIONS: readonly {
 }[] = [
   { id: '720p', label: 'HD 720p', tag: 'Mais rápido' },
   { id: '1080p', label: 'Full HD 1080p', tag: 'Recomendado' },
-  { id: '1440p', label: '2K QHD 1440p', tag: 'Máxima nitidez' },
+  { id: '1440p', label: '2K QHD 1440p', tag: 'Alta nitidez' },
+  { id: '4k', label: '4K Ultra HD', tag: 'Máxima nitidez' },
 ] as const;
 
 const AI_RESOLUTION_OPTIONS: readonly {
@@ -177,14 +245,40 @@ const FALLBACK_CATALOG_SAMPLES: readonly CatalogQuickSample[] = [
 
 const sampleImageCache = new BoundedLruCache<string, string>(MAX_CACHED_SAMPLE_IMAGES);
 
-async function urlToDataUrl(url: string): Promise<string | null> {
+async function urlToDataUrl(url: string, traceId?: string): Promise<string | null> {
+  const effectiveTraceId = traceId || 'studio-cache';
   const cached = sampleImageCache.get(url);
-  if (cached) return cached;
+  if (cached) {
+    const cachedInfo = estimateDataUrlDecodedBytes(cached);
+    const snap = summarizeImageBuffers('sampleCache:hit', [
+      {
+        label: 'cachedSampleDataUrl',
+        byteLength: cachedInfo.approxPayloadBytes,
+        format: cachedInfo.mimeType || 'image/jpeg',
+      },
+    ]);
+    logFrameMemoryTransition({
+      scope: 'studio',
+      traceId: effectiveTraceId,
+      stage: 'studio:sample-url-cache-hit',
+      before: snap,
+      after: snap,
+      extra: { cacheEntries: sampleImageCache.size },
+    });
+    return cached;
+  }
 
   try {
     const response = await fetch(url);
     if (!response.ok) return null;
     const blob = await response.blob();
+    const beforeSnap = summarizeImageBuffers('sampleFetch:blob', [
+      {
+        label: 'fetchedSampleBlob',
+        byteLength: blob.size,
+        format: blob.type || 'image/*',
+      },
+    ]);
     const encoded = await new Promise<string | null>((resolve) => {
       const reader = new FileReader();
       reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
@@ -193,6 +287,21 @@ async function urlToDataUrl(url: string): Promise<string | null> {
     });
     if (encoded) {
       sampleImageCache.set(url, encoded);
+      const encodedInfo = estimateDataUrlDecodedBytes(encoded);
+      logFrameMemoryTransition({
+        scope: 'studio',
+        traceId: effectiveTraceId,
+        stage: 'studio:sample-url-to-dataurl',
+        before: beforeSnap,
+        after: summarizeImageBuffers('sampleFetch:dataUrl', [
+          {
+            label: 'encodedSampleDataUrl',
+            byteLength: encodedInfo.approxPayloadBytes,
+            format: encodedInfo.mimeType || blob.type || 'image/*',
+          },
+        ]),
+        extra: { encodedChars: encodedInfo.encodedChars, cacheEntries: sampleImageCache.size },
+      });
     }
     return encoded;
   } catch {
@@ -222,13 +331,36 @@ export const VideoStudioPage: React.FC = () => {
     const all = [photoDataUrl, ...extraPhotos].filter(Boolean);
     if (all.length < 2) return;
     const reordered = reorderPhotoList(all, fromIdx, toIdx);
+    const seqSnap = summarizeImageBuffers(
+      'sequence:photos',
+      reordered.map((src, idx) => {
+        const info = estimateDataUrlDecodedBytes(src);
+        return {
+          label: `sequencePhoto[${idx}]`,
+          byteLength: info.approxPayloadBytes,
+          format: info.mimeType || 'image/*',
+        };
+      })
+    );
+    logFrameMemoryTransition({
+      scope: 'studio',
+      traceId: createVideoTraceId('studio-seq'),
+      stage: 'studio:sequence-reorder',
+      before: seqSnap,
+      after: seqSnap,
+      extra: { fromIdx, toIdx, count: reordered.length },
+    });
     setPhotoDataUrl(reordered[0] || '');
     setExtraPhotos(reordered.slice(1));
   }, [photoDataUrl, extraPhotos]);
 
   const [formatMode, setFormatMode] = useState<GenerationFormatMode>('9:16');
   const [resolution, setResolution] = useState<VideoResolution>('1080p');
-  const [aiResolution, setAiResolution] = useState<VideoAiResolution>('1080p');
+  const [aiResolution, setAiResolution] = useState<VideoAiResolution>('4k');
+  const [aiVideoModel, setAiVideoModel] = useState<'gemini-4-hydrogen' | 'gemini-omni-1.2-flash'>(
+    'gemini-4-hydrogen'
+  );
+  const [aiDirectorSummary, setAiDirectorSummary] = useState<string | null>(null);
   const [localEngineId, setLocalEngineId] = useState<LocalEngineId>('parallax-3d');
   const [colorGrade, setColorGrade] = useState<ColorGradeId>('showroom');
   const [soundtrack, setSoundtrack] = useState<SoundtrackId>('commercial-beat');
@@ -255,17 +387,125 @@ export const VideoStudioPage: React.FC = () => {
   const [pool, setPool] = useState<PoolPublicSnapshot | null>(null);
   const [preferredAccountId, setPreferredAccountId] = useState<string>('auto');
   const [updatingPool, setUpdatingPool] = useState(false);
+  const [poolHealthReport, setPoolHealthReport] = useState<GeminiPoolConnectivityReport | null>(
+    null
+  );
+  const [checkingPoolHealth, setCheckingPoolHealth] = useState(false);
+  const [exportingDiagnostic, setExportingDiagnostic] = useState(false);
+
+  const initialQueueRecoveryRef = useRef<{
+    state: VideoJobQueueState;
+    recoveredCount: number;
+  } | null>(null);
+  if (!initialQueueRecoveryRef.current) {
+    initialQueueRecoveryRef.current = recoverInterruptedVideoJobs(
+      loadVideoJobQueue(),
+      getQueueSessionInstanceId()
+    );
+  }
+
+  const [queueState, setQueueState] = useState<VideoJobQueueState>(
+    () => initialQueueRecoveryRef.current!.state
+  );
+  const [resumedNoticeCount, setResumedNoticeCount] = useState<number>(
+    () => initialQueueRecoveryRef.current!.recoveredCount
+  );
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const queueStateRef = useRef<VideoJobQueueState>(queueState);
+  const activeJobIdRef = useRef<string | null>(null);
+  const isProcessingJobRef = useRef<boolean>(false);
+  const activeAbortControllerRef = useRef<AbortController | null>(null);
+  const isMountedRef = useRef<boolean>(true);
+  const liveCanvasHostRef = useRef<HTMLDivElement | null>(null);
 
   const [isGenerating, setIsGenerating] = useState(false);
+  const [activeRenderAspect, setActiveRenderAspect] = useState<'16:9' | '9:16' | null>(null);
   const [renderPercent, setRenderPercent] = useState(0);
   const [queueProgress, setQueueProgress] = useState<string>('');
+  const [frameProgress, setFrameProgress] = useState<{
+    currentFrame: number;
+    totalFrames: number;
+  } | null>(null);
+  const [perfSummary, setPerfSummary] = useState<VideoPerformanceSummary>(
+    INITIAL_VIDEO_PERFORMANCE_SUMMARY
+  );
+  const phaseTrackerRef = useRef<{ phase: VideoPipelinePhaseId; startedAt: number }>({
+    phase: 'effects-layer',
+    startedAt: 0,
+  });
+  const frameCadenceRef = useRef<{
+    startedAt: number | null;
+    lastFps: number | null;
+    lastAvgFrameMs: number | null;
+  }>({
+    startedAt: null,
+    lastFps: null,
+    lastAvgFrameMs: null,
+  });
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [lastErrorDiagnostic, setLastErrorDiagnostic] =
+    useState<GeminiBackendErrorDiagnostic | null>(null);
   const [lastFailoverTrail, setLastFailoverTrail] = useState<FailoverAttemptRecord[]>([]);
   const [activeClip, setActiveClip] = useState<GeneratedClip | null>(null);
   const [clipsHistory, setClipsHistory] = useState<GeneratedClip[]>([]);
   const [lastFacebookExport, setLastFacebookExport] = useState<FacebookExportResult | null>(null);
   const [selectedListingUrl, setSelectedListingUrl] = useState<string>('');
+
+  const updateQueueState = useCallback(
+    (updater: (prev: VideoJobQueueState) => VideoJobQueueState) => {
+      const next = updater(queueStateRef.current);
+      queueStateRef.current = next;
+      const saved = saveVideoJobQueue(next);
+      if (isMountedRef.current) {
+        setQueueState(next);
+      }
+      return saved;
+    },
+    []
+  );
+
+  const acquireCaptureCanvas = useCallback((width: number, height: number) => {
+    const el = document.createElement('canvas');
+    el.width = width;
+    el.height = height;
+    el.className = 'w-full h-full object-contain block';
+    el.setAttribute('aria-label', 'Prévia GPU OffscreenCanvas');
+
+    const host = liveCanvasHostRef.current;
+    let attachedToBody = false;
+    if (host) {
+      while (host.firstChild) {
+        host.removeChild(host.firstChild);
+      }
+      host.appendChild(el);
+      if (isMountedRef.current) {
+        setActiveRenderAspect(width >= height ? '16:9' : '9:16');
+      }
+    } else if (typeof document !== 'undefined' && document.body) {
+      el.style.position = 'fixed';
+      el.style.left = '-9999px';
+      el.style.top = '-9999px';
+      el.style.width = '2px';
+      el.style.height = '2px';
+      el.style.opacity = '0.01';
+      el.style.pointerEvents = 'none';
+      document.body.appendChild(el);
+      attachedToBody = true;
+    }
+
+    return {
+      canvas: el,
+      release: () => {
+        if (el.parentNode) {
+          el.parentNode.removeChild(el);
+        }
+        if (!attachedToBody && isMountedRef.current) {
+          setActiveRenderAspect(null);
+        }
+      },
+    };
+  }, []);
 
   const previewAspectRatio: VideoAspectRatio = formatMode === '16:9' ? '16:9' : '9:16';
   const currentLocalDims = getCanvasDimensions(previewAspectRatio, resolution);
@@ -284,20 +524,79 @@ export const VideoStudioPage: React.FC = () => {
   });
 
   useEffect(() => {
+    const beforeTrackedCount = blobRegistryRef.current.size;
     const retainedUrls: Array<string | null | undefined> = [
       activeClip?.videoUrl,
       lastFacebookExport?.videoUrl,
       ...clipsHistory.map((c) => c.videoUrl),
     ];
-    blobRegistryRef.current.retainOnly(retainedUrls);
+    const revokedCount = blobRegistryRef.current.retainOnly(retainedUrls);
+    if (revokedCount > 0) {
+      logVideoStage(
+        'studio',
+        'studio-mem',
+        'studio:blob-registry-retain',
+        {
+          trackedBefore: beforeTrackedCount,
+          trackedAfter: blobRegistryRef.current.size,
+          revokedCount,
+          jsHeap: getJsHeapSnapshotMb(),
+        },
+        'debug'
+      );
+    }
   }, [activeClip, lastFacebookExport, clipsHistory]);
 
   useEffect(() => {
+    isMountedRef.current = true;
+    const recoveredCount = initialQueueRecoveryRef.current?.recoveredCount || 0;
+    if (recoveredCount > 0) {
+      saveVideoJobQueue(queueStateRef.current);
+      showToast(
+        recoveredCount === 1
+          ? 'Fila de vídeo retomada automaticamente!'
+          : `${recoveredCount} solicitações de vídeo retomadas automaticamente!`,
+        'info'
+      );
+    }
+
+    const handleBeforeUnload = () => {
+      const runningJobId = activeJobIdRef.current;
+      if (runningJobId) {
+        const next = markVideoJobInterrupted(
+          queueStateRef.current,
+          runningJobId,
+          'Interrompido ao recarregar a página — retomará automaticamente'
+        );
+        queueStateRef.current = next;
+        saveVideoJobQueue(next);
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
     const registry = blobRegistryRef.current;
     return () => {
+      isMountedRef.current = false;
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      const runningJobId = activeJobIdRef.current;
+      if (runningJobId) {
+        const next = markVideoJobInterrupted(
+          queueStateRef.current,
+          runningJobId,
+          'Pausado ao navegar para longe do estúdio — retomará ao retornar'
+        );
+        queueStateRef.current = next;
+        saveVideoJobQueue(next);
+      }
+      activeAbortControllerRef.current?.abort();
+      if (liveCanvasHostRef.current) {
+        while (liveCanvasHostRef.current.firstChild) {
+          liveCanvasHostRef.current.removeChild(liveCanvasHostRef.current.firstChild);
+        }
+      }
       registry.revokeAll();
     };
-  }, []);
+  }, [showToast]);
 
   const loadPool = useCallback(async () => {
     const snapshot = await fetchVideoAccountsPool();
@@ -305,6 +604,80 @@ export const VideoStudioPage: React.FC = () => {
       setPool(snapshot);
     }
   }, []);
+
+  const recordPoolEndpointLatencies = useCallback(
+    (report: GeminiPoolConnectivityReport) => {
+      if (!isMountedRef.current || !report.endpointResults) return;
+      const probed = report.endpointResults.filter(
+        (ep) => ep.status !== 'nao_configurado'
+      );
+      if (probed.length === 0) return;
+      const ts = new Date().toLocaleTimeString('pt-BR', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      });
+      setPerfSummary((prev) => {
+        let next = prev;
+        for (const ep of probed) {
+          next = recordGeminiMetric(next, {
+            id: `probe-${ep.id}-${Date.now()}`,
+            operation: 'pool-check',
+            model: ep.model || 'gemini-pool',
+            endpointPath: ep.path,
+            attempt: 1,
+            latencyMs: ep.latencyMs,
+            httpStatus: ep.httpStatus,
+            outcome:
+              ep.status === 'online'
+                ? 'sucesso'
+                : ep.status === 'degradado'
+                  ? 'retry'
+                  : 'erro',
+            timestamp: ts,
+          });
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleCheckPoolConnectivity = useCallback(
+    async (forceProbe = true) => {
+      setCheckingPoolHealth(true);
+      try {
+        const report = await checkGeminiPoolConnectivity({
+          scope: 'all',
+          targetModel: aiVideoModel,
+          forceProbe,
+        });
+        if (!report) {
+          showToast('Não foi possível verificar as chaves Gemini agora.', 'warning');
+          return;
+        }
+        setPoolHealthReport(report);
+        recordPoolEndpointLatencies(report);
+        if (report.pool) setPool(report.pool);
+        if (report.expiredKeys.length > 0 || report.limitedKeys.length > 0) {
+          showToast(
+            `${report.expiredKeys.length} expirada(s) · ${report.limitedKeys.length} limitada(s) · ${report.availableKeysCount}/${report.totalKeys} ativa(s)`,
+            report.canStartRender ? 'warning' : 'error'
+          );
+        } else if (report.canStartRender) {
+          showToast(
+            `Conectividade validada: ${report.availableKeysCount}/${report.totalKeys} chave(s) pronta(s)!`,
+            'success'
+          );
+        } else {
+          showToast(report.blockingReason || 'Nenhuma chave Gemini disponível.', 'error');
+        }
+      } finally {
+        setCheckingPoolHealth(false);
+      }
+    },
+    [aiVideoModel, recordPoolEndpointLatencies, showToast]
+  );
 
   useEffect(() => {
     void loadPool();
@@ -359,13 +732,61 @@ export const VideoStudioPage: React.FC = () => {
   useEffect(() => {
     if (!isGenerating) {
       setElapsedSeconds(0);
+      frameCadenceRef.current = { startedAt: null, lastFps: null, lastAvgFrameMs: null };
+      phaseTrackerRef.current = { phase: 'effects-layer', startedAt: performance.now() };
       return;
     }
+    phaseTrackerRef.current = {
+      phase: inferVideoPipelinePhase(queueProgress || ''),
+      startedAt: performance.now(),
+    };
     const timer = window.setInterval(() => {
       setElapsedSeconds((prev) => prev + 1);
     }, 1000);
     return () => window.clearInterval(timer);
   }, [isGenerating]);
+
+  useEffect(() => {
+    if (!isGenerating) return;
+    const nextPhase = inferVideoPipelinePhase(queueProgress || '');
+    if (phaseTrackerRef.current.phase !== nextPhase) {
+      phaseTrackerRef.current = { phase: nextPhase, startedAt: performance.now() };
+    }
+  }, [isGenerating, queueProgress]);
+
+  useEffect(() => {
+    if (!isGenerating || !frameProgress) return;
+    const now = performance.now();
+    if (frameCadenceRef.current.startedAt === null || frameProgress.currentFrame <= 1) {
+      frameCadenceRef.current = { startedAt: now, lastFps: null, lastAvgFrameMs: null };
+      return;
+    }
+    const elapsedMs = Math.max(1, now - frameCadenceRef.current.startedAt);
+    const completedFrames = Math.max(1, frameProgress.currentFrame - 1);
+    frameCadenceRef.current.lastAvgFrameMs = Number((elapsedMs / completedFrames).toFixed(1));
+    frameCadenceRef.current.lastFps = Number(
+      (completedFrames / (elapsedMs / 1000)).toFixed(1)
+    );
+  }, [isGenerating, frameProgress]);
+
+  const liveTelemetry: LivePipelineTelemetry | null = isGenerating
+    ? {
+        isGenerating,
+        engineMode,
+        activePhase: inferVideoPipelinePhase(queueProgress || ''),
+        stageText: queueProgress || 'Preparando quadros...',
+        elapsedSeconds,
+        phaseElapsedMs:
+          phaseTrackerRef.current.startedAt > 0
+            ? Math.max(0, Math.round(performance.now() - phaseTrackerRef.current.startedAt))
+            : elapsedSeconds * 1000,
+        currentFrame: frameProgress?.currentFrame ?? null,
+        totalFrames: frameProgress?.totalFrames ?? null,
+        liveFps: frameCadenceRef.current.lastFps,
+        liveAvgFrameMs: frameCadenceRef.current.lastAvgFrameMs,
+        activeGeminiLatencyMs: perfSummary.lastGeminiLatencyMs,
+      }
+    : null;
 
   const catalogSamples: CatalogQuickSample[] = React.useMemo(() => {
     const fromTrucks: CatalogQuickSample[] = trucks
@@ -430,14 +851,48 @@ export const VideoStudioPage: React.FC = () => {
 
   const processPrimaryFile = async (file: File) => {
     setErrorMessage(null);
+    const traceId = createVideoTraceId('studio-img');
     const maxEdge =
       engineMode === 'local' ? computeOptimalUploadMaxEdge(resolution) : 1920;
+    const beforeSnap = summarizeImageBuffers('upload:raw-primary-file', [
+      {
+        label: 'rawUploadedFile',
+        byteLength: file.size,
+        format: file.type || 'image/*',
+      },
+    ]);
     const compressed = await compressImageFileToDataUrl(file, maxEdge, 0.92);
     if (!compressed) {
+      logVideoStage(
+        'studio',
+        traceId,
+        'studio:compress-primary-photo-failed',
+        { fileName: file.name, fileSizeBytes: file.size, fileType: file.type },
+        'debug'
+      );
       setErrorMessage('Formato de arquivo inválido. Envie uma imagem JPG, PNG ou WebP.');
       showToast('Selecione uma imagem válida (JPG, PNG ou WebP).', 'warning');
       return;
     }
+    const compressedInfo = estimateDataUrlDecodedBytes(compressed);
+    logFrameMemoryTransition({
+      scope: 'studio',
+      traceId,
+      stage: 'studio:compress-primary-photo',
+      before: beforeSnap,
+      after: summarizeImageBuffers('upload:compressed-primary-dataurl', [
+        {
+          label: 'compressedPrimaryDataUrl',
+          byteLength: compressedInfo.approxPayloadBytes,
+          format: compressedInfo.mimeType || 'image/jpeg',
+        },
+      ]),
+      extra: {
+        maxEdge,
+        resolution,
+        encodedChars: compressedInfo.encodedChars,
+      },
+    });
     setPhotoDataUrl(compressed);
     setPhotoLabel(file.name);
     showToast('Foto em alta resolução carregada!', 'success');
@@ -449,15 +904,43 @@ export const VideoStudioPage: React.FC = () => {
       void (async () => {
         await processPrimaryFile(files[0]);
         if (files.length > 1) {
+          const traceId = createVideoTraceId('studio-img');
           const maxEdge =
             engineMode === 'local' ? computeOptimalUploadMaxEdge(resolution) : 1600;
           const extras: string[] = [];
           const maxExtra = engineMode === 'local' ? 4 : 3;
-          for (const extraFile of files.slice(1, maxExtra + 1)) {
+          const selectedExtraFiles = files.slice(1, maxExtra + 1);
+          const beforeExtrasSnap = summarizeImageBuffers(
+            'upload:raw-extra-files',
+            selectedExtraFiles.map((f, idx) => ({
+              label: `rawExtraFile[${idx}]`,
+              byteLength: f.size,
+              format: f.type || 'image/*',
+            }))
+          );
+          for (const extraFile of selectedExtraFiles) {
             const c = await compressImageFileToDataUrl(extraFile, maxEdge, 0.9);
             if (c) extras.push(c);
           }
           if (extras.length > 0) {
+            logFrameMemoryTransition({
+              scope: 'studio',
+              traceId,
+              stage: 'studio:compress-extra-photos',
+              before: beforeExtrasSnap,
+              after: summarizeImageBuffers(
+                'upload:compressed-extra-dataurls',
+                extras.map((c, idx) => {
+                  const info = estimateDataUrlDecodedBytes(c);
+                  return {
+                    label: `compressedExtraDataUrl[${idx}]`,
+                    byteLength: info.approxPayloadBytes,
+                    format: info.mimeType || 'image/jpeg',
+                  };
+                })
+              ),
+              extra: { maxEdge, count: extras.length },
+            });
             setExtraPhotos(extras);
           }
         }
@@ -470,15 +953,43 @@ export const VideoStudioPage: React.FC = () => {
     const files = Array.from(e.target.files || []);
     if (files.length > 0) {
       void (async () => {
+        const traceId = createVideoTraceId('studio-img');
         const maxEdge =
           engineMode === 'local' ? computeOptimalUploadMaxEdge(resolution) : 1600;
         const maxExtra = engineMode === 'local' ? 4 : 3;
+        const selectedFiles = files.slice(0, maxExtra);
+        const beforeSnap = summarizeImageBuffers(
+          'upload:before-append-extra-files',
+          selectedFiles.map((f, idx) => ({
+            label: `rawAppendFile[${idx}]`,
+            byteLength: f.size,
+            format: f.type || 'image/*',
+          }))
+        );
         const added: string[] = [];
-        for (const f of files.slice(0, maxExtra)) {
+        for (const f of selectedFiles) {
           const c = await compressImageFileToDataUrl(f, maxEdge, 0.9);
           if (c) added.push(c);
         }
         if (added.length > 0) {
+          logFrameMemoryTransition({
+            scope: 'studio',
+            traceId,
+            stage: 'studio:append-extra-photos',
+            before: beforeSnap,
+            after: summarizeImageBuffers(
+              'upload:after-append-extra-dataurls',
+              added.map((c, idx) => {
+                const info = estimateDataUrlDecodedBytes(c);
+                return {
+                  label: `compressedAppendDataUrl[${idx}]`,
+                  byteLength: info.approxPayloadBytes,
+                  format: info.mimeType || 'image/jpeg',
+                };
+              })
+            ),
+            extra: { maxEdge, addedCount: added.length },
+          });
           setExtraPhotos((prev) => [...prev, ...added].slice(0, maxExtra));
           showToast(`${added.length} foto(s) adicionada(s) ao vídeo.`, 'success');
         }
@@ -498,14 +1009,41 @@ export const VideoStudioPage: React.FC = () => {
 
   const handlePickSample = async (sample: CatalogQuickSample) => {
     setErrorMessage(null);
+    const traceId = createVideoTraceId('studio-sample');
+    const prevBufferSnap = summarizeImageBuffers(
+      'sample:previous-photos',
+      [photoDataUrl, ...extraPhotos].filter(Boolean).map((src, idx) => {
+        const info = estimateDataUrlDecodedBytes(src);
+        return {
+          label: `previousPhoto[${idx}]`,
+          byteLength: info.approxPayloadBytes,
+          format: info.mimeType || 'image/*',
+        };
+      })
+    );
     let primaryUrl: string | null = sample.url;
     if (!sample.url.startsWith('data:image/')) {
-      primaryUrl = await urlToDataUrl(sample.url);
+      primaryUrl = await urlToDataUrl(sample.url, traceId);
     }
     if (!primaryUrl) {
       setErrorMessage('Não foi possível carregar esta foto de exemplo.');
       return;
     }
+    const nextInfo = estimateDataUrlDecodedBytes(primaryUrl);
+    logFrameMemoryTransition({
+      scope: 'studio',
+      traceId,
+      stage: 'studio:sample-selected',
+      before: prevBufferSnap,
+      after: summarizeImageBuffers('sample:active-photo', [
+        {
+          label: 'activeSamplePhoto',
+          byteLength: nextInfo.approxPayloadBytes,
+          format: nextInfo.mimeType || 'image/*',
+        },
+      ]),
+      extra: { sampleId: sample.id, sampleLabel: sample.label },
+    });
     setPhotoDataUrl(primaryUrl);
     setPhotoLabel(sample.label);
     setExtraPhotos([]);
@@ -526,204 +1064,1558 @@ export const VideoStudioPage: React.FC = () => {
     showToast(`"${sample.label}" carregado no estúdio.`, 'info');
   };
 
-  const runLocalGeneration = async (targetRatios: VideoAspectRatio[], finalPrompt: string) => {
-    if (!photoDataUrl) {
-      const msg = 'Selecione ou envie ao menos uma foto do veículo antes de gerar o vídeo.';
-      setErrorMessage(msg);
-      showToast(msg, 'warning');
-      return;
-    }
-
-    setErrorMessage(null);
-    setLastFailoverTrail([]);
-    setIsGenerating(true);
-    setRenderPercent(0);
-
-    const createdClips: GeneratedClip[] = [];
-    let renderError: string | null = null;
-
-    for (let idx = 0; idx < targetRatios.length; idx++) {
-      const ratio = targetRatios[idx];
-      const dims = getCanvasDimensions(ratio, resolution);
-      setQueueProgress(
-        targetRatios.length > 1
-          ? `Renderizando ${idx + 1}/${targetRatios.length} (${dims.width}×${dims.height})...`
-          : `Renderizando ${dims.width}×${dims.height} (${resolution.toUpperCase()})...`
-      );
-      setRenderPercent(0);
-
-      try {
-        const rendered = await renderLocalVideoInBrowser({
-          photos: allLocalPhotos,
-          aspectRatio: ratio,
-          resolution,
-          duration,
-          presetId: selectedPresetId,
-          engineId: localEngineId,
-          colorGrade,
-          soundtrack,
-          overlay,
-          onProgress: (pct) => setRenderPercent(pct),
-          onStageChange: (stage) => setQueueProgress(stage),
-        });
-
-        blobRegistryRef.current.register(rendered.videoUrl);
-
-        const engineMeta = LOCAL_VIDEO_ENGINES.find((eng) => eng.id === rendered.engineId);
-        const newClip: GeneratedClip = {
-          id: `local-clip-${Date.now()}-${idx}`,
-          videoUrl: rendered.videoUrl,
-          mimeType: rendered.mimeType,
-          extension: rendered.extension,
-          aspectRatio: rendered.aspectRatio,
-          resolutionLabel: `${rendered.width}×${rendered.height}`,
-          duration: rendered.duration,
-          prompt: finalPrompt,
-          sourcePreview: photoDataUrl,
-          createdAt: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-          engine: 'local',
-          accountLabel: `${engineMeta?.name || 'Estúdio Local'} · ${rendered.resolution.toUpperCase()} · ${rendered.extension === 'mp4' ? 'MP4 H.264' : 'WebM'}${rendered.hasAudio ? ' · Áudio' : ''}`,
-        };
-
-        createdClips.push(newClip);
-        setActiveClip(newClip);
-        setClipsHistory((prev) => [newClip, ...prev].slice(0, MAX_SESSION_VIDEO_CLIPS));
-      } catch (err: any) {
-        renderError =
-          err?.message || 'Não foi possível renderizar o vídeo localmente neste navegador.';
-        break;
-      }
-    }
-
-    setIsGenerating(false);
-    setQueueProgress('');
-    setRenderPercent(0);
-
-    if (renderError) {
-      setErrorMessage(renderError);
-      showToast(renderError, 'error');
-      return;
-    }
-
-    showToast(
-      createdClips.length > 1
-        ? `Pacote Duplo ${resolution.toUpperCase()} gerado com sucesso!`
-        : `Vídeo ${createdClips[0]?.resolutionLabel} gerado com reflexos e movimento duplo!`,
-      'success'
-    );
-  };
-
-  const runGeminiGeneration = async (targetRatios: VideoAspectRatio[], finalPrompt: string) => {
-    const firstValidation = validateAnimateVideoRequest({
-      imageDataUrl: photoDataUrl,
-      extraImageDataUrls: extraPhotos.slice(0, 3),
-      prompt: finalPrompt,
-      aspectRatio: targetRatios[0],
-      duration,
-      resolution: aiResolution,
-    });
-
-    if (!firstValidation.ok) {
-      setErrorMessage(firstValidation.error);
-      showToast(firstValidation.error, 'warning');
-      return;
-    }
-
-    setErrorMessage(null);
-    setLastFailoverTrail([]);
-    setIsGenerating(true);
-
-    const createdClips: GeneratedClip[] = [];
-    let lastError: string | null = null;
-
-    for (let idx = 0; idx < targetRatios.length; idx++) {
-      const ratio = targetRatios[idx];
-      setQueueProgress(
-        targetRatios.length > 1
-          ? `Gerando clipe IA ${idx + 1}/${targetRatios.length} (${ratio} · ${aiResolution.toUpperCase()})...`
-          : `Gerando vídeo IA ${aiResolution.toUpperCase()} (${ratio})...`
-      );
-
-      const result = await animateImageToVideo({
-        imageDataUrl: photoDataUrl,
-        extraImageDataUrls: extraPhotos.slice(0, 3),
-        prompt: firstValidation.value.prompt,
-        aspectRatio: ratio,
+  const buildQueueJobInput = useCallback(
+    (
+      targetRatios: VideoAspectRatio[],
+      finalPrompt: string,
+      traceId: string,
+      overrideEngineMode?: VideoEngineMode
+    ) => {
+      const effectiveMode = overrideEngineMode ?? engineMode;
+      const titlePart = overlay.title.trim() || photoLabel.trim() || 'Anúncio Caminhão';
+      const formatLabel = targetRatios.length > 1 ? '9:16 + 16:9' : targetRatios[0];
+      return {
+        traceId,
+        userId: currentUser?.id ?? null,
+        label: titlePart,
+        engineMode: effectiveMode,
+        aiVideoModel,
+        formatMode: targetRatios.length > 1 ? ('both' as const) : targetRatios[0],
+        targetRatios,
+        resolution,
+        aiResolution,
         duration,
-        resolution: aiResolution,
-        preferredAccountId: preferredAccountId === 'auto' ? undefined : preferredAccountId,
-        strategy: pool?.strategy,
+        localEngineId,
+        colorGrade,
+        soundtrack,
+        selectedPresetId,
+        prompt: finalPrompt,
+        overlay: { ...overlay },
+        preferredAccountId,
+        poolStrategy: pool?.strategy,
+        photoLabel: photoLabel || titlePart,
+        selectedListingUrl,
+        photos: [...allLocalPhotos],
+        thumbnailPreview: allLocalPhotos[0],
+        _formatLabel: formatLabel,
+      };
+    },
+    [
+      aiResolution,
+      aiVideoModel,
+      allLocalPhotos,
+      colorGrade,
+      currentUser?.id,
+      duration,
+      engineMode,
+      localEngineId,
+      overlay,
+      photoLabel,
+      pool?.strategy,
+      preferredAccountId,
+      resolution,
+      selectedListingUrl,
+      selectedPresetId,
+      soundtrack,
+    ]
+  );
+
+  const enqueueVideoRequest = useCallback(
+    (
+      targetRatios: VideoAspectRatio[],
+      finalPrompt: string,
+      traceId: string,
+      overrideEngineMode?: VideoEngineMode
+    ): boolean => {
+      const effectiveMode = overrideEngineMode ?? engineMode;
+
+      if (!photoDataUrl) {
+        const msg = 'Selecione ou envie ao menos uma foto do veículo antes de gerar o vídeo.';
+        logVideoStage('studio', traceId, 'queue:missing-photo', {}, 'warn');
+        setErrorMessage(msg);
+        showToast(msg, 'warning');
+        return false;
+      }
+
+      if (effectiveMode === 'gemini') {
+        const firstValidation = validateAnimateVideoRequest({
+          imageDataUrl: photoDataUrl,
+          extraImageDataUrls: extraPhotos.slice(0, 3),
+          prompt: finalPrompt,
+          aspectRatio: targetRatios[0],
+          duration,
+          resolution: aiResolution,
+        });
+        if (!firstValidation.ok) {
+          logVideoStage(
+            'studio',
+            traceId,
+            'gemini:validation-failed',
+            { error: firstValidation.error, hasPhoto: Boolean(photoDataUrl) },
+            'warn'
+          );
+          setErrorMessage(firstValidation.error);
+          showToast(firstValidation.error, 'warning');
+          return false;
+        }
+      }
+
+      const input = buildQueueJobInput(targetRatios, finalPrompt, traceId, overrideEngineMode);
+      const saveOutcome = updateQueueState((prev) => {
+        const enqueued = enqueueVideoJob(
+          { ...prev, paused: false },
+          input
+        );
+        return enqueued.state;
       });
 
-      if (result.pool) {
-        setPool(result.pool);
-      }
-      if (result.failoverTrail && result.failoverTrail.length > 0) {
-        setLastFailoverTrail(result.failoverTrail);
-      }
-
-      if (result.error || !result.videoUrl) {
-        lastError = result.error || 'Não foi possível gerar o vídeo IA. Tente novamente.';
-        break;
+      if (!saveOutcome.ok) {
+        const errMsg =
+          saveOutcome.error ||
+          'Não foi possível salvar a solicitação na fila local (localStorage cheio).';
+        setErrorMessage(errMsg);
+        showToast(errMsg, 'error');
+        return false;
       }
 
-      const resolvedRes = result.resolution || aiResolution;
-      const newClip: GeneratedClip = {
-        id: `clip-${Date.now()}-${idx}`,
-        videoUrl: result.videoUrl,
-        mimeType: result.mimeType || 'video/mp4',
-        extension: 'mp4',
-        aspectRatio: result.aspectRatio || ratio,
-        resolutionLabel: getAiResolutionDimensionsLabel(result.aspectRatio || ratio, resolvedRes),
-        duration: (result.duration as VideoDuration) || duration,
-        prompt: firstValidation.value.prompt,
-        sourcePreview: photoDataUrl,
-        createdAt: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-        engine: 'gemini',
-        accountLabel: `${result.usedAccountLabel || 'Gemini IA'} · ${resolvedRes.toUpperCase()}`,
-        attemptsCount: result.attemptsCount,
+      if (isProcessingJobRef.current) {
+        showToast('Solicitação adicionada à fila persistente de vídeo!', 'success');
+      }
+      return true;
+    },
+    [
+      aiResolution,
+      buildQueueJobInput,
+      duration,
+      engineMode,
+      extraPhotos,
+      photoDataUrl,
+      showToast,
+      updateQueueState,
+    ]
+  );
+
+  const runLocalJob = useCallback(
+    async (
+      job: VideoQueueJob,
+      resolvedPhotos: string[],
+      remainingRatios: VideoAspectRatio[],
+      signal: AbortSignal
+    ): Promise<{ error: string | null; clips: GeneratedClip[] }> => {
+      const createdClips: GeneratedClip[] = [];
+      let renderError: string | null = null;
+      const totalCount = job.targetRatios.length;
+
+      for (let i = 0; i < remainingRatios.length; i++) {
+        if (signal.aborted) {
+          const abortErr = new Error('Solicitação interrompida.');
+          abortErr.name = 'AbortError';
+          throw abortErr;
+        }
+
+        const ratio = remainingRatios[i];
+        const overallIdx = job.targetRatios.indexOf(ratio);
+        const dims = getCanvasDimensions(ratio, job.resolution);
+
+        if (isMountedRef.current) {
+          setQueueProgress(
+            totalCount > 1
+              ? `Renderizando ${overallIdx + 1}/${totalCount} (${dims.width}×${dims.height})...`
+              : `Renderizando ${dims.width}×${dims.height} (${job.resolution.toUpperCase()})...`
+          );
+          setRenderPercent(0);
+          setFrameProgress(null);
+        }
+
+        try {
+          const rendered = await renderLocalVideoInBrowser({
+            photos: resolvedPhotos,
+            aspectRatio: ratio,
+            resolution: job.resolution,
+            duration: job.duration,
+            presetId: job.selectedPresetId,
+            engineId: job.localEngineId,
+            colorGrade: job.colorGrade,
+            soundtrack: job.soundtrack,
+            overlay: job.overlay,
+            traceId: `${job.traceId}-r${overallIdx + 1}`,
+            signal,
+            preferOffscreenCanvas: true,
+            acquireCaptureCanvas,
+            onProgress: (pct) => {
+              if (isMountedRef.current) setRenderPercent(pct);
+            },
+            onStageChange: (stage) => {
+              if (isMountedRef.current) setQueueProgress(stage);
+            },
+            onFrameProgress: (info) => {
+              if (isMountedRef.current) {
+                setFrameProgress({
+                  currentFrame: info.currentFrame,
+                  totalFrames: info.totalFrames,
+                });
+              }
+            },
+          });
+
+          if (signal.aborted || !isMountedRef.current) {
+            URL.revokeObjectURL(rendered.videoUrl);
+            const abortErr = new Error('Solicitação interrompida.');
+            abortErr.name = 'AbortError';
+            throw abortErr;
+          }
+
+          setPerfSummary((prev) => {
+            let next = recordRenderMetric(prev, {
+              renderDurationMs: rendered.renderElapsedMs,
+              finalizeDurationMs: rendered.finalizeElapsedMs,
+              effectiveFps: rendered.effectiveFps,
+              renderMode: rendered.renderMode,
+              workerTransferMode: rendered.workerTransferMode,
+              resolutionLabel: `${rendered.width}×${rendered.height}`,
+            });
+            next = recordExecutionAudit(next, {
+              id: `exec-local-${Date.now()}-${overallIdx}`,
+              traceId: `${job.traceId}-r${overallIdx + 1}`,
+              timestamp: new Date().toLocaleTimeString('pt-BR', {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+              }),
+              label:
+                totalCount > 1
+                  ? `${job.label} (${overallIdx + 1}/${totalCount})`
+                  : job.label,
+              engineMode: 'local',
+              modelOrEngine: rendered.engineId,
+              resolutionLabel: `${rendered.width}×${rendered.height}`,
+              status: 'sucesso',
+              totalDurationMs: rendered.renderElapsedMs,
+              geminiLatencyMs: null,
+              geminiCallsCount: 0,
+              imagesLoadMs: rendered.stageTimings?.imagesLoadMs ?? null,
+              depthMapMs: rendered.stageTimings?.depthMapMs ?? null,
+              frameLoopMs: rendered.stageTimings?.frameLoopMs ?? rendered.renderElapsedMs,
+              finalizeMs: rendered.finalizeElapsedMs,
+              totalFrames: rendered.stageTimings?.totalFrames ?? null,
+              avgFrameMs: rendered.stageTimings?.avgFrameMs ?? null,
+              effectiveFps: rendered.effectiveFps,
+              renderMode: rendered.renderMode,
+              workerTransferMode: rendered.workerTransferMode,
+            });
+            return next;
+          });
+
+          blobRegistryRef.current.register(rendered.videoUrl);
+
+          const engineMeta = LOCAL_VIDEO_ENGINES.find((eng) => eng.id === rendered.engineId);
+          const createdTime = new Date().toLocaleTimeString('pt-BR', {
+            hour: '2-digit',
+            minute: '2-digit',
+          });
+          const workerTag =
+            rendered.renderMode === 'web-worker'
+              ? rendered.workerTransferMode === 'offscreen-canvas'
+                ? ' · OffscreenCanvas GPU'
+                : rendered.workerTransferMode === 'shared-ring-buffer'
+                  ? ' · Web Worker (Ring SAB)'
+                  : rendered.workerTransferMode === 'typed-array-pool'
+                    ? ' · Web Worker (TypedPool)'
+                    : ' · Web Worker'
+              : '';
+          const accountLabel = `${engineMeta?.name || 'Estúdio Local'} · ${rendered.resolution.toUpperCase()} · ${rendered.extension === 'mp4' ? 'MP4 H.264' : 'WebM'}${rendered.hasAudio ? ' · Áudio' : ''}${workerTag}`;
+          const newClip: GeneratedClip = {
+            id: `local-clip-${Date.now()}-${overallIdx}`,
+            videoUrl: rendered.videoUrl,
+            mimeType: rendered.mimeType,
+            extension: rendered.extension,
+            aspectRatio: rendered.aspectRatio,
+            resolutionLabel: `${rendered.width}×${rendered.height}`,
+            duration: rendered.duration,
+            prompt: job.prompt,
+            sourcePreview: resolvedPhotos[0],
+            createdAt: createdTime,
+            engine: 'local',
+            accountLabel,
+          };
+
+          const clipMeta: VideoQueueResultClipMeta = {
+            id: newClip.id,
+            aspectRatio: rendered.aspectRatio,
+            resolutionLabel: newClip.resolutionLabel,
+            duration: rendered.duration,
+            extension: rendered.extension,
+            mimeType: rendered.mimeType,
+            sizeBytes: rendered.sizeBytes,
+            accountLabel,
+            createdAt: createdTime,
+          };
+
+          updateQueueState((prev) => markVideoJobRatioCompleted(prev, job.id, ratio, clipMeta));
+
+          logFrameMemoryTransition({
+            scope: 'studio',
+            traceId: `${job.traceId}-r${overallIdx + 1}`,
+            stage: 'studio:local-render-output',
+            before: summarizeImageBuffers(
+              'studio:local-render-input',
+              resolvedPhotos.map((src, idx) => {
+                const info = estimateDataUrlDecodedBytes(src);
+                return {
+                  label: `inputPhoto[${idx}]`,
+                  byteLength: info.approxPayloadBytes,
+                  format: info.mimeType || 'image/*',
+                };
+              })
+            ),
+            after: summarizeImageBuffers('studio:local-render-clip', [
+              {
+                label: 'renderedVideoBlobUrl',
+                byteLength: rendered.sizeBytes,
+                format: rendered.mimeType,
+              },
+            ]),
+            extra: {
+              clipId: newClip.id,
+              ratio,
+              renderMode: rendered.renderMode,
+              trackedBlobUrls: blobRegistryRef.current.size,
+            },
+          });
+
+          logVideoStage('studio', job.traceId, 'local:clip-created', {
+            clipId: newClip.id,
+            ratio,
+            resolutionLabel: newClip.resolutionLabel,
+            extension: newClip.extension,
+            mimeType: newClip.mimeType,
+            sizeBytes: rendered.sizeBytes,
+            renderMode: rendered.renderMode,
+            effectiveFps: rendered.effectiveFps,
+          });
+
+          createdClips.push(newClip);
+          setActiveClip(newClip);
+          setClipsHistory((prev) => [newClip, ...prev].slice(0, MAX_SESSION_VIDEO_CLIPS));
+        } catch (err: any) {
+          if (err?.name === 'AbortError' || signal.aborted) {
+            throw err;
+          }
+          renderError =
+            err?.message || 'Não foi possível renderizar o vídeo localmente neste navegador.';
+          setPerfSummary((prev) =>
+            recordExecutionAudit(prev, {
+              id: `exec-local-err-${Date.now()}-${overallIdx}`,
+              traceId: `${job.traceId}-r${overallIdx + 1}`,
+              timestamp: new Date().toLocaleTimeString('pt-BR', {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+              }),
+              label: job.label,
+              engineMode: 'local',
+              modelOrEngine: job.localEngineId,
+              resolutionLabel: `${dims.width}×${dims.height}`,
+              status: 'erro',
+              totalDurationMs: 0,
+              geminiLatencyMs: null,
+              geminiCallsCount: 0,
+              imagesLoadMs: null,
+              depthMapMs: null,
+              frameLoopMs: null,
+              finalizeMs: null,
+              totalFrames: null,
+              avgFrameMs: null,
+              effectiveFps: null,
+              renderMode: null,
+              workerTransferMode: null,
+              errorDetail: renderError || undefined,
+            })
+          );
+          logVideoStage(
+            'studio',
+            job.traceId,
+            'local:render-failed',
+            {
+              ratio,
+              resolution: job.resolution,
+              errorName: err?.name,
+              errorMessage: renderError,
+            },
+            'error'
+          );
+          break;
+        }
+      }
+
+      return { error: renderError, clips: createdClips };
+    },
+    [updateQueueState]
+  );
+
+  const runFreeAiDirected4kJob = useCallback(
+    async (
+      job: VideoQueueJob,
+      resolvedPhotos: string[],
+      remainingRatios: VideoAspectRatio[],
+      signal: AbortSignal,
+      fallbackBanner?: string
+    ): Promise<{
+      error: string | null;
+      diagnostic: GeminiBackendErrorDiagnostic | null;
+      clips: GeneratedClip[];
+    }> => {
+      if (isMountedRef.current) {
+        setQueueProgress('Analisando foto com Diretor IA (gemini-4-hydrogen)...');
+      }
+
+      logVideoStage('studio', job.traceId, 'ai-director:start', {
+        targetRatios: remainingRatios,
+        targetRes: job.aiResolution,
+        duration: job.duration,
+        photosCount: resolvedPhotos.length,
+        fallbackBanner: fallbackBanner || null,
+      });
+
+      let directorLatencyTotalMs = 0;
+      let directorCallsCount = 0;
+      const directorRetry = await executeWithGeminiExponentialRetry({
+        operationLabel: 'Diretor IA (gemini-4-hydrogen)',
+        maxAttempts: GEMINI_MAX_RETRY_ATTEMPTS,
+        signal,
+        runAttempt: async (attempt) => {
+          if (attempt > 1 && isMountedRef.current) {
+            setQueueProgress(
+              `Consultando Diretor IA (tentativa ${attempt}/${GEMINI_MAX_RETRY_ATTEMPTS})...`
+            );
+          }
+          const attemptStarted = performance.now();
+          const res = await directVideoWithFreeAi({
+            imageDataUrl: resolvedPhotos[0],
+            prompt: job.prompt,
+            aspectRatio: remainingRatios[0],
+            duration: job.duration,
+            resolution: job.aiResolution,
+            vehicleTitle: job.overlay.title || job.photoLabel,
+            traceId: `${job.traceId}-a${attempt}`,
+            signal,
+          });
+          const latencyMs = res.latencyMs ?? Math.round(performance.now() - attemptStarted);
+          directorLatencyTotalMs += latencyMs;
+          directorCallsCount += 1;
+          const retryReason = !res.ok
+            ? isRetryableGeminiFailure({
+                httpStatus: res.httpStatus,
+                errorCategory: res.errorCategory,
+                errorMessage: res.error,
+              })
+            : null;
+          if (isMountedRef.current) {
+            setPerfSummary((prev) =>
+              recordGeminiMetric(prev, {
+                id: `${job.traceId}-dir-a${attempt}-${Date.now()}`,
+                operation: 'diretor-ia',
+                model: res.model || 'gemini-4-hydrogen',
+                attempt,
+                latencyMs,
+                httpStatus: res.httpStatus,
+                outcome: res.ok
+                  ? 'sucesso'
+                  : retryReason && attempt < GEMINI_MAX_RETRY_ATTEMPTS
+                    ? 'retry'
+                    : 'erro',
+                timestamp: new Date().toLocaleTimeString('pt-BR', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  second: '2-digit',
+                }),
+              })
+            );
+          }
+          return res;
+        },
+        isSuccess: (res) => res.ok,
+        getFailureMeta: (res) => ({
+          httpStatus: res.httpStatus,
+          errorCategory: res.errorCategory,
+          errorMessage: res.error,
+        }),
+        onRetryScheduled: (info) => {
+          const waitSec = Math.max(1, Math.ceil(info.delayMs / 1000));
+          const reasonLabel = getRetryReasonShortLabel(info.reason);
+          logVideoStage(
+            'studio',
+            job.traceId,
+            'ai-director:retry-scheduled',
+            {
+              attempt: info.attempt,
+              nextAttempt: info.nextAttempt,
+              maxAttempts: info.maxAttempts,
+              delayMs: info.delayMs,
+              reason: info.reason,
+              httpStatus: info.httpStatus,
+            },
+            'warn'
+          );
+          if (isMountedRef.current) {
+            setQueueProgress(
+              `Diretor IA (${reasonLabel}) — nova tentativa ${info.nextAttempt}/${info.maxAttempts} em ${waitSec}s...`
+            );
+          }
+        },
+      });
+
+      const aiPlan = directorRetry.result;
+      if (!aiPlan.ok) {
+        const specificError =
+          directorRetry.specificError ||
+          aiPlan.error ||
+          'Não foi possível consultar o Diretor IA (gemini-4-hydrogen).';
+        logVideoStage(
+          'studio',
+          job.traceId,
+          'ai-director:retry-exhausted-or-failed',
+          {
+            attempts: directorRetry.attempts,
+            retryReason: directorRetry.retryReason,
+            exhausted: directorRetry.exhausted,
+            httpStatus: aiPlan.httpStatus,
+            errorCategory: aiPlan.errorCategory,
+            specificError,
+          },
+          'error'
+        );
+        if (isMountedRef.current) {
+          setAiDirectorSummary(null);
+          setPerfSummary((prev) =>
+            recordExecutionAudit(prev, {
+              id: `exec-dir-err-${Date.now()}`,
+              traceId: job.traceId,
+              timestamp: new Date().toLocaleTimeString('pt-BR', {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+              }),
+              label: job.label,
+              engineMode: 'gemini',
+              modelOrEngine: aiPlan.model || 'gemini-4-hydrogen',
+              resolutionLabel: job.aiResolution.toUpperCase(),
+              status: 'erro',
+              totalDurationMs: directorLatencyTotalMs,
+              geminiLatencyMs: directorLatencyTotalMs,
+              geminiCallsCount: directorCallsCount,
+              imagesLoadMs: null,
+              depthMapMs: null,
+              frameLoopMs: null,
+              finalizeMs: null,
+              totalFrames: null,
+              avgFrameMs: null,
+              effectiveFps: null,
+              renderMode: null,
+              workerTransferMode: null,
+              errorDetail: specificError,
+            })
+          );
+        }
+        return {
+          error: specificError,
+          diagnostic: aiPlan.diagnostic || null,
+          clips: [],
+        };
+      }
+
+      const chosenEngine = aiPlan.engineId || job.localEngineId;
+      const chosenPreset = aiPlan.presetId || job.selectedPresetId;
+      const chosenGrade = aiPlan.colorGradeId || job.colorGrade;
+      const chosenTrack = aiPlan.soundtrackId || job.soundtrack;
+      const directedOverlay: LocalVideoOverlayInfo = aiPlan.overlayBadge
+        ? { ...job.overlay, badge: job.overlay.badge || aiPlan.overlayBadge }
+        : job.overlay;
+
+      logVideoStage('studio', job.traceId, 'ai-director:plan-applied', {
+        model: aiPlan.model,
+        attempts: directorRetry.attempts,
+        retried: directorRetry.retried,
+        chosenEngine,
+        chosenPreset,
+        chosenGrade,
+        chosenTrack,
+      });
+
+      if (isMountedRef.current) {
+        setLocalEngineId(chosenEngine);
+        setSelectedPresetId(chosenPreset);
+        setColorGrade(chosenGrade);
+        setSoundtrack(chosenTrack);
+        setAiDirectorSummary(
+          fallbackBanner
+            ? `${fallbackBanner} ${aiPlan.directorSummary || ''}`.trim()
+            : aiPlan.directorSummary || null
+        );
+      }
+
+      const createdClips: GeneratedClip[] = [];
+      let renderError: string | null = null;
+      const totalCount = job.targetRatios.length;
+
+      for (let i = 0; i < remainingRatios.length; i++) {
+        if (signal.aborted) {
+          const abortErr = new Error('Solicitação interrompida.');
+          abortErr.name = 'AbortError';
+          throw abortErr;
+        }
+
+        const ratio = remainingRatios[i];
+        const overallIdx = job.targetRatios.indexOf(ratio);
+        const dims = getCanvasDimensions(ratio, job.aiResolution);
+        if (isMountedRef.current) {
+          setQueueProgress(
+            totalCount > 1
+              ? `Renderizando IA ${job.aiResolution.toUpperCase()} ${overallIdx + 1}/${totalCount} (${dims.width}×${dims.height})...`
+              : `Renderizando Vídeo IA ${job.aiResolution.toUpperCase()} (${dims.width}×${dims.height})...`
+          );
+          setRenderPercent(0);
+          setFrameProgress(null);
+        }
+
+        try {
+          const rendered = await renderLocalVideoInBrowser({
+            photos: resolvedPhotos,
+            aspectRatio: ratio,
+            resolution: job.aiResolution,
+            duration: job.duration,
+            presetId: chosenPreset,
+            engineId: chosenEngine,
+            colorGrade: chosenGrade,
+            soundtrack: chosenTrack,
+            overlay: directedOverlay,
+            traceId: `${job.traceId}-d${overallIdx + 1}`,
+            signal,
+            preferOffscreenCanvas: true,
+            acquireCaptureCanvas,
+            onProgress: (pct) => {
+              if (isMountedRef.current) setRenderPercent(pct);
+            },
+            onStageChange: (stage) => {
+              if (isMountedRef.current) setQueueProgress(stage);
+            },
+            onFrameProgress: (info) => {
+              if (isMountedRef.current) {
+                setFrameProgress({
+                  currentFrame: info.currentFrame,
+                  totalFrames: info.totalFrames,
+                });
+              }
+            },
+          });
+
+          if (signal.aborted || !isMountedRef.current) {
+            URL.revokeObjectURL(rendered.videoUrl);
+            const abortErr = new Error('Solicitação interrompida.');
+            abortErr.name = 'AbortError';
+            throw abortErr;
+          }
+
+          setPerfSummary((prev) => {
+            let next = recordRenderMetric(prev, {
+              renderDurationMs: rendered.renderElapsedMs,
+              finalizeDurationMs: rendered.finalizeElapsedMs,
+              effectiveFps: rendered.effectiveFps,
+              renderMode: rendered.renderMode,
+              workerTransferMode: rendered.workerTransferMode,
+              resolutionLabel: `${rendered.width}×${rendered.height}`,
+            });
+            next = recordExecutionAudit(next, {
+              id: `exec-dir-${Date.now()}-${overallIdx}`,
+              traceId: `${job.traceId}-d${overallIdx + 1}`,
+              timestamp: new Date().toLocaleTimeString('pt-BR', {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+              }),
+              label:
+                totalCount > 1
+                  ? `${job.label} (${overallIdx + 1}/${totalCount})`
+                  : job.label,
+              engineMode: 'gemini',
+              modelOrEngine: aiPlan.model || 'gemini-4-hydrogen',
+              resolutionLabel: `${rendered.width}×${rendered.height}`,
+              status: 'sucesso',
+              totalDurationMs:
+                (i === 0 ? directorLatencyTotalMs : 0) + rendered.renderElapsedMs,
+              geminiLatencyMs: i === 0 ? directorLatencyTotalMs : null,
+              geminiCallsCount: i === 0 ? directorCallsCount : 0,
+              imagesLoadMs: rendered.stageTimings?.imagesLoadMs ?? null,
+              depthMapMs: rendered.stageTimings?.depthMapMs ?? null,
+              frameLoopMs: rendered.stageTimings?.frameLoopMs ?? rendered.renderElapsedMs,
+              finalizeMs: rendered.finalizeElapsedMs,
+              totalFrames: rendered.stageTimings?.totalFrames ?? null,
+              avgFrameMs: rendered.stageTimings?.avgFrameMs ?? null,
+              effectiveFps: rendered.effectiveFps,
+              renderMode: rendered.renderMode,
+              workerTransferMode: rendered.workerTransferMode,
+            });
+            return next;
+          });
+
+          blobRegistryRef.current.register(rendered.videoUrl);
+
+          const createdTime = new Date().toLocaleTimeString('pt-BR', {
+            hour: '2-digit',
+            minute: '2-digit',
+          });
+          const workerTag =
+            rendered.renderMode === 'web-worker'
+              ? rendered.workerTransferMode === 'offscreen-canvas'
+                ? ' · OffscreenCanvas GPU'
+                : rendered.workerTransferMode === 'shared-ring-buffer'
+                  ? ' · Web Worker (Ring SAB)'
+                  : rendered.workerTransferMode === 'typed-array-pool'
+                    ? ' · Web Worker (TypedPool)'
+                    : ' · Web Worker'
+              : '';
+          const accountLabel = `${aiPlan.ok ? 'Diretor IA (gemini-4-hydrogen)' : 'Motor Cinema 3D'} · ${job.aiResolution.toUpperCase()} · ${rendered.extension === 'mp4' ? 'MP4 H.264' : 'WebM'}${workerTag}`;
+          const newClip: GeneratedClip = {
+            id: `ai-dir-clip-${Date.now()}-${overallIdx}`,
+            videoUrl: rendered.videoUrl,
+            mimeType: rendered.mimeType,
+            extension: rendered.extension,
+            aspectRatio: rendered.aspectRatio,
+            resolutionLabel: `${rendered.width}×${rendered.height}`,
+            duration: rendered.duration,
+            prompt: job.prompt,
+            sourcePreview: resolvedPhotos[0],
+            createdAt: createdTime,
+            engine: 'gemini',
+            accountLabel,
+          };
+
+          const clipMeta: VideoQueueResultClipMeta = {
+            id: newClip.id,
+            aspectRatio: rendered.aspectRatio,
+            resolutionLabel: newClip.resolutionLabel,
+            duration: rendered.duration,
+            extension: rendered.extension,
+            mimeType: rendered.mimeType,
+            sizeBytes: rendered.sizeBytes,
+            accountLabel,
+            createdAt: createdTime,
+          };
+
+          updateQueueState((prev) => markVideoJobRatioCompleted(prev, job.id, ratio, clipMeta));
+
+          logFrameMemoryTransition({
+            scope: 'studio',
+            traceId: `${job.traceId}-d${overallIdx + 1}`,
+            stage: 'studio:ai-director-render-output',
+            before: summarizeImageBuffers(
+              'studio:ai-director-input',
+              resolvedPhotos.map((src, idx) => {
+                const info = estimateDataUrlDecodedBytes(src);
+                return {
+                  label: `inputPhoto[${idx}]`,
+                  byteLength: info.approxPayloadBytes,
+                  format: info.mimeType || 'image/*',
+                };
+              })
+            ),
+            after: summarizeImageBuffers('studio:ai-director-clip', [
+              {
+                label: 'renderedVideoBlobUrl',
+                byteLength: rendered.sizeBytes,
+                format: rendered.mimeType,
+              },
+            ]),
+            extra: {
+              clipId: newClip.id,
+              ratio,
+              renderMode: rendered.renderMode,
+              trackedBlobUrls: blobRegistryRef.current.size,
+            },
+          });
+
+          logVideoStage('studio', job.traceId, 'ai-director:clip-created', {
+            clipId: newClip.id,
+            aiDirectorSucceeded: aiPlan.ok,
+            ratio,
+            resolutionLabel: newClip.resolutionLabel,
+            extension: newClip.extension,
+            sizeBytes: rendered.sizeBytes,
+            renderMode: rendered.renderMode,
+            effectiveFps: rendered.effectiveFps,
+          });
+
+          createdClips.push(newClip);
+          setActiveClip(newClip);
+          setClipsHistory((prev) => [newClip, ...prev].slice(0, MAX_SESSION_VIDEO_CLIPS));
+        } catch (err: any) {
+          if (err?.name === 'AbortError' || signal.aborted) {
+            throw err;
+          }
+          renderError =
+            err?.message || 'Não foi possível renderizar o vídeo 4K neste navegador.';
+          logVideoStage(
+            'studio',
+            job.traceId,
+            'ai-director:render-failed',
+            {
+              ratio,
+              targetRes: job.aiResolution,
+              errorName: err?.name,
+              errorMessage: renderError,
+            },
+            'error'
+          );
+          break;
+        }
+      }
+
+      return {
+        error: renderError,
+        diagnostic: null,
+        clips: createdClips,
       };
+    },
+    [updateQueueState]
+  );
 
-      createdClips.push(newClip);
-      setActiveClip(newClip);
-      setClipsHistory((prev) => [newClip, ...prev].slice(0, MAX_SESSION_VIDEO_CLIPS));
+  const runGeminiJob = useCallback(
+    async (
+      job: VideoQueueJob,
+      resolvedPhotos: string[],
+      remainingRatios: VideoAspectRatio[],
+      signal: AbortSignal
+    ): Promise<{
+      error: string | null;
+      diagnostic: GeminiBackendErrorDiagnostic | null;
+      clips: GeneratedClip[];
+    }> => {
+      if (isMountedRef.current) {
+        setQueueProgress('Verificando chaves e conectividade do pool Gemini...');
+      }
+
+      const preRenderReport = await checkGeminiPoolConnectivity({
+        scope: 'render',
+        targetModel: job.aiVideoModel,
+        signal,
+      });
+
+      if (preRenderReport) {
+        if (isMountedRef.current) {
+          setPoolHealthReport(preRenderReport);
+          recordPoolEndpointLatencies(preRenderReport);
+          if (preRenderReport.pool) setPool(preRenderReport.pool);
+        }
+
+        logVideoStage(
+          'studio',
+          job.traceId,
+          'gemini:pre-render-pool-check',
+          {
+            targetModel: job.aiVideoModel,
+            totalKeys: preRenderReport.totalKeys,
+            availableKeysCount: preRenderReport.availableKeysCount,
+            expiredKeysCount: preRenderReport.expiredKeys.length,
+            limitedKeysCount: preRenderReport.limitedKeys.length,
+            canStartRender: preRenderReport.canStartRender,
+            warnings: preRenderReport.warnings,
+          },
+          preRenderReport.canStartRender ? 'info' : 'error'
+        );
+
+        if (!preRenderReport.canStartRender) {
+          return {
+            error:
+              preRenderReport.blockingReason ||
+              preRenderReport.reportText ||
+              'Nenhuma chave Gemini saudável disponível no pool para iniciar a renderização.',
+            diagnostic: null,
+            clips: [],
+          };
+        }
+
+        if (
+          (preRenderReport.expiredKeys.length > 0 || preRenderReport.limitedKeys.length > 0) &&
+          isMountedRef.current
+        ) {
+          showToast(
+            `Pool Gemini: ${preRenderReport.expiredKeys.length} chave(s) expirada(s) e ${preRenderReport.limitedKeys.length} limitada(s); prosseguindo com ${preRenderReport.recommendedAccountLabel || 'conta ativa'}.`,
+            'warning'
+          );
+        }
+      }
+
+      if (job.aiVideoModel === 'gemini-4-hydrogen') {
+        logVideoStage('studio', job.traceId, 'gemini:route-to-director', {
+          aiVideoModel: job.aiVideoModel,
+          aiResolution: job.aiResolution,
+          targetRatios: remainingRatios,
+        });
+        return runFreeAiDirected4kJob(job, resolvedPhotos, remainingRatios, signal);
+      }
+
+      logVideoStage('studio', job.traceId, 'gemini-omni:pipeline-start', {
+        aiVideoModel: job.aiVideoModel,
+        aiResolution: job.aiResolution,
+        duration: job.duration,
+        targetRatios: remainingRatios,
+        extraPhotosCount: resolvedPhotos.slice(1, 4).length,
+        preferredAccountId: job.preferredAccountId,
+        poolAvailableAccounts: pool?.availableAccounts ?? null,
+      });
+
+      const createdClips: GeneratedClip[] = [];
+      let lastError: string | null = null;
+      let lastDiagnostic: GeminiBackendErrorDiagnostic | null = null;
+      let lastHttpStatus: number | undefined;
+      let lastRetryExhausted = false;
+      const totalCount = job.targetRatios.length;
+
+      for (let i = 0; i < remainingRatios.length; i++) {
+        if (signal.aborted) {
+          const abortErr = new Error('Solicitação interrompida.');
+          abortErr.name = 'AbortError';
+          throw abortErr;
+        }
+
+        const ratio = remainingRatios[i];
+        const overallIdx = job.targetRatios.indexOf(ratio);
+        const baseProgressMsg =
+          totalCount > 1
+            ? `Gerando clipe IA ${overallIdx + 1}/${totalCount} (${ratio} · ${job.aiResolution.toUpperCase()})`
+            : `Gerando vídeo IA ${job.aiResolution.toUpperCase()} (${ratio})`;
+        if (isMountedRef.current) {
+          setQueueProgress(`${baseProgressMsg}...`);
+        }
+
+        let omniRatioLatencyMs = 0;
+        let omniRatioCallsCount = 0;
+        const retryOutcome = await executeWithGeminiExponentialRetry({
+          operationLabel: `Vídeo IA (${job.aiVideoModel})`,
+          maxAttempts: GEMINI_MAX_RETRY_ATTEMPTS,
+          signal,
+          runAttempt: async (attempt) => {
+            if (attempt > 1 && isMountedRef.current) {
+              setQueueProgress(
+                `${baseProgressMsg} — tentativa ${attempt}/${GEMINI_MAX_RETRY_ATTEMPTS}...`
+              );
+            }
+            const attemptStarted = performance.now();
+            const res = await animateImageToVideo({
+              imageDataUrl: resolvedPhotos[0],
+              extraImageDataUrls: resolvedPhotos.slice(1, 4),
+              prompt: job.prompt,
+              aspectRatio: ratio,
+              duration: job.duration,
+              resolution: job.aiResolution,
+              preferredAccountId:
+                job.preferredAccountId === 'auto' ? undefined : job.preferredAccountId,
+              strategy: job.poolStrategy ?? pool?.strategy,
+              traceId: `${job.traceId}-o${overallIdx + 1}-a${attempt}`,
+              signal,
+            });
+            const latencyMs = res.latencyMs ?? Math.round(performance.now() - attemptStarted);
+            omniRatioLatencyMs += latencyMs;
+            omniRatioCallsCount += 1;
+            const ok = Boolean(!res.error && res.videoUrl);
+            const retryReason = !ok
+              ? isRetryableGeminiFailure({
+                  httpStatus: res.httpStatus,
+                  errorCategory: res.errorCategory,
+                  errorMessage: res.error,
+                })
+              : null;
+            if (isMountedRef.current) {
+              setPerfSummary((prev) =>
+                recordGeminiMetric(prev, {
+                  id: `${job.traceId}-omni-o${overallIdx + 1}-a${attempt}-${Date.now()}`,
+                  operation: 'gemini-omni',
+                  model: job.aiVideoModel,
+                  attempt,
+                  latencyMs,
+                  httpStatus: res.httpStatus,
+                  outcome: ok
+                    ? 'sucesso'
+                    : retryReason && attempt < GEMINI_MAX_RETRY_ATTEMPTS
+                      ? 'retry'
+                      : 'erro',
+                  timestamp: new Date().toLocaleTimeString('pt-BR', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit',
+                  }),
+                })
+              );
+            }
+            return res;
+          },
+          isSuccess: (res) => Boolean(!res.error && res.videoUrl),
+          getFailureMeta: (res) => ({
+            httpStatus: res.httpStatus,
+            errorCategory: res.errorCategory,
+            errorMessage: res.error,
+          }),
+          onRetryScheduled: (info) => {
+            const waitSec = Math.max(1, Math.ceil(info.delayMs / 1000));
+            const reasonLabel = getRetryReasonShortLabel(info.reason);
+            logVideoStage(
+              'studio',
+              job.traceId,
+              'gemini-omni:retry-scheduled',
+              {
+                ratio,
+                attempt: info.attempt,
+                nextAttempt: info.nextAttempt,
+                maxAttempts: info.maxAttempts,
+                delayMs: info.delayMs,
+                reason: info.reason,
+                httpStatus: info.httpStatus,
+              },
+              'warn'
+            );
+            if (isMountedRef.current) {
+              setQueueProgress(
+                `${reasonLabel} — nova tentativa ${info.nextAttempt}/${info.maxAttempts} em ${waitSec}s...`
+              );
+            }
+          },
+        });
+
+        const result = retryOutcome.result;
+        if (isMountedRef.current) {
+          if (result.pool) setPool(result.pool);
+          if (result.failoverTrail && result.failoverTrail.length > 0) {
+            setLastFailoverTrail(result.failoverTrail);
+          }
+        }
+
+        if (result.error || !result.videoUrl) {
+          lastHttpStatus = result.httpStatus;
+          lastRetryExhausted = retryOutcome.exhausted;
+          lastDiagnostic = result.diagnostic || null;
+          lastError =
+            retryOutcome.specificError ||
+            result.error ||
+            'Não foi possível gerar o vídeo IA. Tente novamente.';
+          logVideoStage(
+            'studio',
+            job.traceId,
+            'gemini-omni:clip-failed',
+            {
+              ratio,
+              attempts: retryOutcome.attempts,
+              retryReason: retryOutcome.retryReason,
+              exhausted: retryOutcome.exhausted,
+              httpStatus: result.httpStatus,
+              errorCategory: result.errorCategory,
+              attemptsCount: result.attemptsCount,
+              error: lastError,
+              failoverTrail: result.failoverTrail,
+              diagnostic: result.diagnostic,
+            },
+            'error'
+          );
+          if (isMountedRef.current) {
+            setPerfSummary((prev) =>
+              recordExecutionAudit(prev, {
+                id: `exec-omni-err-${Date.now()}-${overallIdx}`,
+                traceId: `${job.traceId}-o${overallIdx + 1}`,
+                timestamp: new Date().toLocaleTimeString('pt-BR', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  second: '2-digit',
+                }),
+                label: job.label,
+                engineMode: 'gemini',
+                modelOrEngine: job.aiVideoModel,
+                resolutionLabel: job.aiResolution.toUpperCase(),
+                status: 'erro',
+                totalDurationMs: omniRatioLatencyMs,
+                geminiLatencyMs: omniRatioLatencyMs,
+                geminiCallsCount: omniRatioCallsCount,
+                imagesLoadMs: null,
+                depthMapMs: null,
+                frameLoopMs: null,
+                finalizeMs: null,
+                totalFrames: null,
+                avgFrameMs: null,
+                effectiveFps: null,
+                renderMode: null,
+                workerTransferMode: null,
+                errorDetail: lastError || undefined,
+              })
+            );
+          }
+          break;
+        }
+
+        const resolvedRes = result.resolution || job.aiResolution;
+        const createdTime = new Date().toLocaleTimeString('pt-BR', {
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+        const accountLabel = `${result.usedAccountLabel || 'Gemini IA'} · ${resolvedRes.toUpperCase()}`;
+        const newClip: GeneratedClip = {
+          id: `clip-${Date.now()}-${overallIdx}`,
+          videoUrl: result.videoUrl,
+          mimeType: result.mimeType || 'video/mp4',
+          extension: 'mp4',
+          aspectRatio: result.aspectRatio || ratio,
+          resolutionLabel: getAiResolutionDimensionsLabel(
+            result.aspectRatio || ratio,
+            resolvedRes
+          ),
+          duration: (result.duration as VideoDuration) || job.duration,
+          prompt: job.prompt,
+          sourcePreview: resolvedPhotos[0],
+          createdAt: createdTime,
+          engine: 'gemini',
+          accountLabel,
+          attemptsCount: result.attemptsCount,
+        };
+
+        const clipMeta: VideoQueueResultClipMeta = {
+          id: newClip.id,
+          aspectRatio: result.aspectRatio || ratio,
+          resolutionLabel: newClip.resolutionLabel,
+          duration: newClip.duration as VideoDuration,
+          extension: 'mp4',
+          mimeType: newClip.mimeType,
+          accountLabel,
+          createdAt: createdTime,
+          persistentUrl: result.videoUrl.startsWith('blob:') ? undefined : result.videoUrl,
+        };
+
+        updateQueueState((prev) => markVideoJobRatioCompleted(prev, job.id, ratio, clipMeta));
+
+        logVideoStage('studio', job.traceId, 'gemini-omni:clip-created', {
+          clipId: newClip.id,
+          ratio,
+          resolutionLabel: newClip.resolutionLabel,
+          usedAccountId: result.usedAccountId,
+          attemptsCount: result.attemptsCount,
+          geminiRetryAttempts: retryOutcome.attempts,
+        });
+
+        createdClips.push(newClip);
+        if (isMountedRef.current) {
+          setPerfSummary((prev) =>
+            recordExecutionAudit(prev, {
+              id: `exec-omni-${Date.now()}-${overallIdx}`,
+              traceId: `${job.traceId}-o${overallIdx + 1}`,
+              timestamp: new Date().toLocaleTimeString('pt-BR', {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+              }),
+              label:
+                totalCount > 1
+                  ? `${job.label} (${overallIdx + 1}/${totalCount})`
+                  : job.label,
+              engineMode: 'gemini',
+              modelOrEngine: result.model || job.aiVideoModel,
+              resolutionLabel: newClip.resolutionLabel,
+              status: 'sucesso',
+              totalDurationMs: omniRatioLatencyMs,
+              geminiLatencyMs: omniRatioLatencyMs,
+              geminiCallsCount: omniRatioCallsCount,
+              imagesLoadMs: null,
+              depthMapMs: null,
+              frameLoopMs: null,
+              finalizeMs: null,
+              totalFrames: null,
+              avgFrameMs: null,
+              effectiveFps: null,
+              renderMode: null,
+              workerTransferMode: null,
+            })
+          );
+          setActiveClip(newClip);
+          setClipsHistory((prev) => [newClip, ...prev].slice(0, MAX_SESSION_VIDEO_CLIPS));
+        }
+      }
+
+      if (lastError) {
+        const lower = lastError.toLowerCase();
+        const keyUnsupported =
+          !lastRetryExhausted &&
+          lastHttpStatus !== 429 &&
+          lastHttpStatus !== 503 &&
+          lastHttpStatus !== 504 &&
+          (lower.includes('não está disponível para esta chave') ||
+            lower.includes('chave paga') ||
+            lower.includes('chave gratuita') ||
+            lower.includes('permissão negada'));
+
+        if (keyUnsupported) {
+          logVideoStage(
+            'studio',
+            job.traceId,
+            'gemini-omni:auto-fallback-to-director',
+            { reason: lastError },
+            'warn'
+          );
+          if (isMountedRef.current) {
+            setAiVideoModel('gemini-4-hydrogen');
+            showToast(
+              'gemini-omni-1.2-flash exige chave paga — alternando automaticamente para Diretor IA 4K (gemini-4-hydrogen).',
+              'info'
+            );
+          }
+          return runFreeAiDirected4kJob(
+            job,
+            resolvedPhotos,
+            remainingRatios,
+            signal,
+            'Alternado automaticamente para gemini-4-hydrogen (compatível com chave gratuita).'
+          );
+        }
+
+        return { error: lastError, diagnostic: lastDiagnostic, clips: createdClips };
+      }
+
+      return { error: null, diagnostic: null, clips: createdClips };
+    },
+    [
+      pool?.availableAccounts,
+      pool?.strategy,
+      recordPoolEndpointLatencies,
+      runFreeAiDirected4kJob,
+      showToast,
+      updateQueueState,
+    ]
+  );
+
+  const executeQueuedJob = useCallback(
+    async (job: VideoQueueJob) => {
+      if (isProcessingJobRef.current) return;
+      isProcessingJobRef.current = true;
+      activeJobIdRef.current = job.id;
+
+      const controller = new AbortController();
+      activeAbortControllerRef.current = controller;
+
+      updateQueueState((prev) =>
+        markVideoJobProcessing(prev, job.id, getQueueSessionInstanceId())
+      );
+
+      if (isMountedRef.current) {
+        setActiveJobId(job.id);
+        setErrorMessage(null);
+        setLastErrorDiagnostic(null);
+        setLastFailoverTrail([]);
+        setIsGenerating(true);
+        setRenderPercent(0);
+        setFrameProgress(null);
+        setQueueProgress(
+          job.resumeCount > 0
+            ? `Retomando solicitação "${job.label}"...`
+            : `Iniciando "${job.label}"...`
+        );
+      }
+
+      try {
+        const beforeRestoreSnap = summarizeImageBuffers(
+          'queue:before-restore-photos',
+          job.photos.map((src, idx) => {
+            const info = estimateDataUrlDecodedBytes(src);
+            return {
+              label: `queuedPhoto[${idx}]`,
+              byteLength: info.approxPayloadBytes,
+              format: src.startsWith('data:') ? info.mimeType || 'dataUrl' : 'url-ref',
+            };
+          })
+        );
+        const resolvedPhotos: string[] = [];
+        for (const src of job.photos) {
+          if (src.startsWith('data:image/')) {
+            resolvedPhotos.push(src);
+          } else {
+            const converted = await urlToDataUrl(src, job.traceId);
+            if (converted) resolvedPhotos.push(converted);
+          }
+        }
+        logFrameMemoryTransition({
+          scope: 'studio',
+          traceId: job.traceId,
+          stage: 'studio:queue-photos-restored',
+          before: beforeRestoreSnap,
+          after: summarizeImageBuffers(
+            'queue:after-restore-photos',
+            resolvedPhotos.map((src, idx) => {
+              const info = estimateDataUrlDecodedBytes(src);
+              return {
+                label: `resolvedPhoto[${idx}]`,
+                byteLength: info.approxPayloadBytes,
+                format: info.mimeType || 'image/*',
+              };
+            })
+          ),
+          extra: {
+            jobId: job.id,
+            resumeCount: job.resumeCount,
+            restoredCount: resolvedPhotos.length,
+          },
+        });
+
+        if (controller.signal.aborted) {
+          const abortErr = new Error('Solicitação interrompida.');
+          abortErr.name = 'AbortError';
+          throw abortErr;
+        }
+
+        if (resolvedPhotos.length === 0) {
+          throw new Error(
+            'Não foi possível restaurar as fotos desta solicitação da fila. Envie a foto novamente.'
+          );
+        }
+
+        if (isMountedRef.current && !photoDataUrl) {
+          setPhotoDataUrl(resolvedPhotos[0]);
+          setExtraPhotos(resolvedPhotos.slice(1));
+          setPhotoLabel(job.photoLabel || job.label);
+        }
+
+        const remainingRatios = job.targetRatios.filter(
+          (r) => !job.completedRatios.includes(r)
+        );
+
+        if (remainingRatios.length === 0) {
+          updateQueueState((prev) => markVideoJobCompleted(prev, job.id));
+          return;
+        }
+
+        if (job.engineMode === 'local') {
+          const outcome = await runLocalJob(
+            job,
+            resolvedPhotos,
+            remainingRatios,
+            controller.signal
+          );
+          if (outcome.error) {
+            updateQueueState((prev) => markVideoJobFailed(prev, job.id, outcome.error!));
+            if (isMountedRef.current) {
+              setErrorMessage(outcome.error);
+              showToast(outcome.error, 'error');
+            }
+            return;
+          }
+          updateQueueState((prev) => markVideoJobCompleted(prev, job.id));
+          if (isMountedRef.current) {
+            showToast(
+              outcome.clips.length > 1
+                ? `Pacote Duplo ${job.resolution.toUpperCase()} gerado com sucesso!`
+                : `Vídeo ${outcome.clips[0]?.resolutionLabel || job.resolution.toUpperCase()} gerado com sucesso!`,
+              'success'
+            );
+          }
+        } else {
+          const outcome = await runGeminiJob(
+            job,
+            resolvedPhotos,
+            remainingRatios,
+            controller.signal
+          );
+          if (outcome.error) {
+            updateQueueState((prev) => markVideoJobFailed(prev, job.id, outcome.error!));
+            if (isMountedRef.current) {
+              setLastErrorDiagnostic(outcome.diagnostic);
+              setErrorMessage(outcome.error);
+              showToast(outcome.error, 'error');
+            }
+            return;
+          }
+          updateQueueState((prev) => markVideoJobCompleted(prev, job.id));
+          if (isMountedRef.current) {
+            showToast(
+              job.aiVideoModel === 'gemini-4-hydrogen'
+                ? `Vídeo ${job.aiResolution.toUpperCase()} (${outcome.clips[0]?.resolutionLabel || ''}) gerado com Diretor IA!`
+                : 'Vídeo IA gerado com sucesso!',
+              'success'
+            );
+          }
+        }
+      } catch (err: any) {
+        const isAbort = err?.name === 'AbortError' || controller.signal.aborted;
+        if (!isAbort) {
+          const msg = err?.message || 'Erro inesperado ao processar solicitação de vídeo.';
+          updateQueueState((prev) => markVideoJobFailed(prev, job.id, msg));
+          if (isMountedRef.current) {
+            setErrorMessage(msg);
+            showToast(msg, 'error');
+          }
+        }
+      } finally {
+        if (activeAbortControllerRef.current === controller) {
+          activeAbortControllerRef.current = null;
+        }
+        if (activeJobIdRef.current === job.id) {
+          activeJobIdRef.current = null;
+        }
+        isProcessingJobRef.current = false;
+        if (isMountedRef.current) {
+          setActiveJobId(null);
+          setIsGenerating(false);
+          setQueueProgress('');
+          setRenderPercent(0);
+          setFrameProgress(null);
+        }
+      }
+    },
+    [photoDataUrl, runGeminiJob, runLocalJob, showToast, updateQueueState]
+  );
+
+  useEffect(() => {
+    if (!currentUser || queueState.paused) return;
+    if (isProcessingJobRef.current) return;
+    const nextJob = pickNextQueuedVideoJob(queueState, currentUser.id);
+    if (!nextJob) return;
+    void executeQueuedJob(nextJob);
+  }, [currentUser, queueState, executeQueuedJob]);
+
+  const handleCancelQueueJob = useCallback(
+    (jobId: string) => {
+      if (activeJobIdRef.current === jobId) {
+        activeAbortControllerRef.current?.abort();
+      }
+      updateQueueState((prev) => cancelVideoJob(prev, jobId));
+      showToast('Solicitação cancelada na fila.', 'info');
+    },
+    [showToast, updateQueueState]
+  );
+
+  const handleRetryQueueJob = useCallback(
+    (jobId: string) => {
+      updateQueueState((prev) => retryVideoJob(prev, jobId));
+      showToast('Solicitação recolocada na fila.', 'info');
+    },
+    [showToast, updateQueueState]
+  );
+
+  const handleRemoveQueueJob = useCallback(
+    (jobId: string) => {
+      updateQueueState((prev) => removeVideoJob(prev, jobId));
+    },
+    [updateQueueState]
+  );
+
+  const handleClearFinishedQueueJobs = useCallback(() => {
+    updateQueueState((prev) => clearFinishedVideoJobs(prev));
+  }, [updateQueueState]);
+
+  const handleToggleQueuePaused = useCallback(() => {
+    updateQueueState((prev) => setVideoQueuePaused(prev, !prev.paused));
+  }, [updateQueueState]);
+
+  const handleExportDiagnosticReport = useCallback(async () => {
+    setExportingDiagnostic(true);
+    try {
+      const backendDiagData = await fetchGeminiDiagnostics().catch(() => null);
+      const capturedLogs = getCapturedVideoLogs();
+      const workerSupported = canUseVideoFrameWorker();
+      const hasOffscreenCanvas = typeof OffscreenCanvas !== 'undefined';
+      const hasCreateImageBitmap = typeof createImageBitmap === 'function';
+      const sharedArrayBufferSupported = canUseSharedFrameRingBuffer();
+      const isCrossOriginIsolated =
+        typeof crossOriginIsolated === 'boolean' ? crossOriginIsolated : false;
+      const nav =
+        typeof navigator !== 'undefined' ? navigator : undefined;
+
+      const reportTxt = buildVideoSupportDiagnosticTxt({
+        studioContext: {
+          engineMode,
+          aiVideoModel,
+          resolution,
+          aiResolution,
+          duration,
+          formatMode,
+          localEngineId,
+          colorGrade,
+          soundtrack,
+          webWorkerSupported: workerSupported,
+          hasOffscreenCanvas,
+          hasCreateImageBitmap,
+          directOffscreenCanvasTransferSupported: canUseDirectOffscreenCanvasTransfer(),
+          sharedArrayBufferSupported,
+          crossOriginIsolated: isCrossOriginIsolated,
+          hardwareConcurrency: nav?.hardwareConcurrency ?? null,
+          userAgent: nav?.userAgent,
+        },
+        performanceSummary: perfSummary,
+        capturedLogs,
+        errorMessage,
+        lastErrorDiagnostic,
+        backendRecentDiagnostics: backendDiagData?.errors,
+        failoverTrail: lastFailoverTrail,
+        poolSnapshot: pool,
+        poolHealthReport,
+        queueJobs: queueState.jobs,
+      });
+
+      const filename = buildVideoDiagnosticFilename();
+      const downloaded = downloadDiagnosticTxtFile(reportTxt, filename);
+      if (downloaded) {
+        showToast(`Relatório técnico exportado (${filename}).`, 'success');
+      } else {
+        showToast('Não foi possível iniciar o download do arquivo .txt.', 'warning');
+      }
+    } catch {
+      showToast('Erro ao gerar o relatório de diagnóstico.', 'error');
+    } finally {
+      setExportingDiagnostic(false);
     }
-
-    setIsGenerating(false);
-    setQueueProgress('');
-
-    if (lastError) {
-      setErrorMessage(lastError);
-      showToast(lastError, 'error');
-      return;
-    }
-
-    showToast('Vídeo IA gerado com sucesso!', 'success');
-  };
+  }, [
+    engineMode,
+    aiVideoModel,
+    resolution,
+    aiResolution,
+    duration,
+    formatMode,
+    localEngineId,
+    colorGrade,
+    soundtrack,
+    perfSummary,
+    errorMessage,
+    lastErrorDiagnostic,
+    lastFailoverTrail,
+    pool,
+    poolHealthReport,
+    queueState.jobs,
+    showToast,
+  ]);
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isGenerating) return;
-
+    const traceId = createVideoTraceId('studio');
     const targetRatios: VideoAspectRatio[] =
       formatMode === 'both' ? ['9:16', '16:9'] : [formatMode];
     const finalPrompt = buildTruckVideoPrompt(prompt, selectedPresetId);
 
-    if (engineMode === 'local') {
-      await runLocalGeneration(targetRatios, finalPrompt);
-    } else {
-      await runGeminiGeneration(targetRatios, finalPrompt);
-    }
+    logVideoStage('studio', traceId, 'generate:submitted', {
+      engineMode,
+      aiVideoModel,
+      formatMode,
+      targetRatios,
+      resolution: engineMode === 'local' ? resolution : aiResolution,
+      duration,
+      hasPhoto: Boolean(photoDataUrl),
+      photoDataUrlChars: photoDataUrl.length,
+      extraPhotosCount: extraPhotos.length,
+      alreadyGenerating: isGenerating,
+    });
+
+    enqueueVideoRequest(targetRatios, finalPrompt, traceId);
   };
 
   const handleSwitchAndGenerateLocal = async () => {
+    const traceId = createVideoTraceId('studio-local');
     setEngineMode('local');
     setErrorMessage(null);
     setLastFailoverTrail([]);
     const targetRatios: VideoAspectRatio[] =
       formatMode === 'both' ? ['9:16', '16:9'] : [formatMode];
     const finalPrompt = buildTruckVideoPrompt(prompt, selectedPresetId);
-    await runLocalGeneration(targetRatios, finalPrompt);
+    enqueueVideoRequest(targetRatios, finalPrompt, traceId, 'local');
   };
 
   const handleRegisterBlobUrl = useCallback((url: string) => {
@@ -731,8 +2623,26 @@ export const VideoStudioPage: React.FC = () => {
   }, []);
 
   const handleClearVideoCache = useCallback(() => {
+    const trackedBefore = blobRegistryRef.current.size;
+    const sampleCacheBefore = sampleImageCache.size;
+    const clipsBefore = clipsHistory.length;
     const revokedCount = blobRegistryRef.current.revokeAll();
     sampleImageCache.clear();
+    logVideoStage(
+      'studio',
+      'studio-mem',
+      'studio:cache-cleared',
+      {
+        trackedBlobUrlsBefore: trackedBefore,
+        trackedBlobUrlsAfter: blobRegistryRef.current.size,
+        revokedCount,
+        sampleImageCacheBefore: sampleCacheBefore,
+        sampleImageCacheAfter: sampleImageCache.size,
+        clipsCleared: clipsBefore,
+        jsHeap: getJsHeapSnapshotMb(),
+      },
+      'debug'
+    );
     setActiveClip(null);
     setClipsHistory([]);
     setLastFacebookExport(null);
@@ -743,7 +2653,7 @@ export const VideoStudioPage: React.FC = () => {
         : 'Cache de fotos e memória do estúdio limpos!',
       'success'
     );
-  }, [showToast]);
+  }, [clipsHistory.length, showToast]);
 
   const handleFacebookExportSuccess = useCallback(
     (result: FacebookExportResult) => {
@@ -1550,6 +3460,54 @@ export const VideoStudioPage: React.FC = () => {
                     </>
                   ) : (
                     <>
+                      {/* AI Model Selector: Free gemini-4-hydrogen Director 4K vs Paid gemini-omni-1.2-flash */}
+                      <div className="space-y-1.5">
+                        <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block">
+                          Modelo de IA para Vídeo 4K
+                        </span>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-1 bg-slate-100 dark:bg-[#050c1d] rounded-lg border border-slate-200 dark:border-blue-500/20">
+                          <button
+                            type="button"
+                            onClick={() => setAiVideoModel('gemini-4-hydrogen')}
+                            aria-pressed={aiVideoModel === 'gemini-4-hydrogen'}
+                            className={`py-2 px-2.5 rounded text-left transition-colors cursor-pointer ${
+                              aiVideoModel === 'gemini-4-hydrogen'
+                                ? 'bg-[#1d4ed8] text-white'
+                                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                            }`}
+                          >
+                            <div className="text-[11px] font-extrabold">
+                              Diretor IA 4K (gemini-4-hydrogen)
+                            </div>
+                            <div className="text-[9.5px] opacity-85">
+                              Funciona na chave gratuita · Render 4K MP4
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAiVideoModel('gemini-omni-1.2-flash')}
+                            aria-pressed={aiVideoModel === 'gemini-omni-1.2-flash'}
+                            className={`py-2 px-2.5 rounded text-left transition-colors cursor-pointer ${
+                              aiVideoModel === 'gemini-omni-1.2-flash'
+                                ? 'bg-[#1d4ed8] text-white'
+                                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                            }`}
+                          >
+                            <div className="text-[11px] font-extrabold">
+                              Vídeo Generativo (gemini-omni-1.2-flash)
+                            </div>
+                            <div className="text-[9.5px] opacity-85">
+                              Chave paga · Fallback automático p/ 4K
+                            </div>
+                          </button>
+                        </div>
+                        {aiDirectorSummary && (
+                          <p className="text-[11px] text-emerald-700 dark:text-emerald-300 leading-snug pt-0.5">
+                            {aiDirectorSummary}
+                          </p>
+                        )}
+                      </div>
+
                       {/* AI Resolution: 720p / 1080p / 4K */}
                       <div className="space-y-1.5">
                         <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block">
@@ -1597,6 +3555,16 @@ export const VideoStudioPage: React.FC = () => {
                             Contas IA &amp; Troca Automática
                           </span>
                           <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={checkingPoolHealth}
+                              onClick={() => void handleCheckPoolConnectivity(true)}
+                              data-testid="check-gemini-pool-btn"
+                              className="text-[10.5px] font-bold text-[#1877f2] dark:text-[#38bdf8] hover:text-blue-900 dark:hover:text-white bg-slate-100 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/25 px-2 py-0.5 rounded inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                            >
+                              <ShieldCheck className="w-3 h-3" />
+                              {checkingPoolHealth ? 'Verificando...' : 'Verificar Chaves'}
+                            </button>
                             {hasCoolingAccounts && (
                               <button
                                 type="button"
@@ -1617,6 +3585,22 @@ export const VideoStudioPage: React.FC = () => {
                             </button>
                           </div>
                         </div>
+
+                        {poolHealthReport && (
+                          <div
+                            data-testid="pool-health-summary"
+                            className={`p-2 rounded-lg border text-[10.5px] leading-snug ${
+                              !poolHealthReport.canStartRender
+                                ? 'bg-red-50 border-red-200 text-red-800 dark:bg-red-950/50 dark:border-red-500/40 dark:text-red-200'
+                                : poolHealthReport.expiredKeys.length > 0 ||
+                                    poolHealthReport.limitedKeys.length > 0
+                                  ? 'bg-amber-50 border-amber-200 text-amber-900 dark:bg-amber-950/40 dark:border-amber-500/40 dark:text-amber-200'
+                                  : 'bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-950/40 dark:border-emerald-500/35 dark:text-emerald-200'
+                            }`}
+                          >
+                            {poolHealthReport.reportText}
+                          </div>
+                        )}
 
                         <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 dark:bg-[#050c1d] rounded-lg border border-slate-200 dark:border-blue-500/20">
                           <button
@@ -1708,40 +3692,60 @@ export const VideoStudioPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Single Dominant Primary CTA */}
-          <button
-            type="submit"
-            disabled={isGenerating}
-            data-testid="generate-video-btn"
-            className="btn-modern-cta btn-modern-cta-green w-full bg-gradient-to-b from-[#25d366] via-[#1db954] to-[#15803d] disabled:opacity-60 text-white font-extrabold py-3.5 rounded-xl text-sm shadow-lg flex items-center justify-center gap-2 cursor-pointer"
-          >
-            {isGenerating ? (
-              <>
-                <RefreshCw className="w-4 h-4 animate-spin" />
-                <span className="tabular-nums">
-                  {queueProgress || 'Renderizando...'}{' '}
-                  {engineMode === 'local' ? `${renderPercent}%` : `${elapsedSeconds}s`}
-                </span>
-              </>
-            ) : (
-              <>
-                {engineMode === 'local' ? (
-                  <Film className="w-4 h-4" />
-                ) : (
-                  <Sparkles className="w-4 h-4" />
-                )}
-                <span>
-                  {engineMode === 'local'
-                    ? formatMode === 'both'
-                      ? `Gerar Pacote Duplo MP4 (${duration})`
-                      : `Gerar Vídeo MP4 (${formatMode} · ${duration})`
-                    : formatMode === 'both'
-                      ? `Gerar Pacote Duplo IA ${aiResolution.toUpperCase()} (${duration})`
-                      : `Gerar Vídeo IA ${aiResolution.toUpperCase()} (${formatMode} · ${duration})`}
-                </span>
-              </>
+          {/* Single Dominant Primary CTA + Add-to-Queue when busy */}
+          <div className="space-y-2">
+            <button
+              type="submit"
+              disabled={isGenerating}
+              data-testid="generate-video-btn"
+              className="btn-modern-cta btn-modern-cta-green w-full bg-gradient-to-b from-[#25d366] via-[#1db954] to-[#15803d] disabled:opacity-60 text-white font-extrabold py-3.5 rounded-xl text-sm shadow-lg flex items-center justify-center gap-2 cursor-pointer"
+            >
+              {isGenerating ? (
+                <>
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                  <span className="tabular-nums">
+                    {queueProgress || 'Renderizando...'}{' '}
+                    {engineMode === 'local' ? `${renderPercent}%` : `${elapsedSeconds}s`}
+                  </span>
+                </>
+              ) : (
+                <>
+                  {engineMode === 'local' ? (
+                    <Film className="w-4 h-4" />
+                  ) : (
+                    <Sparkles className="w-4 h-4" />
+                  )}
+                  <span>
+                    {engineMode === 'local'
+                      ? formatMode === 'both'
+                        ? `Gerar Pacote Duplo MP4 (${duration})`
+                        : `Gerar Vídeo MP4 (${formatMode} · ${duration})`
+                      : formatMode === 'both'
+                        ? `Gerar Pacote Duplo IA ${aiResolution.toUpperCase()} (${duration})`
+                        : `Gerar Vídeo IA ${aiResolution.toUpperCase()} (${formatMode} · ${duration})`}
+                  </span>
+                </>
+              )}
+            </button>
+
+            {isGenerating && photoDataUrl && (
+              <button
+                type="button"
+                data-testid="enqueue-another-video-btn"
+                onClick={() => {
+                  const traceId = createVideoTraceId('studio-queue');
+                  const targetRatios: VideoAspectRatio[] =
+                    formatMode === 'both' ? ['9:16', '16:9'] : [formatMode];
+                  const finalPrompt = buildTruckVideoPrompt(prompt, selectedPresetId);
+                  enqueueVideoRequest(targetRatios, finalPrompt, traceId);
+                }}
+                className="w-full py-2 px-3 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-[#1877f2] dark:border-blue-500/35 dark:bg-[#050c1d] dark:hover:bg-[#0b1836] dark:text-[#38bdf8] text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Adicionar Solicitação à Fila Persistente</span>
+              </button>
             )}
-          </button>
+          </div>
         </form>
 
         {/* Right Column: Cinema Monitor + Unified 3-Tab Action Dock */}
@@ -1764,8 +3768,17 @@ export const VideoStudioPage: React.FC = () => {
               className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-red-900 dark:bg-red-950/60 dark:border-red-500/45 dark:text-red-100 flex items-start gap-3"
             >
               <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
-              <div className="space-y-2 text-xs leading-relaxed w-full">
-                <div className="font-extrabold text-red-950 dark:text-white">Não foi possível gerar o vídeo</div>
+              <div className="space-y-2 text-xs leading-relaxed w-full min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-extrabold text-red-950 dark:text-white">
+                    Não foi possível gerar o vídeo
+                  </div>
+                  {lastErrorDiagnostic && (
+                    <span className="text-[10.5px] font-bold px-2 py-0.5 rounded bg-red-100 text-red-800 border border-red-200 dark:bg-red-900/60 dark:text-red-200 dark:border-red-500/40 tabular-nums">
+                      HTTP {lastErrorDiagnostic.statusCode} · {lastErrorDiagnostic.traceId}
+                    </span>
+                  )}
+                </div>
                 <p>{errorMessage}</p>
                 {lastFailoverTrail.length > 0 && (
                   <div className="text-[11px] text-red-700 dark:text-red-200/90 space-y-0.5">
@@ -1775,6 +3788,17 @@ export const VideoStudioPage: React.FC = () => {
                       </div>
                     ))}
                   </div>
+                )}
+                {lastErrorDiagnostic && (
+                  <GeminiErrorDiagnosticPanel
+                    diagnostic={lastErrorDiagnostic}
+                    onCopySuccess={() =>
+                      showToast('Diagnóstico copiado para a área de transferência.', 'info')
+                    }
+                    onCopyError={() => showToast('Não foi possível copiar o diagnóstico.', 'warning')}
+                    onExportReport={() => void handleExportDiagnosticReport()}
+                    exportingReport={exportingDiagnostic}
+                  />
                 )}
                 {engineMode === 'gemini' && photoDataUrl && (
                   <button
@@ -1790,36 +3814,34 @@ export const VideoStudioPage: React.FC = () => {
           )}
 
           {/* Crisp Cinema Monitor Stage */}
-          <div className="rounded-lg bg-[#030814] border border-slate-800 dark:border-blue-500/25 p-3 sm:p-4 flex items-center justify-center min-h-[340px]">
+          <div className="relative rounded-lg bg-[#030814] border border-slate-800 dark:border-blue-500/25 p-3 sm:p-4 flex flex-col items-center justify-center gap-3 min-h-[340px]">
+            <div
+              ref={liveCanvasHostRef}
+              aria-hidden={!(isGenerating && activeRenderAspect)}
+              className={
+                isGenerating && activeRenderAspect
+                  ? `w-full rounded-md overflow-hidden bg-black border border-blue-400/25 shadow-xl ${
+                      activeRenderAspect === '9:16'
+                        ? 'max-w-[140px] aspect-[9/16]'
+                        : 'max-w-[260px] aspect-video'
+                    }`
+                  : 'w-0 h-0 overflow-hidden opacity-0 pointer-events-none absolute'
+              }
+            />
             {isGenerating ? (
-              <div className="text-center space-y-3 py-8 max-w-sm w-full">
-                <RefreshCw className="w-8 h-8 text-[#38bdf8] animate-spin mx-auto" />
-                <div className="space-y-1.5">
-                  <h3 className="text-sm font-black text-white">
-                    {engineMode === 'local'
-                      ? `Renderizando MP4 ${resolution.toUpperCase()} com reflexos`
-                      : `Gerando vídeo IA ${aiResolution.toUpperCase()}`}
-                  </h3>
-                  <p className="text-xs text-slate-400">{queueProgress || 'Preparando quadros...'}</p>
-                  {engineMode === 'local' ? (
-                    <div className="space-y-1 pt-1">
-                      <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
-                        <div
-                          className="h-full bg-gradient-to-r from-[#25d366] to-[#38bdf8] transition-all duration-150"
-                          style={{ width: `${renderPercent}%` }}
-                        />
-                      </div>
-                      <div className="text-xs font-extrabold text-[#4ade80] tabular-nums">
-                        {renderPercent}% concluído
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="text-xs font-bold text-[#38bdf8] tabular-nums">
-                      {elapsedSeconds}s
-                    </div>
-                  )}
-                </div>
-              </div>
+              <VideoProcessingStatusBanner
+                engineMode={engineMode}
+                resolutionLabel={
+                  engineMode === 'local'
+                    ? resolution.toUpperCase()
+                    : aiResolution.toUpperCase()
+                }
+                queueProgress={queueProgress}
+                renderPercent={renderPercent}
+                elapsedSeconds={elapsedSeconds}
+                frameProgress={frameProgress}
+                lastGeminiLatencyMs={perfSummary.lastGeminiLatencyMs}
+              />
             ) : activeClip ? (
               <div
                 className={`w-full flex flex-col items-center space-y-3 ${
@@ -1914,6 +3936,27 @@ export const VideoStudioPage: React.FC = () => {
               </div>
             )}
           </div>
+
+          <VideoPerformanceMonitor
+            summary={perfSummary}
+            liveTelemetry={liveTelemetry}
+            onReset={() => setPerfSummary(INITIAL_VIDEO_PERFORMANCE_SUMMARY)}
+            onExportReport={() => void handleExportDiagnosticReport()}
+            exportingReport={exportingDiagnostic}
+          />
+
+          <VideoJobQueuePanel
+            jobs={queueState.jobs}
+            paused={queueState.paused}
+            resumedNoticeCount={resumedNoticeCount}
+            activeJobId={activeJobId}
+            onTogglePaused={handleToggleQueuePaused}
+            onCancelJob={handleCancelQueueJob}
+            onRetryJob={handleRetryQueueJob}
+            onRemoveJob={handleRemoveQueueJob}
+            onClearFinished={handleClearFinishedQueueJobs}
+            onDismissResumedNotice={() => setResumedNoticeCount(0)}
+          />
 
           {/* Unified 3-Tab Output Dock (Promo Kit · Facebook Export · Session & Cache) */}
           <div className="pt-2 border-t border-slate-200 dark:border-blue-500/20 space-y-4">

@@ -29,71 +29,56 @@ export const ThemeMiniPreviewSwatch: React.FC<{ themeId: CreativeThemeId; accent
   themeId,
   accent,
 }) => {
-  if (themeId === 'vitrine-clara') {
+  if (themeId === 'galeria-branca') {
     return (
-      <span className="w-10 h-11 rounded-lg border border-slate-300 shrink-0 flex flex-col justify-between p-1 overflow-hidden bg-[#f8fafc]">
+      <span className="w-9 h-10 rounded-md border border-slate-300 shrink-0 flex flex-col justify-between p-1 overflow-hidden bg-[#f7f7f5]">
+        <span className="w-1/2 h-0.5 rounded-full bg-slate-900 block" />
+        <span className="w-full h-5 rounded-[2px] bg-slate-200 border border-slate-300/70 block" />
+        <span className="space-y-0.5">
+          <span className="w-3/4 h-1 rounded-full bg-slate-900 block" />
+          <span className="w-1/2 h-0.5 rounded-full bg-slate-400 block" />
+        </span>
+      </span>
+    );
+  }
+
+  if (themeId === 'assinatura-grafite') {
+    return (
+      <span className="w-9 h-10 rounded-md border border-slate-700 shrink-0 flex flex-col overflow-hidden bg-[#0b0e14]">
+        <span className="w-full h-6 bg-slate-700/70 block" />
+        <span className="w-full h-[1.5px] block" style={{ backgroundColor: accent }} />
+        <span className="p-1 space-y-0.5 flex-1 flex flex-col justify-center">
+          <span className="w-3/4 h-1 rounded-full bg-white block" />
+          <span className="w-1/2 h-0.5 rounded-full bg-slate-400 block" />
+        </span>
+      </span>
+    );
+  }
+
+  if (themeId === 'estudio-livre') {
+    return (
+      <span className="w-9 h-10 rounded-md border border-dashed border-slate-500 shrink-0 flex flex-col justify-between p-1 overflow-hidden bg-[#06080c]">
         <span className="flex items-center justify-between">
-          <span className="w-1/2 h-1 rounded-full bg-slate-900 block" />
-          <span className="w-2 h-1 rounded-full block" style={{ backgroundColor: accent }} />
+          <span className="w-2.5 h-1 rounded-full bg-white/70 block" />
+          <span className="w-2 h-1 rounded-full border border-white/40 block" />
         </span>
-        <span className="w-full h-4 rounded-[3px] bg-slate-200 border border-slate-300 block" />
-        <span className="w-full h-2.5 rounded-[3px] bg-[#0f172a] flex items-center justify-between px-0.5">
-          <span className="w-3/5 h-1 rounded-full bg-white/90 block" />
-          <span className="w-1.5 h-1.5 rounded-[1px] bg-emerald-400 block" />
-        </span>
-      </span>
-    );
-  }
-
-  if (themeId === 'anuncio-oficial') {
-    return (
-      <span className="w-10 h-11 rounded-lg border border-orange-400/50 shrink-0 flex flex-col justify-between p-1 overflow-hidden bg-gradient-to-b from-[#020617] via-[#07163b] to-[#01030a]">
-        <span className="w-full h-1 rounded-sm bg-orange-500 border-b border-yellow-300 block" />
-        <span className="w-full h-3.5 rounded-[2px] bg-blue-950 border border-orange-400/60 block" />
-        <span className="grid grid-cols-3 gap-0.5">
-          <span className="h-1.5 rounded-[1px] bg-orange-400/80 border border-orange-400/50" />
-          <span className="h-1.5 rounded-[1px] bg-orange-400/60 border border-orange-400/50" />
-          <span className="h-1.5 rounded-[1px] bg-orange-400/80 border border-orange-400/50" />
-        </span>
+        <span className="w-3/4 h-1.5 rounded-[1px] border border-amber-400/70 self-center block" />
         <span className="space-y-0.5">
-          <span className="w-full h-1 rounded-[2px] bg-orange-500 block" />
-          <span className="w-full h-1 rounded-full bg-emerald-400 block" />
+          <span className="w-2/3 h-1 rounded-full bg-white block" />
+          <span className="w-1/2 h-0.5 rounded-full block" style={{ backgroundColor: accent }} />
         </span>
       </span>
     );
   }
 
-  if (themeId === 'supremo-concessionaria') {
-    return (
-      <span className="w-10 h-11 rounded-lg border border-yellow-400/50 shrink-0 flex flex-col justify-between p-1 overflow-hidden bg-gradient-to-b from-[#020617] via-[#051336] to-[#01040f]">
-        <span className="w-full h-1 rounded-sm bg-yellow-400 border-b border-white block" />
-        <span className="w-full h-3.5 rounded-[2px] bg-blue-900/90 border border-yellow-400/60 block" />
-        <span className="grid grid-cols-3 gap-0.5">
-          <span className="h-1.5 rounded-[1px] bg-sky-400/80 border border-yellow-400/50" />
-          <span className="h-1.5 rounded-[1px] bg-sky-400/60 border border-yellow-400/50" />
-          <span className="h-1.5 rounded-[1px] bg-sky-400/80 border border-yellow-400/50" />
-        </span>
-        <span className="space-y-0.5">
-          <span className="w-full h-1 rounded-[2px] bg-yellow-400 block" />
-          <span className="w-full h-1 rounded-full bg-emerald-400 block" />
-        </span>
-      </span>
-    );
-  }
-
-  // concessionaria-ouro
+  // showroom-obsidian
   return (
-    <span className="w-10 h-11 rounded-lg border border-blue-400/35 shrink-0 flex flex-col justify-between p-1 overflow-hidden bg-gradient-to-b from-[#06183f] via-[#0c2d6b] to-[#041028]">
-      <span className="w-full h-1 rounded-sm bg-white/90 border-b border-amber-400/70 block" />
-      <span className="w-full h-3.5 rounded-[2px] bg-sky-300/75 border border-white/25 block" />
-      <span className="grid grid-cols-3 gap-0.5">
-        <span className="h-1.5 rounded-[1px] bg-sky-300/65 border border-amber-400/70" />
-        <span className="h-1.5 rounded-[1px] bg-sky-300/55 border border-amber-400/70" />
-        <span className="h-1.5 rounded-[1px] bg-sky-300/65 border border-amber-400/70" />
-      </span>
+    <span className="w-9 h-10 rounded-md border border-slate-700 shrink-0 flex flex-col justify-between p-1 overflow-hidden bg-gradient-to-b from-[#161c26] via-[#0d1118] to-[#05070a]">
+      <span className="w-1/2 h-0.5 rounded-full bg-white/75 block" />
       <span className="space-y-0.5">
-        <span className="w-full h-1 rounded-[2px] block" style={{ backgroundColor: accent }} />
-        <span className="w-full h-1 rounded-full bg-[#22c55e] block" />
+        <span className="w-2.5 h-[1.5px] block" style={{ backgroundColor: accent }} />
+        <span className="w-4/5 h-1 rounded-full bg-white block" />
+        <span className="w-1/2 h-1 rounded-full block" style={{ backgroundColor: accent }} />
       </span>
     </span>
   );

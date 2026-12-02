@@ -30,7 +30,7 @@ import {
   safeStorageRead,
 } from '../utils/memoryOptimization';
 import { createIdleStorageWriter, IdleStorageWriter } from '../utils/performanceUtils';
-import { prefetchRoute } from '../utils/routePrefetch';
+import { prefetchRoute, recordRouteClick } from '../utils/routePrefetch';
 import {
   getAccessMode,
   getRolePermissions,
@@ -62,6 +62,16 @@ import {
   computeCatalogSignature,
 } from '../utils/supabaseCatalogCache';
 import {
+  type PriceWatchItem,
+  type PriceDropAlert,
+  togglePriceWatchList,
+  reconcilePriceWatchesWithCatalog,
+  markPriceAlertRead as markAlertReadPure,
+  markAllPriceAlertsRead as markAllAlertsReadPure,
+  dismissPriceAlert as dismissAlertPure,
+  getUnreadPriceAlertsCount,
+} from '../utils/priceAlerts';
+import {
   fetchBroadcastState,
   persistCampaignApi,
   deleteCampaignApi,
@@ -73,6 +83,11 @@ import {
   DEFAULT_ADSENSE_SETTINGS,
   validateAdSenseSettings,
 } from '../utils/adSenseSlots';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import {
+  loadOfflineCatalogListings,
+  saveOfflineCatalogListings,
+} from '../utils/offlineCatalogDb';
 
 export interface Toast {
   id: string;
@@ -109,6 +124,14 @@ export interface SupabaseCatalogMeta {
   availableTables: DiscoveredSupabaseTable[];
   lastSyncedAt?: string;
   error?: string;
+}
+
+export interface OfflineCatalogState {
+  isOnline: boolean;
+  usingOfflineCache: boolean;
+  cachedCount: number;
+  lastCachedAt?: string;
+  source?: 'supabase' | 'local';
 }
 
 const SUPABASE_CATALOG_PREFS_KEY = 'cv_supabase_catalog_prefs_v1';
@@ -187,7 +210,7 @@ interface ToastContextType {
 }
 
 interface NavigateActionsContextType {
-  navigate: (route: string) => void;
+  navigate: (route: string, options?: { skipClickTracking?: boolean }) => void;
   prefetch: (route: string) => void;
 }
 
@@ -226,6 +249,13 @@ interface AppContextType {
   activatePlanForCurrentUser: (plan: PlanItem) => void;
   favorites: string[];
   toggleFavorite: (truckId: string) => void;
+  priceWatches: PriceWatchItem[];
+  priceAlerts: PriceDropAlert[];
+  unreadPriceAlertsCount: number;
+  togglePriceWatch: (truckId: string) => void;
+  markPriceAlertRead: (alertId: string) => void;
+  markAllPriceAlertsRead: () => void;
+  dismissPriceAlert: (alertId: string) => void;
   savedSearches: { id: string; termo: string; filtros: any; created_at?: string }[];
   saveSearch: (termo: string, filtros: any) => void;
   removeSavedSearch: (id: string) => void;
@@ -259,6 +289,7 @@ interface AppContextType {
   deleteValuationLetter: (id: string) => void;
   supabaseTestSession: SupabaseTestSession | null;
   supabaseCatalogMeta: SupabaseCatalogMeta;
+  offlineCatalogState: OfflineCatalogState;
   refreshSupabaseCatalog: (options?: {
     listingsTable?: string;
     imagesTable?: string;
@@ -276,7 +307,7 @@ interface AppContextType {
   showToast: (message: string, type?: 'success' | 'error' | 'info' | 'warning') => void;
   removeToast: (id: string) => void;
   activeRoute: string;
-  navigate: (route: string) => void;
+  navigate: (route: string, options?: { skipClickTracking?: boolean }) => void;
   prefetch: (route: string) => void;
   darkMode: boolean;
   setDarkMode: (val: boolean) => void;
@@ -347,6 +378,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
   const [favorites, setFavorites] = useState<string[]>(() =>
     safeStorageRead(storage, 'cv_favorites', [])
+  );
+  const [priceWatches, setPriceWatches] = useState<PriceWatchItem[]>(() =>
+    pruneBoundedList(safeStorageRead(storage, 'cv_price_watches_v1', []), STORAGE_LIMITS.priceWatches)
+  );
+  const [priceAlerts, setPriceAlerts] = useState<PriceDropAlert[]>(() =>
+    pruneBoundedList(safeStorageRead(storage, 'cv_price_alerts_v1', []), STORAGE_LIMITS.priceAlerts)
   );
   const [savedSearches, setSavedSearches] = useState<{ id: string; termo: string; filtros: any; created_at?: string }[]>(() =>
     pruneBoundedList(safeStorageRead(storage, 'cv_saved_searches', []), STORAGE_LIMITS.savedSearches)
@@ -438,6 +475,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     computeCatalogSignature(initialCatalogBootRef.current?.trucks ?? [])
   );
   const lastSupabaseCacheSigRef = useRef<string>('');
+  const lastIdbCatalogSigRef = useRef<string>('');
+  const liveCatalogLoadedRef = useRef<boolean>(false);
+  const isOnline = useOnlineStatus();
+  const prevOnlineRef = useRef<boolean>(isOnline);
+  const [offlineCacheMeta, setOfflineCacheMeta] = useState<{
+    usingOfflineCache: boolean;
+    cachedCount: number;
+    lastCachedAt?: string;
+    source?: 'supabase' | 'local';
+  }>(() => ({
+    usingOfflineCache: !isOnline,
+    cachedCount: initialCatalogBootRef.current?.trucks.length ?? 0,
+    source: initialCatalogBootRef.current?.fromSupabaseCache ? 'supabase' : 'local',
+  }));
   const viewedTruckIdsRef = useRef<Set<string>>(new Set());
   const preSupabaseSnapshotRef = useRef<{
     user: UserProfile | null;
@@ -566,10 +617,106 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     storageWriterRef.current?.enqueue('cv_trucks_v2', trucks);
   }, [trucks]);
 
+  // Hydrate latest loaded catalog from IndexedDB on boot (enables full offline browsing)
+  useEffect(() => {
+    let active = true;
+    void loadOfflineCatalogListings().then((snapshot) => {
+      if (!active || snapshot.listings.length === 0) return;
+
+      const meta = snapshot.meta;
+      setOfflineCacheMeta((prev) => ({
+        ...prev,
+        cachedCount: snapshot.listings.length,
+        lastCachedAt: meta?.savedAt ?? prev.lastCachedAt,
+        source: meta?.source ?? prev.source,
+        usingOfflineCache: !navigator.onLine ? true : prev.usingOfflineCache,
+      }));
+
+      // Apply IndexedDB listings if live network sync hasn't completed yet and IndexedDB is richer or offline
+      if (!liveCatalogLoadedRef.current) {
+        const shouldHydrateFromIdb =
+          !navigator.onLine ||
+          (meta?.source === 'supabase' &&
+            snapshot.listings.length >= trucksRef.current.length) ||
+          trucksRef.current.length === 0;
+
+        if (shouldHydrateFromIdb) {
+          const nextSig = computeCatalogSignature(snapshot.listings);
+          if (nextSig !== lastCatalogSignatureRef.current) {
+            lastCatalogSignatureRef.current = nextSig;
+            lastIdbCatalogSigRef.current = nextSig;
+            startTransition(() => {
+              setTrucks(snapshot.listings);
+            });
+          }
+          if (meta?.source === 'supabase') {
+            startTransition(() => {
+              setSupabaseCatalogMeta((prev) => ({
+                ...prev,
+                source: 'supabase',
+                configured: true,
+                loading: false,
+                host: meta.host ?? prev.host,
+                listingsTable: meta.listingsTable ?? prev.listingsTable,
+                imagesTable: meta.imagesTable ?? prev.imagesTable,
+                totalCount: meta.totalCount,
+                loadedCount: snapshot.listings.length,
+                lastSyncedAt: meta.savedAt ?? prev.lastSyncedAt,
+              }));
+            });
+          }
+        }
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Automatically persist the latest loaded catalog listings to IndexedDB (debounced off main thread)
+  useEffect(() => {
+    if (!hydratedRef.current || trucks.length === 0) return;
+    const sig = computeCatalogSignature(trucks);
+    if (sig === lastIdbCatalogSigRef.current) return;
+
+    const timer = setTimeout(() => {
+      const meta = supabaseCatalogMetaRef.current;
+      void saveOfflineCatalogListings(trucks, {
+        source: meta.source,
+        listingsTable: meta.listingsTable,
+        imagesTable: meta.imagesTable,
+        host: meta.host,
+        totalCount: Math.max(meta.totalCount || 0, trucks.length),
+      }).then((saved) => {
+        if (!saved) return;
+        lastIdbCatalogSigRef.current = sig;
+        setOfflineCacheMeta((prev) => ({
+          ...prev,
+          cachedCount: saved.itemCount,
+          lastCachedAt: saved.savedAt,
+          source: saved.source,
+        }));
+      });
+    }, 250);
+
+    return () => clearTimeout(timer);
+  }, [trucks]);
+
   useEffect(() => {
     if (!hydratedRef.current) return;
     storageWriterRef.current?.enqueue('cv_favorites', favorites);
   }, [favorites]);
+
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    storageWriterRef.current?.enqueue('cv_price_watches_v1', priceWatches);
+  }, [priceWatches]);
+
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    storageWriterRef.current?.enqueue('cv_price_alerts_v1', priceAlerts);
+  }, [priceAlerts]);
 
   useEffect(() => {
     if (!hydratedRef.current) return;
@@ -639,16 +786,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [removeToast]
   );
 
-  const navigate = useCallback((route: string) => {
-    prefetchRoute(route);
-    if (window.location.pathname + window.location.search !== route) {
-      window.history.pushState({}, '', route);
-    }
-    startTransition(() => {
-      setActiveRoute(route);
-    });
-    window.scrollTo(0, 0);
-  }, []);
+  const navigate = useCallback(
+    (route: string, options?: { skipClickTracking?: boolean }) => {
+      prefetchRoute(route);
+      if (!options?.skipClickTracking) {
+        recordRouteClick(route);
+      }
+      if (window.location.pathname + window.location.search !== route) {
+        window.history.pushState({}, '', route);
+      }
+      startTransition(() => {
+        setActiveRoute(route);
+      });
+      window.scrollTo(0, 0);
+    },
+    []
+  );
 
   const logout = useCallback(() => {
     const prevName = currentUserRef.current?.nome;
@@ -666,7 +819,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       path === '/anunciar' ||
       path === '/animar-video'
     ) {
-      navigate('/');
+      navigate('/', { skipClickTracking: true });
     }
   }, [navigate, recordAudit, showToast]);
 
@@ -888,6 +1041,93 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
     },
     [navigate, showToast]
+  );
+
+  const priceWatchesRef = useRef<PriceWatchItem[]>(priceWatches);
+  priceWatchesRef.current = priceWatches;
+  const priceAlertsRef = useRef<PriceDropAlert[]>(priceAlerts);
+  priceAlertsRef.current = priceAlerts;
+
+  const togglePriceWatch = useCallback(
+    (truckId: string) => {
+      const targetTruck = trucksRef.current.find((t) => t.id === truckId);
+      if (!targetTruck) return;
+
+      const { watches: nextWatches, action } = togglePriceWatchList(
+        priceWatchesRef.current,
+        targetTruck,
+        new Date().toISOString(),
+        STORAGE_LIMITS.priceWatches
+      );
+      setPriceWatches(nextWatches);
+
+      if (action === 'added') {
+        showToast(
+          `Monitorando preço de ${targetTruck.titulo}! Você receberá um alerta se o valor cair.`,
+          'success'
+        );
+      } else {
+        showToast(`Monitoramento de preço desativado para ${targetTruck.titulo}.`, 'info');
+      }
+    },
+    [showToast]
+  );
+
+  const markPriceAlertRead = useCallback((alertId: string) => {
+    setPriceAlerts((prev) => markAlertReadPure(prev, alertId));
+  }, []);
+
+  const markAllPriceAlertsRead = useCallback(() => {
+    setPriceAlerts((prev) => markAllAlertsReadPure(prev));
+  }, []);
+
+  const dismissPriceAlert = useCallback((alertId: string) => {
+    setPriceAlerts((prev) => dismissAlertPure(prev, alertId));
+  }, []);
+
+  // Reconcile monitored trucks against live/edited catalog prices to fire visual & panel alerts
+  useEffect(() => {
+    if (priceWatchesRef.current.length === 0 || trucks.length === 0) return;
+
+    const result = reconcilePriceWatchesWithCatalog({
+      watches: priceWatchesRef.current,
+      existingAlerts: priceAlertsRef.current,
+      trucks,
+      maxAlerts: STORAGE_LIMITS.priceAlerts,
+    });
+
+    if (!result.changed) return;
+
+    setPriceWatches(result.watches);
+    if (result.newlyTriggered.length > 0) {
+      setPriceAlerts(result.alerts);
+      const firstAlert = result.newlyTriggered[0];
+      const brl = new Intl.NumberFormat('pt-BR', {
+        style: 'currency',
+        currency: 'BRL',
+        maximumFractionDigits: 0,
+      });
+      if (result.newlyTriggered.length === 1) {
+        showToast(
+          `Baixa de preço! ${firstAlert.titulo} caiu de ${brl.format(firstAlert.previous_preco)} para ${brl.format(firstAlert.new_preco)} (-${firstAlert.drop_percent}%).`,
+          'success'
+        );
+      } else {
+        showToast(
+          `${result.newlyTriggered.length} veículos monitorados tiveram redução de preço! Confira no painel.`,
+          'success'
+        );
+      }
+      recordAudit(
+        'ALERTA_QUEDA_PRECO',
+        `${result.newlyTriggered.length} alerta(s) de redução de preço gerado(s): ${firstAlert.titulo}`
+      );
+    }
+  }, [trucks, recordAudit, showToast]);
+
+  const unreadPriceAlertsCount = useMemo(
+    () => getUnreadPriceAlertsCount(priceAlerts),
+    [priceAlerts]
   );
 
   const saveSearch = useCallback(
@@ -1364,8 +1604,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ensurePreconnect(resp.host);
       }
 
+      if (!resp.offlineCache) {
+        liveCatalogLoadedRef.current = true;
+      }
+
+      if (resp.offlineCache) {
+        if (resp.listings.length > 0) {
+          const nextSig = computeCatalogSignature(resp.listings);
+          if (nextSig !== lastCatalogSignatureRef.current) {
+            lastCatalogSignatureRef.current = nextSig;
+            lastIdbCatalogSigRef.current = nextSig;
+            startTransition(() => {
+              setTrucks(resp.listings);
+            });
+          }
+        }
+        startTransition(() => {
+          setOfflineCacheMeta((prev) => ({
+            usingOfflineCache: true,
+            cachedCount: resp.listings.length > 0 ? resp.listings.length : Math.max(prev.cachedCount, trucksRef.current.length),
+            lastCachedAt: resp.cachedAt ?? prev.lastCachedAt,
+            source: resp.source === 'supabase' ? 'supabase' : prev.source ?? 'local',
+          }));
+          setSupabaseCatalogMeta((prev) => ({
+            ...prev,
+            loading: false,
+            error: resp.listings.length > 0 ? undefined : resp.error,
+          }));
+        });
+        return {
+          ok: resp.listings.length > 0,
+          count: resp.listings.length,
+          error: resp.listings.length > 0 ? undefined : resp.error,
+        };
+      }
+
       if (!resp.supabaseConfigured) {
         startTransition(() => {
+          setOfflineCacheMeta((prev) => ({
+            ...prev,
+            usingOfflineCache: false,
+          }));
           setSupabaseCatalogMeta({
             source: 'local',
             configured: false,
@@ -1435,6 +1714,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       startTransition(() => {
+        setOfflineCacheMeta((prev) => ({
+          ...prev,
+          usingOfflineCache: false,
+          cachedCount: supabaseListings.length > 0 ? supabaseListings.length : prev.cachedCount,
+          source: 'supabase',
+        }));
         setSupabaseCatalogMeta({
           source: 'supabase',
           configured: true,
@@ -1478,6 +1763,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void refreshSupabaseCatalog({ silent: true });
   }, [refreshSupabaseCatalog]);
 
+  // Reflect offline state immediately and re-sync when connectivity returns
+  useEffect(() => {
+    if (!isOnline) {
+      setOfflineCacheMeta((prev) => ({ ...prev, usingOfflineCache: true }));
+    } else if (!prevOnlineRef.current && isOnline) {
+      void refreshSupabaseCatalog({ silent: true });
+    }
+    prevOnlineRef.current = isOnline;
+  }, [isOnline, refreshSupabaseCatalog]);
+
   const clearSupabaseTestImport = useCallback(() => {
     const snap = preSupabaseSnapshotRef.current;
     if (snap) {
@@ -1509,6 +1804,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const favoritesContextValue = useMemo<FavoritesContextType>(
     () => ({ favorites, favoriteSet, toggleFavorite }),
     [favorites, favoriteSet, toggleFavorite]
+  );
+
+  const offlineCatalogState = useMemo<OfflineCatalogState>(
+    () => ({
+      isOnline,
+      usingOfflineCache: !isOnline || offlineCacheMeta.usingOfflineCache,
+      cachedCount: offlineCacheMeta.cachedCount,
+      lastCachedAt: offlineCacheMeta.lastCachedAt,
+      source: offlineCacheMeta.source,
+    }),
+    [isOnline, offlineCacheMeta]
   );
 
   const isAuthenticated = Boolean(currentUser);
@@ -1566,6 +1872,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       activatePlanForCurrentUser,
       favorites,
       toggleFavorite,
+      priceWatches,
+      priceAlerts,
+      unreadPriceAlertsCount,
+      togglePriceWatch,
+      markPriceAlertRead,
+      markAllPriceAlertsRead,
+      dismissPriceAlert,
       savedSearches,
       saveSearch,
       removeSavedSearch,
@@ -1597,6 +1910,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       deleteValuationLetter,
       supabaseTestSession,
       supabaseCatalogMeta,
+      offlineCatalogState,
       refreshSupabaseCatalog,
       importSupabaseProfileForTest,
       clearSupabaseTestImport,
@@ -1633,6 +1947,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       activatePlanForCurrentUser,
       favorites,
       toggleFavorite,
+      priceWatches,
+      priceAlerts,
+      unreadPriceAlertsCount,
+      togglePriceWatch,
+      markPriceAlertRead,
+      markAllPriceAlertsRead,
+      dismissPriceAlert,
       savedSearches,
       saveSearch,
       removeSavedSearch,
@@ -1664,6 +1985,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       deleteValuationLetter,
       supabaseTestSession,
       supabaseCatalogMeta,
+      offlineCatalogState,
       refreshSupabaseCatalog,
       importSupabaseProfileForTest,
       clearSupabaseTestImport,

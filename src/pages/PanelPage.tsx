@@ -28,6 +28,11 @@ import {
   Truck,
   Bookmark,
   Play,
+  Bell,
+  BellRing,
+  TrendingDown,
+  Check,
+  X,
 } from 'lucide-react';
 import {
   Icon3DCaminhoes,
@@ -67,6 +72,13 @@ export const PanelPage: React.FC = () => {
     favorites,
     savedSearches,
     removeSavedSearch,
+    priceWatches,
+    priceAlerts,
+    unreadPriceAlertsCount,
+    togglePriceWatch,
+    markPriceAlertRead,
+    markAllPriceAlertsRead,
+    dismissPriceAlert,
     chatMessages,
     siteSettings,
     showToast,
@@ -173,6 +185,13 @@ export const PanelPage: React.FC = () => {
     }
   };
 
+  const scrollToPriceAlerts = () => {
+    const el = document.getElementById('alertas-preco');
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
   const totalViews = myTrucks.reduce((acc, t) => acc + t.views, 0);
   const totalWhatsapp = myTrucks.reduce((acc, t) => acc + t.cliques_whatsapp, 0);
 
@@ -237,6 +256,29 @@ export const PanelPage: React.FC = () => {
           <p className="text-sm text-slate-600 dark:text-slate-100 font-medium max-w-2xl">
             {permissions.panelSubtitle}
           </p>
+          {(unreadPriceAlertsCount > 0 || priceWatches.length > 0) && (
+            <button
+              type="button"
+              data-testid="panel-price-alerts-jump-btn"
+              onClick={scrollToPriceAlerts}
+              className={`mt-1 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-extrabold border cursor-pointer transition ${
+                unreadPriceAlertsCount > 0
+                  ? 'bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/20 dark:hover:bg-emerald-500/30 border-emerald-400 text-emerald-800 dark:text-emerald-200'
+                  : 'bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 border-amber-300 dark:border-amber-400/40 text-amber-800 dark:text-[#fde047]'
+              }`}
+            >
+              {unreadPriceAlertsCount > 0 ? (
+                <TrendingDown className="w-3.5 h-3.5" />
+              ) : (
+                <BellRing className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {unreadPriceAlertsCount > 0
+                  ? `${unreadPriceAlertsCount} alerta(s) de redução de preço`
+                  : `${priceWatches.length} caminhão(ões) com preço monitorado`}
+              </span>
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -434,6 +476,29 @@ export const PanelPage: React.FC = () => {
           <ArrowRight className="w-5 h-5 text-[#1877f2] dark:text-[#38bdf8] group-hover:translate-x-1 transition-transform shrink-0 relative z-10" />
         </button>
 
+        <button
+          type="button"
+          data-testid="panel-card-laboratorio-ia"
+          onClick={() => navigate('/painel/estudio-ia')}
+          onPointerEnter={() => prefetch('/painel/estudio-ia')}
+          className="btn-modern-cat text-left bg-white dark:bg-[#0b162f] p-5 rounded-3xl border border-amber-300/80 dark:border-amber-400/35 shadow-sm flex items-center justify-between gap-3 group cursor-pointer"
+        >
+          <div className="flex items-center gap-3.5 relative z-10 min-w-0">
+            <div className="w-14 h-14 rounded-2xl bg-slate-950 dark:bg-white/10 text-amber-400 flex items-center justify-center shrink-0">
+              <Sparkles className="w-6 h-6" />
+            </div>
+            <div className="space-y-0.5 min-w-0">
+              <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white text-crisp group-hover:text-amber-700 dark:group-hover:text-[#fde047] transition-colors truncate">
+                Laboratório Visual IA
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-200 font-medium">
+                Analisa a foto real, cria 3 versões únicas e edita por chat estilo Gemini
+              </p>
+            </div>
+          </div>
+          <ArrowRight className="w-5 h-5 text-amber-600 dark:text-[#fde047] group-hover:translate-x-1 transition-transform shrink-0 relative z-10" />
+        </button>
+
         {permissions.canPublishListings && (
           <button
             type="button"
@@ -597,6 +662,201 @@ export const PanelPage: React.FC = () => {
           <ArrowRight className="w-5 h-5 text-slate-500 dark:text-slate-200 group-hover:text-[#1d4ed8] dark:group-hover:text-[#fde047] group-hover:translate-x-1 transition-transform shrink-0 relative z-10" />
         </button>
       </div>
+
+      {/* Price Drop Alerts & Monitored Trucks Section */}
+      <section
+        id="alertas-preco"
+        aria-label="Alertas de redução de preço e veículos monitorados"
+        data-testid="panel-price-alerts-section"
+        className="bg-white dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/30 rounded-3xl p-6 space-y-5 shadow-sm dark:shadow-lg"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-blue-500/20">
+          <div className="space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white flex items-center gap-2">
+                <BellRing className="w-5 h-5 text-emerald-600 dark:text-[#4ade80]" />
+                Alertas de Queda de Preço ({priceAlerts.length})
+              </h2>
+              {unreadPriceAlertsCount > 0 && (
+                <span
+                  data-testid="panel-price-alerts-unread-badge"
+                  className="px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-black"
+                >
+                  {unreadPriceAlertsCount} novo(s)
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300">
+              Acompanhe caminhões monitorados e receba avisos imediatos quando o anunciante reduzir o preço.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {unreadPriceAlertsCount > 0 && (
+              <button
+                type="button"
+                data-testid="panel-mark-all-price-alerts-read-btn"
+                onClick={markAllPriceAlertsRead}
+                className="px-3.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 border border-emerald-300 dark:border-emerald-500/35 text-xs font-extrabold text-emerald-800 dark:text-emerald-200 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Check className="w-3.5 h-3.5" /> Marcar todos como lidos
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => navigate('/caminhoes')}
+              className="px-4 py-2 rounded-xl bg-slate-50 dark:bg-[#050c1d] hover:bg-blue-50 dark:hover:bg-[#0b1836] border border-slate-300 dark:border-blue-500/30 text-xs font-extrabold text-[#1877f2] dark:text-[#38bdf8] inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              Explorar Estoque <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {priceAlerts.length === 0 && priceWatches.length === 0 ? (
+          <div className="bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/20 rounded-2xl p-6 text-center space-y-2">
+            <Bell className="w-7 h-7 text-amber-500 mx-auto" />
+            <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
+              Você ainda não está monitorando nenhum caminhão.
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Abra qualquer anúncio e clique em “Monitorar Preço” para ser avisado quando o valor baixar.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-5">
+            {priceAlerts.length > 0 && (
+              <div className="space-y-2.5">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-700 dark:text-[#4ade80]">
+                  Reduções Detectadas
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {priceAlerts.map((alert) => (
+                    <div
+                      key={alert.id}
+                      data-testid={`panel-price-alert-${alert.id}`}
+                      className={`rounded-2xl p-4 border flex flex-col justify-between gap-3 ${
+                        alert.read
+                          ? 'bg-slate-50 dark:bg-[#050c1d] border-slate-200 dark:border-blue-500/25'
+                          : 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-400 dark:border-emerald-400/50'
+                      }`}
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="text-sm font-extrabold text-slate-900 dark:text-white line-clamp-1">
+                            {alert.titulo}
+                          </span>
+                          {!alert.read && (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black shrink-0">
+                              Novo
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="line-through text-slate-500 dark:text-slate-400">
+                            {formatBRL(alert.previous_preco)}
+                          </span>
+                          <span className="font-black text-emerald-700 dark:text-[#4ade80]">
+                            {formatBRL(alert.new_preco)}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 text-[11px] font-extrabold">
+                            -{formatBRL(alert.drop_amount)} (-{alert.drop_percent}%)
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-200/80 dark:border-blue-500/15">
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/caminhoes/${alert.truck_id}`)}
+                          className="px-3 py-1.5 rounded-xl bg-[#1877f2] hover:bg-[#0f5fc8] text-white text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" /> Ver Anúncio
+                        </button>
+                        {!alert.read && (
+                          <button
+                            type="button"
+                            onClick={() => markPriceAlertRead(alert.id)}
+                            className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#0b1836] border border-emerald-300 dark:border-emerald-500/35 text-emerald-800 dark:text-emerald-200 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Check className="w-3.5 h-3.5" /> Lido
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          aria-label={`Remover alerta de ${alert.titulo}`}
+                          onClick={() => dismissPriceAlert(alert.id)}
+                          className="px-2.5 py-1.5 rounded-xl bg-red-50 dark:bg-red-500/15 hover:bg-red-100 dark:hover:bg-red-500/30 border border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-300 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" /> Remover
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {priceWatches.length > 0 && (
+              <div className="space-y-2.5">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-300">
+                  Caminhões Monitorados ({priceWatches.length})
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                  {priceWatches.map((watch) => {
+                    const liveTruck = trucks.find((t) => t.id === watch.truck_id);
+                    const currentPrice = liveTruck?.preco ?? watch.last_seen_preco;
+                    const droppedFromBaseline =
+                      watch.baseline_preco > 0 && currentPrice < watch.baseline_preco;
+
+                    return (
+                      <div
+                        key={watch.truck_id}
+                        data-testid={`panel-price-watch-${watch.truck_id}`}
+                        className="bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/25 rounded-2xl p-4 flex flex-col justify-between gap-3"
+                      >
+                        <div className="space-y-1.5">
+                          <div className="text-sm font-extrabold text-slate-900 dark:text-white line-clamp-1">
+                            {liveTruck?.titulo || watch.titulo}
+                          </div>
+                          <div className="text-xs text-slate-600 dark:text-slate-300 flex flex-wrap items-center gap-2">
+                            <span>Inicial: {formatBRL(watch.baseline_preco)}</span>
+                            <span>·</span>
+                            <span
+                              className={`font-extrabold ${
+                                droppedFromBaseline
+                                  ? 'text-emerald-700 dark:text-[#4ade80]'
+                                  : 'text-slate-900 dark:text-white'
+                              }`}
+                            >
+                              Atual: {formatBRL(currentPrice)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-blue-500/15">
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/caminhoes/${watch.truck_id}`)}
+                            className="px-3 py-1.5 rounded-xl bg-[#1877f2] hover:bg-[#0f5fc8] text-white text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" /> Abrir
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => togglePriceWatch(watch.truck_id)}
+                            className="px-3 py-1.5 rounded-xl bg-slate-200/80 dark:bg-slate-800 hover:bg-red-100 dark:hover:bg-red-500/25 text-slate-700 dark:text-slate-200 hover:text-red-700 dark:hover:text-red-200 text-xs font-bold cursor-pointer"
+                          >
+                            Parar
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
 
       {/* Buscas Salvas Management Section */}
       <section

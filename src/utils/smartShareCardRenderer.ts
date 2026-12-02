@@ -8,15 +8,9 @@ import {
   DEFAULT_BRAND_STICKER_LOGO_URL,
   dedupePosterSpecItems,
   loadCreativeImage,
-  parseSpecCardItem,
-  splitBrandWordmark,
   splitImpactHeadline,
-  splitPriceDisplay,
 } from './socialCreativeStudio';
-import {
-  drawConcessionariaVitrinePoster,
-  type VitrineSpecEntry,
-} from './concessionariaVitrineRenderer';
+import { drawMinimalistPremiumPoster } from './themes/minimalistPremiumRenderer';
 
 export interface ShareCardRenderOptions {
   imageSrc: string;
@@ -63,63 +57,7 @@ function loadQrImageCached(url: string): Promise<HTMLImageElement | null> {
   return task;
 }
 
-function mapRawSpecsToVitrineEntries(
-  rawSpecs: readonly string[],
-  locationFallback: string
-): VitrineSpecEntry[] {
-  const entries: VitrineSpecEntry[] = [];
-  const seenText = new Set<string>();
-
-  for (const raw of rawSpecs) {
-    const clean = (raw || '').trim();
-    if (!clean) continue;
-    const parsed = parseSpecCardItem(clean);
-
-    let icon: VitrineSpecEntry['icon'] = parsed.icon;
-    let text = clean;
-    let subtext: string | undefined;
-
-    if (parsed.icon === 'location' && parsed.label && parsed.value) {
-      text = parsed.label;
-      subtext = parsed.value;
-    } else if (parsed.icon === 'speed' && parsed.value) {
-      text = `${parsed.value} km`;
-    } else if (
-      (parsed.icon === 'gear' || parsed.icon === 'axle') &&
-      parsed.value &&
-      /^\d\s*x\s*\d$/i.test(parsed.value)
-    ) {
-      icon = 'axle';
-      text = parsed.value.toLowerCase();
-    }
-
-    const dedupeKey = `${text}|${subtext || ''}`.toLowerCase();
-    if (seenText.has(dedupeKey)) continue;
-    seenText.add(dedupeKey);
-    entries.push({ icon, text, subtext });
-    if (entries.length >= 4) break;
-  }
-
-  // Guarantee location appears cleanly as final column if missing
-  if (
-    locationFallback.trim() &&
-    !entries.some((e) => e.icon === 'location')
-  ) {
-    const normalizedLoc = locationFallback.replace(/\s*-\s*/, '/').trim();
-    const parsedLoc = parseSpecCardItem(normalizedLoc);
-    const locEntry: VitrineSpecEntry =
-      parsedLoc.icon === 'location' && parsedLoc.label && parsedLoc.value
-        ? { icon: 'location', text: parsedLoc.label, subtext: parsedLoc.value }
-        : { icon: 'location', text: normalizedLoc };
-    if (entries.length >= 4) {
-      entries[3] = locEntry;
-    } else {
-      entries.push(locEntry);
-    }
-  }
-
-  return entries.slice(0, 4);
-}
+// Legacy VitrineSpecEntry mapper removed — Minimalist Premium renders clean unboxed specs directly.
 
 function wrapTextLines(
   ctx: CanvasRenderingContext2D,
@@ -196,22 +134,24 @@ export async function renderShareCardToCanvas(
     throw new Error('Não foi possível carregar a imagem selecionada.');
   }
 
-  // Flagship Concessionária Vitrine Multi-Photo Poster (default for 'concessionaria' & 'editorial')
+  // Minimalist Premium Poster ('concessionaria' -> Showroom Obsidian, 'editorial' -> Galeria Branca)
   if (options.style === 'concessionaria' || options.style === 'editorial') {
     const extraUrls = (options.extraImageSrcs || []).filter((u) => u && u !== options.imageSrc).slice(0, 3);
     const shouldLoadThumbs = options.showThumbnails !== false && extraUrls.length > 0;
     const shouldLoadQr = options.showQrCode !== false && Boolean(options.listingUrl?.trim());
-    const logoUrl = options.brandLogoSrc || DEFAULT_BRAND_STICKER_LOGO_URL;
+    const customLogoUrl =
+      options.brandLogoSrc && options.brandLogoSrc !== DEFAULT_BRAND_STICKER_LOGO_URL
+        ? options.brandLogoSrc
+        : undefined;
 
-    const [extraLoadedRaw, brandLogoImg, qrImage] = await Promise.all([
+    const [extraLoadedRaw, customLogoImg, qrImage] = await Promise.all([
       shouldLoadThumbs ? Promise.all(extraUrls.map((u) => loadCreativeImage(u))) : Promise.resolve([]),
-      loadCreativeImage(logoUrl),
+      customLogoUrl ? loadCreativeImage(customLogoUrl) : Promise.resolve(null),
       shouldLoadQr && options.listingUrl ? loadQrImageCached(options.listingUrl) : Promise.resolve(null),
     ]);
 
     const extraPhotos = extraLoadedRaw.filter((im): im is HTMLImageElement => im !== null);
 
-    // Build structured specs + strict deduplication against the title/year overlay
     const rawCandidateSpecs =
       options.specItems && options.specItems.length > 0
         ? [...options.specItems]
@@ -232,27 +172,23 @@ export async function renderShareCardToCanvas(
     }
 
     const dedupedRawSpecs = dedupePosterSpecItems(rawCandidateSpecs, headlineParts);
-    const vitrineSpecs = mapRawSpecsToVitrineEntries(dedupedRawSpecs, options.locationLine);
-    const wordmark = splitBrandWordmark(options.brandName || 'Caminhões à Venda');
-    const priceParts = splitPriceDisplay(options.priceText);
 
-    drawConcessionariaVitrinePoster(ctx, width, height, {
+    drawMinimalistPremiumPoster(ctx, width, height, {
+      theme: options.style === 'editorial' ? 'galeria-branca' : 'showroom-obsidian',
       heroPhoto: heroImg,
       extraPhotos,
-      brandLogoImg,
+      customLogoImg,
       qrImage,
-      wordmark,
+      brandName: options.brandName || 'Caminhões à Venda',
       headlineParts,
-      specs: vitrineSpecs,
-      pricePrefix: priceParts.prefix,
-      priceAmount: priceParts.amount,
-      badgeText: options.badgeText,
+      fullHeadline: options.title,
+      specs: dedupedRawSpecs,
+      priceText: options.priceText,
+      badgeText: options.showBadge ? options.badgeText : '',
       whatsappText: options.whatsappText,
-      quickCaption: options.quickCaption,
       showPrice: options.showPrice,
       showBadge: options.showBadge,
       showWhatsapp: options.showWhatsapp,
-      showQuickCaption: options.showQuickCaption,
       showThumbnails: shouldLoadThumbs && extraPhotos.length > 0,
       showQrCode: shouldLoadQr && Boolean(qrImage),
     });

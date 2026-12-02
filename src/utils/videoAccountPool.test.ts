@@ -100,9 +100,12 @@ test('preferredAccountId is tried first while preserving failover candidates', (
   );
 });
 
-test('classifyAccountFailure identifies retryable quota, auth, and server errors', () => {
+test('classifyAccountFailure identifies retryable quota, auth, expired key, and server errors', () => {
   assert.equal(classifyAccountFailure(429, 'quota exceeded').retryNextAccount, true);
   assert.equal(classifyAccountFailure(403, 'PERMISSION_DENIED').retryNextAccount, true);
+  const expired = classifyAccountFailure(400, 'API key expired. Please renew the API key.');
+  assert.equal(expired.retryNextAccount, true);
+  assert.equal(expired.status, 'erro_autenticacao');
   assert.equal(classifyAccountFailure(503, 'Service unavailable').retryNextAccount, true);
   assert.equal(classifyAccountFailure(400, 'invalid prompt syntax').retryNextAccount, false);
 });

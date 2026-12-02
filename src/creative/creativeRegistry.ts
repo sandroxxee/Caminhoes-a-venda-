@@ -29,7 +29,7 @@ export const CREATIVE_WORKSPACE_MODULES: readonly CreativeWorkspaceModule[] = [
     title: 'Estúdio de Artes (PNG)',
     route: '/painel/artes',
     outputKind: 'PNG (9:16, 1:1, 4:5, 16:9)',
-    purpose: 'Pôsteres de alta conversão com 6 identidades, realce de foto, selo chama-atenção e 1 ou múltiplas fotos.',
+    purpose: 'Pôsteres minimalistas de alto contraste com 4 estilos Premium, realce de foto e 1 ou múltiplas fotos.',
     offlineReady: true,
   },
   {

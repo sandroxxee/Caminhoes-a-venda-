@@ -7,6 +7,54 @@
  * and automatic 2D/spatial fallback if the model is still downloading or fails on the device.
  */
 
+import {
+  estimateDataUrlDecodedBytes,
+  getJsHeapSnapshotMb,
+  logFrameMemoryTransition,
+  summarizeImageBuffers,
+  type ImageBufferStateSnapshot,
+} from '../utils/videoDebugLogger';
+
+export type DepthDebugEmitter = (stage: string, meta: Record<string, unknown>) => void;
+
+export interface DepthDebugOptions {
+  traceId?: string;
+  onDebug?: DepthDebugEmitter;
+}
+
+function emitDepthMemoryTransition(
+  debugOpts: DepthDebugOptions | undefined,
+  stage: string,
+  before: ImageBufferStateSnapshot,
+  after: ImageBufferStateSnapshot,
+  extra?: Record<string, unknown>
+): void {
+  if (!debugOpts?.onDebug && !debugOpts?.traceId) return;
+  if (debugOpts.onDebug) {
+    const deltaBytes = after.totalBytes - before.totalBytes;
+    const jsHeap = getJsHeapSnapshotMb();
+    debugOpts.onDebug(stage, {
+      memoryDeltaBytes: deltaBytes,
+      memoryDeltaMB: Number((deltaBytes / (1024 * 1024)).toFixed(3)),
+      bufferBefore: before,
+      bufferAfter: after,
+      ...(jsHeap ? { jsHeap } : {}),
+      ...(extra || {}),
+    });
+    return;
+  }
+  if (debugOpts.traceId) {
+    logFrameMemoryTransition({
+      scope: 'local-render',
+      traceId: debugOpts.traceId,
+      stage,
+      before,
+      after,
+      extra,
+    });
+  }
+}
+
 export interface DepthMapData {
   width: number;
   height: number;
@@ -29,11 +77,28 @@ export interface DepthParallaxCameraState {
   displacementRatio: number;
 }
 
+export type DepthSurface = HTMLCanvasElement | OffscreenCanvas;
+export type DepthSourceImage = HTMLImageElement | HTMLCanvasElement | OffscreenCanvas | ImageBitmap;
+export type DepthContext2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+function createDepthSurface(width: number, height: number): DepthSurface | null {
+  if (typeof document !== 'undefined') {
+    const c = document.createElement('canvas');
+    c.width = width;
+    c.height = height;
+    return c;
+  }
+  if (typeof OffscreenCanvas !== 'undefined') {
+    return new OffscreenCanvas(width, height);
+  }
+  return null;
+}
+
 export interface DepthLayerBand {
   /** Depth band center in [0, 1] (0 = background, 1 = foreground) */
   depthWeight: number;
   /** Pre-rendered soft-masked canvas for this depth slice */
-  canvas: HTMLCanvasElement;
+  canvas: DepthSurface;
 }
 
 const MAX_DEPTH_CACHE_ENTRIES = 24;
@@ -280,7 +345,7 @@ export function buildHeuristicDepthMapFromRgba(
   };
 }
 
-function getImageCacheKey(source: string | HTMLImageElement | HTMLCanvasElement): string {
+function getImageCacheKey(source: string | DepthSourceImage): string {
   if (typeof source === 'string') {
     return source.length > 256
       ? `${source.slice(0, 128)}_${source.length}_${source.slice(-64)}`
@@ -293,7 +358,7 @@ function getImageCacheKey(source: string | HTMLImageElement | HTMLCanvasElement)
     }
     return `img_${source.naturalWidth || source.width}x${source.naturalHeight || source.height}`;
   }
-  return `canvas_${source.width}x${source.height}`;
+  return `surface_${source.width}x${source.height}`;
 }
 
 function storeInDepthCache(key: string, data: DepthMapData): void {
@@ -313,7 +378,7 @@ function storeInDepthCache(key: string, data: DepthMapData): void {
  * Explicitly stores a depth map in the in-memory LRU cache under the given image source key.
  */
 export function setCachedDepthMap(
-  source: string | HTMLImageElement | HTMLCanvasElement,
+  source: string | DepthSourceImage,
   data: DepthMapData
 ): void {
   const key = getImageCacheKey(source);
@@ -325,7 +390,7 @@ export function setCachedDepthMap(
  * promoting the entry to most-recently-used in the LRU cache.
  */
 export function getCachedDepthMap(
-  source: string | HTMLImageElement | HTMLCanvasElement
+  source: string | DepthSourceImage
 ): DepthMapData | null {
   const key = getImageCacheKey(source);
   const hit = depthMapCache.get(key);
@@ -356,15 +421,32 @@ export function getDepthMapCacheStats(): {
  * and returns a synchronous heuristic depth map (and caches it if no neural map exists yet).
  */
 export function getOrBuildImmediateDepthMap(
-  source: HTMLImageElement | HTMLCanvasElement,
+  source: DepthSourceImage,
   cacheKeyOverride?: string,
-  gridSize: number = 96
+  gridSize: number = 96,
+  debugOpts?: DepthDebugOptions
 ): DepthMapData | null {
   const key = cacheKeyOverride || getImageCacheKey(source);
   const existing = depthMapCache.get(key);
-  if (existing) return existing;
+  if (existing) {
+    const hitSnap = summarizeImageBuffers('depth:cache-hit', [
+      {
+        label: 'cachedDepthFloat32',
+        width: existing.width,
+        height: existing.height,
+        bytesPerPixel: 4,
+        byteLength: existing.values.byteLength,
+        format: existing.fromNeuralModel ? 'Float32-neural' : 'Float32-heuristic',
+      },
+    ]);
+    emitDepthMemoryTransition(debugOpts, 'depth:heuristic-cache-hit', hitSnap, hitSnap, {
+      fromNeuralModel: existing.fromNeuralModel,
+      cacheCount: depthMapCache.size,
+    });
+    return existing;
+  }
 
-  if (typeof document === 'undefined') return null;
+  if (typeof document === 'undefined' && typeof OffscreenCanvas === 'undefined') return null;
   try {
     const srcW =
       (source as HTMLImageElement).naturalWidth || source.width || gridSize;
@@ -374,15 +456,39 @@ export function getOrBuildImmediateDepthMap(
     const w = aspect >= 1 ? gridSize : Math.max(32, Math.round(gridSize * aspect));
     const h = aspect >= 1 ? Math.max(32, Math.round(gridSize / aspect)) : gridSize;
 
-    const off = document.createElement('canvas');
-    off.width = w;
-    off.height = h;
-    const octx = off.getContext('2d', { willReadFrequently: true });
+    const beforeSnap = summarizeImageBuffers('depth:before-rgba-extract', [
+      { label: 'sourceImageRGBA', width: srcW, height: srcH, bytesPerPixel: 4, format: 'RGBA8' },
+      { label: 'tempDownsampleCanvasRGBA', width: w, height: h, bytesPerPixel: 4, format: 'RGBA8' },
+    ]);
+
+    const off = createDepthSurface(w, h);
+    if (!off) return null;
+    const octx = off.getContext('2d', { willReadFrequently: true }) as DepthContext2D | null;
     if (!octx) return null;
-    octx.drawImage(source, 0, 0, w, h);
+    octx.drawImage(source as CanvasImageSource, 0, 0, w, h);
     const rgba = octx.getImageData(0, 0, w, h).data;
+    const rgbaByteLength = rgba.byteLength;
     const heuristic = buildHeuristicDepthMapFromRgba(rgba, w, h, 3);
     storeInDepthCache(key, heuristic);
+    off.width = 0;
+    off.height = 0;
+
+    const afterSnap = summarizeImageBuffers('depth:after-heuristic-and-release', [
+      { label: 'sourceImageRGBA', width: srcW, height: srcH, bytesPerPixel: 4, format: 'RGBA8' },
+      { label: 'tempDownsampleCanvasRGBA', width: 0, height: 0, byteLength: 0, count: 0, format: 'released' },
+      {
+        label: 'heuristicDepthFloat32',
+        width: heuristic.width,
+        height: heuristic.height,
+        byteLength: heuristic.values.byteLength,
+        format: 'Float32',
+      },
+    ]);
+    emitDepthMemoryTransition(debugOpts, 'depth:heuristic-rgba-to-float32', beforeSnap, afterSnap, {
+      extractedRgbaBytes: rgbaByteLength,
+      gridDims: `${w}x${h}`,
+      cacheCount: depthMapCache.size,
+    });
     return heuristic;
   } catch {
     return null;
@@ -444,7 +550,7 @@ function buildCompactInferenceDataUrl(
 }
 
 async function loadTransformersDepthPipeline(): Promise<any | null> {
-  if (depthPipelineFailed || typeof window === 'undefined') return null;
+  if (typeof window === 'undefined') return null;
   if (!depthPipelinePromise) {
     depthPipelinePromise = (async () => {
       try {
@@ -452,18 +558,20 @@ async function loadTransformersDepthPipeline(): Promise<any | null> {
           typeof navigator !== 'undefined' &&
           'gpu' in navigator &&
           typeof (navigator as any).gpu?.requestAdapter === 'function';
-        if (!hasWebGpu) {
-          depthPipelineFailed = true;
-          return null;
-        }
 
-        const adapter = await withTimeout(
-          Promise.resolve((navigator as any).gpu.requestAdapter()),
-          1200
-        );
-        if (!adapter) {
-          depthPipelineFailed = true;
-          return null;
+        let device: 'webgpu' | 'wasm' = 'wasm';
+        if (hasWebGpu) {
+          try {
+            const adapter = await withTimeout(
+              Promise.resolve((navigator as any).gpu.requestAdapter()),
+              2200
+            );
+            if (adapter) {
+              device = 'webgpu';
+            }
+          } catch {
+            device = 'wasm';
+          }
         }
 
         const transformers = await import('@huggingface/transformers');
@@ -471,7 +579,7 @@ async function loadTransformersDepthPipeline(): Promise<any | null> {
           transformers.env.allowLocalModels = false;
           const onnxWasm = (transformers.env as any)?.backends?.onnx?.wasm;
           if (onnxWasm) {
-            onnxWasm.numThreads = 1;
+            onnxWasm.numThreads = Math.min(4, typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 2 : 2);
             onnxWasm.proxy = true;
           }
         }
@@ -480,18 +588,26 @@ async function loadTransformersDepthPipeline(): Promise<any | null> {
           'depth-estimation',
           'Xenova/depth-anything-small-hf',
           {
-            device: 'webgpu',
-            dtype: 'q8',
+            device,
+            dtype: device === 'webgpu' ? 'q8' : 'fp32',
           }
         );
-        const pipelineInstance = await withTimeout(loadTask, 4500);
-        if (!pipelineInstance) {
-          depthPipelineFailed = true;
-          return null;
+        // Generous 9s timeout for model download & initialization
+        const pipelineInstance = await withTimeout(loadTask, 9000);
+        if (!pipelineInstance && device === 'webgpu') {
+          // Retry once with WASM fallback if WebGPU failed
+          const fallbackTask = transformers.pipeline(
+            'depth-estimation',
+            'Xenova/depth-anything-small-hf',
+            {
+              device: 'wasm',
+              dtype: 'fp32',
+            }
+          );
+          return await withTimeout(fallbackTask, 8000);
         }
-        return pipelineInstance;
+        return pipelineInstance || null;
       } catch {
-        depthPipelineFailed = true;
         return null;
       }
     })();
@@ -506,11 +622,28 @@ async function loadTransformersDepthPipeline(): Promise<any | null> {
  */
 export async function estimateImageDepthMap(
   source: string | HTMLImageElement,
-  options?: { smoothRadius?: number }
+  options?: { smoothRadius?: number; traceId?: string; onDebug?: DepthDebugEmitter }
 ): Promise<DepthMapData | null> {
   const key = getImageCacheKey(source);
+  const debugOpts: DepthDebugOptions | undefined =
+    options?.traceId || options?.onDebug
+      ? { traceId: options.traceId, onDebug: options.onDebug }
+      : undefined;
   const cached = depthMapCache.get(key);
   if (cached && (cached.fromNeuralModel || attemptedNeuralKeys.has(key))) {
+    const cacheSnap = summarizeImageBuffers('depth:cache-hit', [
+      {
+        label: 'cachedDepthFloat32',
+        width: cached.width,
+        height: cached.height,
+        byteLength: cached.values.byteLength,
+        format: cached.fromNeuralModel ? 'Float32-neural' : 'Float32-heuristic',
+      },
+    ]);
+    emitDepthMemoryTransition(debugOpts, 'depth:estimate-cache-hit', cacheSnap, cacheSnap, {
+      fromNeuralModel: cached.fromNeuralModel,
+      cacheCount: depthMapCache.size,
+    });
     return cached;
   }
 
@@ -524,8 +657,9 @@ export async function estimateImageDepthMap(
   const task = (async (): Promise<DepthMapData | null> => {
     try {
       // Seed cache with immediate heuristic depth map so live preview never blocks
+      let seededHeuristic: DepthMapData | null = null;
       if (typeof HTMLImageElement !== 'undefined' && source instanceof HTMLImageElement) {
-        getOrBuildImmediateDepthMap(source, key);
+        seededHeuristic = getOrBuildImmediateDepthMap(source, key, 96, debugOpts);
       }
       attemptedNeuralKeys.add(key);
 
@@ -538,6 +672,26 @@ export async function estimateImageDepthMap(
       if (!inputSrc) {
         return depthMapCache.get(key) || null;
       }
+
+      const inputStats = estimateDataUrlDecodedBytes(inputSrc);
+      const beforeNeuralSnap = summarizeImageBuffers('depth:before-neural-inference', [
+        {
+          label: 'compactInferenceJpeg',
+          byteLength: inputStats.approxPayloadBytes,
+          format: inputStats.mimeType || 'image/jpeg',
+        },
+        ...(seededHeuristic
+          ? [
+              {
+                label: 'seededHeuristicFloat32',
+                width: seededHeuristic.width,
+                height: seededHeuristic.height,
+                byteLength: seededHeuristic.values.byteLength,
+                format: 'Float32',
+              },
+            ]
+          : []),
+      ]);
 
       const result = await withTimeout(Promise.resolve(estimator(inputSrc)), 3500);
       const depthObj = Array.isArray(result) ? result[0]?.depth : (result as any)?.depth;
@@ -569,6 +723,28 @@ export async function estimateImageDepthMap(
           fromNeuralModel: true,
         };
         storeInDepthCache(key, neuralDepth);
+
+        const afterNeuralSnap = summarizeImageBuffers('depth:after-neural-normalize-smooth', [
+          {
+            label: 'neuralDepthFloat32',
+            width: w,
+            height: h,
+            byteLength: values.byteLength,
+            format: 'Float32-neural',
+          },
+        ]);
+        emitDepthMemoryTransition(
+          debugOpts,
+          'depth:neural-normalize-smooth',
+          beforeNeuralSnap,
+          afterNeuralSnap,
+          {
+            rawChannels: channels,
+            rawLength: rawData.length,
+            smoothRadius,
+            cacheCount: depthMapCache.size,
+          }
+        );
         return neuralDepth;
       }
     } catch {
@@ -589,12 +765,17 @@ export async function estimateImageDepthMap(
  * can displace each depth plane smoothly without per-pixel CPU bottlenecks during recording.
  */
 export function buildDepthSliceCanvases(
-  source: HTMLImageElement | HTMLCanvasElement,
+  source: DepthSourceImage,
   depthMap: DepthMapData,
   workingWidth: number,
-  workingHeight: number
+  workingHeight: number,
+  debugOpts?: DepthDebugOptions
 ): DepthLayerBand[] {
-  if (typeof document === 'undefined' || depthMap.width <= 0 || depthMap.height <= 0) {
+  if (
+    (typeof document === 'undefined' && typeof OffscreenCanvas === 'undefined') ||
+    depthMap.width <= 0 ||
+    depthMap.height <= 0
+  ) {
     return [];
   }
 
@@ -602,6 +783,26 @@ export function buildDepthSliceCanvases(
   const h = Math.max(64, Math.min(1280, Math.round(workingHeight)));
   const maskW = depthMap.width;
   const maskH = depthMap.height;
+  const srcW = (source as HTMLImageElement).naturalWidth || source.width || w;
+  const srcH = (source as HTMLImageElement).naturalHeight || source.height || h;
+
+  const beforeSlicesSnap = summarizeImageBuffers('depth:before-slice-bands', [
+    { label: 'bakedSourceRGBA', width: srcW, height: srcH, bytesPerPixel: 4, format: 'RGBA8' },
+    {
+      label: 'depthMapFloat32',
+      width: maskW,
+      height: maskH,
+      byteLength: depthMap.values.byteLength,
+      format: 'Float32',
+    },
+    {
+      label: 'transientMaskImageDataRGBA',
+      width: maskW,
+      height: maskH,
+      bytesPerPixel: 4,
+      format: 'RGBA8-transient',
+    },
+  ]);
 
   // 3 depth bands: Background (0.0), Midground (0.55), Foreground (1.0)
   const bands: Array<{ center: number; spread: number; weight: number }> = [
@@ -614,10 +815,9 @@ export function buildDepthSliceCanvases(
 
   for (let bIdx = 0; bIdx < bands.length; bIdx++) {
     const band = bands[bIdx];
-    const sliceCanvas = document.createElement('canvas');
-    sliceCanvas.width = w;
-    sliceCanvas.height = h;
-    const sctx = sliceCanvas.getContext('2d');
+    const sliceCanvas = createDepthSurface(w, h);
+    if (!sliceCanvas) continue;
+    const sctx = sliceCanvas.getContext('2d') as DepthContext2D | null;
     if (!sctx) continue;
 
     sctx.imageSmoothingEnabled = true;
@@ -625,16 +825,15 @@ export function buildDepthSliceCanvases(
 
     if (bIdx === 0) {
       // Base background plane is drawn opaque so there are never holes between slices
-      sctx.drawImage(source, 0, 0, w, h);
+      sctx.drawImage(source as CanvasImageSource, 0, 0, w, h);
       slices.push({ depthWeight: band.weight, canvas: sliceCanvas });
       continue;
     }
 
     // Build soft alpha mask at depthMap resolution, then scale smoothly to sliceCanvas
-    const maskCanvas = document.createElement('canvas');
-    maskCanvas.width = maskW;
-    maskCanvas.height = maskH;
-    const mctx = maskCanvas.getContext('2d');
+    const maskCanvas = createDepthSurface(maskW, maskH);
+    if (!maskCanvas) continue;
+    const mctx = maskCanvas.getContext('2d') as DepthContext2D | null;
     if (!mctx) continue;
 
     const imgData = mctx.createImageData(maskW, maskH);
@@ -655,15 +854,47 @@ export function buildDepthSliceCanvases(
     }
     mctx.putImageData(imgData, 0, 0);
 
-    sctx.drawImage(source, 0, 0, w, h);
+    sctx.drawImage(source as CanvasImageSource, 0, 0, w, h);
     sctx.globalCompositeOperation = 'destination-in';
-    sctx.filter = 'blur(4px)';
-    sctx.drawImage(maskCanvas, 0, 0, w, h);
+    try {
+      sctx.filter = 'blur(4px)';
+    } catch {
+      // ignore if filter is unavailable
+    }
+    sctx.drawImage(maskCanvas as CanvasImageSource, 0, 0, w, h);
     sctx.filter = 'none';
     sctx.globalCompositeOperation = 'source-over';
+    maskCanvas.width = 0;
+    maskCanvas.height = 0;
 
     slices.push({ depthWeight: band.weight, canvas: sliceCanvas });
   }
+
+  const afterSlicesSnap = summarizeImageBuffers('depth:after-slice-bands', [
+    {
+      label: 'depthSliceCanvasesRGBA',
+      width: w,
+      height: h,
+      bytesPerPixel: 4,
+      count: slices.length,
+      format: 'RGBA8-feathered',
+    },
+    {
+      label: 'transientMaskCanvasReleased',
+      width: 0,
+      height: 0,
+      byteLength: 0,
+      count: 0,
+      format: 'released',
+    },
+  ]);
+
+  emitDepthMemoryTransition(debugOpts, 'depth:slice-bands-baked', beforeSlicesSnap, afterSlicesSnap, {
+    sliceDims: `${w}x${h}`,
+    maskDims: `${maskW}x${maskH}`,
+    bandWeights: slices.map((s) => s.depthWeight),
+    fromNeuralModel: depthMap.fromNeuralModel,
+  });
 
   return slices;
 }
@@ -747,8 +978,8 @@ export function computeNonProportional3dSubjectBaseRect(
  * renders a 3-layer 3D Depth Ambient Stage (Parallax Backdrop + Ground Reflection Shadow + Full Uncropped 3D Subject).
  */
 export function drawDepthParallaxStage(
-  ctx: CanvasRenderingContext2D,
-  source: HTMLImageElement | HTMLCanvasElement,
+  ctx: DepthContext2D,
+  source: DepthSourceImage,
   rx: number,
   ry: number,
   rw: number,

@@ -4,6 +4,7 @@ import { Header } from './components/Header';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { ToastContainer } from './components/ToastContainer';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { Megaphone, X, Lock, ShieldAlert, LogIn, UserPlus, ArrowLeft } from 'lucide-react';
 import { routeLoaders, scheduleIdleRoutePrefetch } from './utils/routePrefetch';
 import { checkRouteAccess } from './utils/accessControl';
@@ -11,6 +12,7 @@ import { RouteLoadingSkeleton } from './components/PageSkeleton';
 import { applyDynamicSeoMeta, resolveRouteSeoMeta } from './utils/dynamicSeo';
 import { COOKIE_CONSENT_EVENT, ensureAdSenseScriptLoaded } from './utils/adSenseLoader';
 import { isValidAdSlotId, isValidPublisherId } from './utils/adSenseSlots';
+import { DetailPrerenderBoundary } from './components/DetailPrerenderBoundary';
 
 // Keep Home eager for fastest initial paint; lazy-load all other routes on demand
 import { Home } from './pages/Home';
@@ -34,6 +36,9 @@ const PanelAnunciosPage = lazy(() =>
 );
 const PanelCreativeStudioPage = lazy(() =>
   routeLoaders['panel-artes']().then((m) => ({ default: m.PanelCreativeStudioPage }))
+);
+const PanelAiImageLabPage = lazy(() =>
+  routeLoaders['panel-estudio-ia']().then((m) => ({ default: m.PanelAiImageLabPage }))
 );
 const PanelMensagensPage = lazy(() =>
   routeLoaders['panel-mensagens']().then((m) => ({ default: m.PanelMensagensPage }))
@@ -87,7 +92,9 @@ const RouterContent: React.FC = () => {
     adSenseConfig,
     currentUser,
     userRole,
+    permissions,
     trucks,
+    users,
     siteSettings,
   } = useApp();
   const [bannerDismissed, setBannerDismissed] = useState(false);
@@ -101,16 +108,28 @@ const RouterContent: React.FC = () => {
 
   useEffect(() => {
     const handlePopState = () => {
-      navigate(window.location.pathname + window.location.search);
+      navigate(window.location.pathname + window.location.search, { skipClickTracking: true });
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, [navigate]);
 
-  // Warm the most-visited route chunks gently during browser idle time
+  // Warm routes dynamically using historical user click-rate weights + role permissions
   useEffect(() => {
-    return scheduleIdleRoutePrefetch();
-  }, []);
+    const cleanPath = (activeRoute || window.location.pathname).split('?')[0];
+    return scheduleIdleRoutePrefetch({
+      currentPath: cleanPath,
+      isAuthenticated: permissions.isAuthenticated,
+      canPublishListings: permissions.canPublishListings,
+      canAccessAdmin: permissions.canAccessAdmin,
+      isRevenda: permissions.mode === 'revenda',
+    });
+  }, [
+    permissions.isAuthenticated,
+    permissions.canPublishListings,
+    permissions.canAccessAdmin,
+    permissions.mode,
+  ]);
 
   // Load Google AdSense async script once globally when enabled, valid, and LGPD consent is satisfied
   useEffect(() => {
@@ -175,7 +194,7 @@ const RouterContent: React.FC = () => {
           : 'Acesso restrito: apenas contas com perfil Revenda podem gerenciar anúncios.',
         'warning'
       );
-      navigate(routeAccess.redirectTo);
+      navigate(routeAccess.redirectTo, { skipClickTracking: true });
     }
   }, [routeAccess, navigate, showToast]);
 
@@ -286,6 +305,9 @@ const RouterContent: React.FC = () => {
     ) {
       return <PanelCreativeStudioPage />;
     }
+    if (currentPath === '/painel/estudio-ia' || currentPath === '/laboratorio-ia') {
+      return <PanelAiImageLabPage />;
+    }
     if (currentPath === '/painel/divulgacao') return <AdminDivulgacao mode="panel" />;
     if (currentPath === '/painel/mensagens') return <PanelMensagensPage />;
     if (currentPath === '/painel/favoritos') return <PanelFavoritosPage />;
@@ -359,6 +381,13 @@ const RouterContent: React.FC = () => {
         <Suspense fallback={<RouteLoadingSkeleton pathname={currentPath} />}>{renderPage()}</Suspense>
       </main>
       <Footer cookiesAccepted={cookiesAccepted} onAcceptCookies={handleAcceptCookies} />
+      <DetailPrerenderBoundary
+        currentPath={currentPath}
+        trucks={trucks}
+        users={users}
+        canUseMarketingTools={permissions.canUseMarketingTools}
+      />
+      <OfflineIndicator />
       <ToastContainer />
     </div>
   );
