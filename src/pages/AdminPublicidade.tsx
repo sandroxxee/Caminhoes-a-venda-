@@ -62,13 +62,6 @@ export const AdminPublicidade: React.FC = () => {
             <Icon3DMegaphone className="w-13 h-13" />
           </div>
           <div>
-            <button
-              type="button"
-              onClick={() => navigate('/admin')}
-              className="text-[13px] font-bold text-[#1877f2] dark:text-[#38bdf8] hover:underline flex items-center gap-1 mb-0.5 cursor-pointer transition-colors"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" /> Voltar ao Admin
-            </button>
             <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white text-crisp">
               Central Inteligente de Publicidade
             </h1>

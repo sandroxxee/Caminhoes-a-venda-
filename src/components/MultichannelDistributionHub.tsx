@@ -66,12 +66,27 @@ import {
   configureWhatsAppCloudApi,
 } from '../services/multichannelService';
 import { renderPaidAdCreativeDataUrl } from '../utils/paidAdsCreativeCanvas';
+import { ManualQueueRunner, MetaAiaFeedStrip } from './ManualQueueRunner';
+import { DealerXmlImporterPanel, TelegramBotCard } from './DealerXmlAndTelegramPanel';
+import { ChannelAttributionPanel } from './ChannelAttributionPanel';
+import { classifyDistributionOrigin, isSafeHttpUrl } from '../utils/multichannelQueueHelpers';
+import type { DealerXmlFeedConfig } from '../utils/dealerXmlFeedParser';
+import type {
+  ChannelAttributionSummary,
+  XmlSchedulerConfig,
+} from '../utils/channelAttribution';
 
 interface MultichannelDistributionHubProps {
   selectedTrucks: TruckItem[];
   allEligibleTrucks: TruckItem[];
   sitePhone: string;
   isPanelMode?: boolean;
+  onApplyXmlSyncBatch?: (batch: {
+    created: TruckItem[];
+    updated: TruckItem[];
+    markedSoldIds: string[];
+    sourceLabel?: string;
+  }) => void;
   onNotify: (message: string, type?: 'success' | 'error' | 'info' | 'warning') => void;
   onOpenCreativeModal: (truckId: string, photoUrl?: string) => void;
   onRegisterBroadcastHistory?: (payload: {
@@ -93,13 +108,13 @@ const PLATFORM_TABS: Array<{
   {
     id: 'facebook_organic',
     label: 'Facebook (Feed, Stories, Reels & Marketplace)',
-    shortBadge: 'Meta Graph',
+    shortBadge: 'Meta v22+',
     placements: ['facebook_feed', 'facebook_stories', 'facebook_reels', 'facebook_marketplace'],
   },
   {
     id: 'instagram_organic',
     label: 'Instagram (Feed, Stories & Reels)',
-    shortBadge: 'IG Graph',
+    shortBadge: 'IG Graph v22+',
     placements: ['instagram_feed', 'instagram_stories', 'instagram_reels'],
   },
   {
@@ -124,7 +139,7 @@ const PLATFORM_TABS: Array<{
   {
     id: 'google_ads',
     label: 'Google Ads (Pesquisa, Display, Demand Gen & PMax)',
-    shortBadge: 'Ads API v17',
+    shortBadge: 'Google Ads 2026',
     placements: ['google_search', 'google_display', 'google_demand_gen', 'google_pmax'],
   },
   {
@@ -176,6 +191,7 @@ export const MultichannelDistributionHub: React.FC<MultichannelDistributionHubPr
   allEligibleTrucks,
   sitePhone,
   isPanelMode = false,
+  onApplyXmlSyncBatch,
   onNotify,
   onOpenCreativeModal,
   onRegisterBroadcastHistory,
@@ -206,10 +222,13 @@ export const MultichannelDistributionHub: React.FC<MultichannelDistributionHubPr
   // Navigation inside the Multichannel Hub
   const [hubTab, setHubTab] = useState<HubSectionTab>('distribuicao');
 
-  // Server state: Connected accounts, distributions queue, paid campaigns, logs
+  // Server state: Connected accounts, distributions queue, paid campaigns, xml feeds, scheduler, attribution, logs
   const [accounts, setAccounts] = useState<ConnectedAccountStatus[]>([]);
   const [distributions, setDistributions] = useState<DistributionTaskItem[]>([]);
   const [paidCampaigns, setPaidCampaigns] = useState<PaidCampaignConfig[]>([]);
+  const [xmlFeeds, setXmlFeeds] = useState<DealerXmlFeedConfig[]>([]);
+  const [xmlScheduler, setXmlScheduler] = useState<XmlSchedulerConfig | undefined>(undefined);
+  const [attributionSummary, setAttributionSummary] = useState<ChannelAttributionSummary | null>(null);
   const [operationLogs, setOperationLogs] = useState<MultichannelOperationLog[]>([]);
   const [loadingState, setLoadingState] = useState<boolean>(false);
 
@@ -221,6 +240,9 @@ export const MultichannelDistributionHub: React.FC<MultichannelDistributionHubPr
         setAccounts(state.accounts);
         setDistributions(state.distributions);
         setPaidCampaigns(state.paidCampaigns);
+        setXmlFeeds(state.xmlFeeds || []);
+        if (state.xmlScheduler) setXmlScheduler(state.xmlScheduler);
+        if (state.attribution) setAttributionSummary(state.attribution);
         setOperationLogs(state.logs);
       }
     } finally {
@@ -737,9 +759,17 @@ export const MultichannelDistributionHub: React.FC<MultichannelDistributionHubPr
 
   const handleTaskAction = async (
     taskId: string,
-    action: 'approve' | 'publish_assisted' | 'publish_official' | 'pause' | 'retry' | 'delete'
+    action:
+      | 'approve'
+      | 'publish_assisted'
+      | 'publish_official'
+      | 'pause'
+      | 'retry'
+      | 'delete'
+      | 'convert_to_manual',
+    extra?: { externalId?: string; publishedUrl?: string; recipientPhone?: string }
   ) => {
-    const res = await updateDistributionStatusApi(taskId, action);
+    const res = await updateDistributionStatusApi(taskId, action, extra);
     if (res.distributions) setDistributions(res.distributions);
     if (res.logs) setOperationLogs(res.logs);
     if (!res.ok) {
@@ -770,30 +800,25 @@ export const MultichannelDistributionHub: React.FC<MultichannelDistributionHubPr
     : focusedPayload?.description || '';
 
   return (
-    <div className="space-y-5" data-testid="multichannel-distribution-hub">
-      {/* Top Bar: Vehicle Single Source of Truth Banner + Sub-Module Navigation */}
-      <div className="bg-slate-50 dark:bg-[#060f24] rounded-2xl border border-slate-200 dark:border-blue-500/30 p-4 space-y-4">
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-blue-600/15 text-[#1877f2] dark:text-[#38bdf8] border border-blue-500/30 text-[11px] font-extrabold uppercase tracking-wider">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                Fonte Única do Cadastro
-              </span>
-              <span className="text-[11px] font-bold text-slate-500 dark:text-slate-300">
-                Fotos, ficha técnica, preço, ano e WhatsApp sincronizados direto do anúncio original
-              </span>
-            </div>
-            <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
-              Central Multicanal de Divulgação &amp; AdTech — Caminhões em Oferta
+    <div className="space-y-4" data-testid="multichannel-distribution-hub">
+      {/* Top Bar: Vehicle Single Source of Truth Banner + Compact Sub-Module Navigation */}
+      <div className="bg-slate-50 dark:bg-[#060f24] rounded-2xl border border-slate-200 dark:border-blue-500/30 p-3 space-y-3">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-600/15 text-[#1877f2] dark:text-[#38bdf8] border border-blue-500/30 text-[10px] font-extrabold uppercase tracking-wider shrink-0">
+              <ShieldCheck className="w-3 h-3" />
+              Fonte Única
+            </span>
+            <h2 className="text-sm font-black text-slate-900 dark:text-white whitespace-nowrap">
+              Central Multicanal
             </h2>
           </div>
 
-          {/* Sub-navigation tabs */}
+          {/* Sub-navigation tabs (compact single-row) */}
           <div
             role="tablist"
             aria-label="Módulos da Central Multicanal"
-            className="flex flex-wrap items-center gap-1.5 bg-white dark:bg-[#0b162f] p-1.5 rounded-xl border border-slate-200 dark:border-blue-500/25"
+            className="flex flex-wrap items-center gap-1 bg-white dark:bg-[#0b162f] p-1 rounded-xl border border-slate-200 dark:border-blue-500/25 min-w-0"
           >
             <button
               type="button"
@@ -801,14 +826,14 @@ export const MultichannelDistributionHub: React.FC<MultichannelDistributionHubPr
               aria-selected={hubTab === 'distribuicao'}
               data-testid="mc-tab-distribuicao"
               onClick={() => setHubTab('distribuicao')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition ${
+              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap ${
                 hubTab === 'distribuicao'
                   ? 'bg-[#1877f2] text-white shadow-sm'
                   : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5'
               }`}
             >
               <Layers className="w-3.5 h-3.5" />
-              <span>1. Central de Distribuição</span>
+              <span>1. Distribuição</span>
             </button>
 
             <button
@@ -817,14 +842,14 @@ export const MultichannelDistributionHub: React.FC<MultichannelDistributionHubPr
               aria-selected={hubTab === 'campanhas_pagas'}
               data-testid="mc-tab-campanhas-pagas"
               onClick={() => setHubTab('campanhas_pagas')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition ${
+              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap ${
                 hubTab === 'campanhas_pagas'
                   ? 'bg-[#1877f2] text-white shadow-sm'
                   : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5'
               }`}
             >
               <Target className="w-3.5 h-3.5" />
-              <span>2. Campanhas Pagas</span>
+              <span>2. Campanhas</span>
               {paidCampaigns.length > 0 && (
                 <span className="px-1.5 py-0.2 rounded bg-white/20 text-[10px] font-black tabular-nums">
                   {paidCampaigns.length}
@@ -838,16 +863,16 @@ export const MultichannelDistributionHub: React.FC<MultichannelDistributionHubPr
               aria-selected={hubTab === 'contas_diagnostico'}
               data-testid="mc-tab-contas"
               onClick={() => setHubTab('contas_diagnostico')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition ${
+              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap ${
                 hubTab === 'contas_diagnostico'
                   ? 'bg-[#1877f2] text-white shadow-sm'
                   : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5'
               }`}
             >
               <KeyRound className="w-3.5 h-3.5" />
-              <span>3. Contas OAuth &amp; Diagnóstico</span>
+              <span>3. Contas &amp; APIs</span>
               <span className="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[10px] font-black tabular-nums">
-                {connectedCount}/6
+                {connectedCount}/{accounts.length || 7}
               </span>
             </button>
 
@@ -857,14 +882,14 @@ export const MultichannelDistributionHub: React.FC<MultichannelDistributionHubPr
               aria-selected={hubTab === 'monitoramento'}
               data-testid="mc-tab-monitoramento"
               onClick={() => setHubTab('monitoramento')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition ${
+              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap ${
                 hubTab === 'monitoramento'
                   ? 'bg-[#1877f2] text-white shadow-sm'
                   : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5'
               }`}
             >
               <Clock className="w-3.5 h-3.5" />
-              <span>4. Status &amp; Monitoramento</span>
+              <span>4. Fila Manual</span>
               <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[10px] font-black tabular-nums">
                 {distributions.length}
               </span>
@@ -945,9 +970,12 @@ export const MultichannelDistributionHub: React.FC<MultichannelDistributionHubPr
           MÓDULO 1: CENTRAL DE DISTRIBUIÇÃO MULTICANAL
          ==================================================================== */}
       {hubTab === 'distribuicao' && activeTruck && focusedPayload && (
-        <div className="space-y-5">
+        <div className="space-y-4">
+          {/* Live Meta Automotive Inventory Ads (AIA) Dynamic Catalog Feed */}
+          <MetaAiaFeedStrip onNotify={onNotify} />
+
           {/* 1.1 Seleção de Plataformas Independentes */}
-          <div className="space-y-2.5">
+          <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                 A. Selecionar Plataforma &amp; Adaptador Oficial
@@ -957,7 +985,7 @@ export const MultichannelDistributionHub: React.FC<MultichannelDistributionHubPr
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-2">
               {PLATFORM_TABS.map((plat) => {
                 const isCurrent = activePlatform === plat.id;
                 const activeCount = plat.placements.filter((p) =>
@@ -973,23 +1001,23 @@ export const MultichannelDistributionHub: React.FC<MultichannelDistributionHubPr
                         setFocusedPlacement(plat.placements[0]);
                       }
                     }}
-                    className={`p-3 rounded-xl border text-left transition cursor-pointer flex flex-col justify-between gap-1.5 ${
+                    className={`p-2.5 rounded-xl border text-left transition cursor-pointer flex flex-col justify-between gap-1.5 ${
                       isCurrent
                         ? 'bg-[#1877f2]/10 dark:bg-[#1877f2]/25 border-[#1877f2] dark:border-[#38bdf8]'
                         : 'bg-slate-50 dark:bg-[#060f24] border-slate-200 dark:border-blue-500/20 hover:border-blue-400'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-slate-200 dark:bg-blue-950 text-slate-700 dark:text-blue-200">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-slate-200 dark:bg-blue-950 text-slate-700 dark:text-blue-200 truncate">
                         {plat.shortBadge}
                       </span>
                       {activeCount > 0 && (
-                        <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-700 dark:text-[#4ade80]">
-                          {activeCount} ativo(s)
+                        <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-700 dark:text-[#4ade80] shrink-0">
+                          {activeCount}
                         </span>
                       )}
                     </div>
-                    <div className="text-xs font-extrabold text-slate-900 dark:text-white leading-snug">
+                    <div className="text-[11px] font-extrabold text-slate-900 dark:text-white leading-snug">
                       {plat.label}
                     </div>
                   </button>
@@ -2086,6 +2114,38 @@ export const MultichannelDistributionHub: React.FC<MultichannelDistributionHubPr
               CENTRAL OFICIAL DE INTEGRAÇÕES META (GRAPH API & CLOUD API)
              ================================================================ */}
           <div className="space-y-4" data-testid="mc-meta-suite-section">
+            <MetaAiaFeedStrip onNotify={onNotify} />
+
+            {/* Parte 2 & 3: Importador XML de Estoque das Revendas (Entrada + Baixa Automática + Agenda) */}
+            <DealerXmlImporterPanel
+              xmlFeeds={xmlFeeds}
+              xmlScheduler={xmlScheduler}
+              isPanelMode={isPanelMode}
+              onFeedsChange={(nextFeeds, nextLogs) => {
+                setXmlFeeds(nextFeeds);
+                if (nextLogs) setOperationLogs(nextLogs);
+              }}
+              onSchedulerChange={(nextSched, nextLogs) => {
+                setXmlScheduler(nextSched);
+                if (nextLogs) setOperationLogs(nextLogs);
+              }}
+              onApplyCatalogBatch={(batch) => {
+                onApplyXmlSyncBatch?.(batch);
+              }}
+              onNotify={onNotify}
+            />
+
+            {/* Parte 2: Telegram Bot API Oficial (100% Gratuito, Sem App Review) */}
+            <TelegramBotCard
+              account={accounts.find((a) => a.providerId === 'telegram_bot')}
+              isPanelMode={isPanelMode}
+              onAccountsUpdated={(nextAccounts, nextLogs) => {
+                setAccounts(nextAccounts);
+                if (nextLogs) setOperationLogs(nextLogs);
+              }}
+              onNotify={onNotify}
+            />
+
             <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-slate-200 dark:border-blue-900/50">
               <div className="space-y-0.5">
                 <div className="flex items-center gap-2">
@@ -2093,7 +2153,7 @@ export const MultichannelDistributionHub: React.FC<MultichannelDistributionHubPr
                     Meta Oficial
                   </span>
                   <h3 className="text-sm font-black text-slate-900 dark:text-white">
-                    Central Oficial de Integrações Meta (Graph API v20.0 &amp; Cloud API)
+                    Central Oficial de Integrações Meta (Graph API v22+ &amp; Cloud API)
                   </h3>
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-300">
@@ -2106,7 +2166,7 @@ export const MultichannelDistributionHub: React.FC<MultichannelDistributionHubPr
                   AES-256-GCM Ativo
                 </span>
                 <span className="px-2.5 py-1 rounded-lg bg-blue-500/15 text-[#1877f2] dark:text-[#38bdf8] border border-blue-500/30">
-                  Graph API v20.0
+                  Graph API v22+
                 </span>
                 <span className="px-2.5 py-1 rounded-lg bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/30">
                   Tokens 60 Dias
@@ -2270,7 +2330,7 @@ export const MultichannelDistributionHub: React.FC<MultichannelDistributionHubPr
                                   </span>
                                 </div>
                                 <div className="text-[10px] text-slate-500">
-                                  Meta Marketing API v20.0 · ads_management
+                                  Meta Marketing API v22+ · ads_management
                                 </div>
                               </div>
                             )}
@@ -2641,7 +2701,23 @@ export const MultichannelDistributionHub: React.FC<MultichannelDistributionHubPr
           MÓDULO 4: STATUS, FILA DE TAREFAS, RETENTATIVAS & LOGS DE OPERAÇÕES
          ==================================================================== */}
       {hubTab === 'monitoramento' && (
-        <div className="space-y-5" data-testid="mc-monitoring-module">
+        <div className="space-y-4" data-testid="mc-monitoring-module">
+          {/* 1-a-1 Guided Manual Queue Runner ("Logar na Conta e Divulgar") */}
+          <ManualQueueRunner
+            distributions={distributions}
+            onConfirmPublished={async (taskId, publishedUrl) => {
+              await handleTaskAction(taskId, 'publish_assisted', { publishedUrl });
+            }}
+            onNotify={onNotify}
+          />
+
+          {/* Parte 3: Rastreamento Real por Canal (UTM — Cliques, WhatsApp e Mensagens Separados) */}
+          <ChannelAttributionPanel
+            summary={attributionSummary}
+            onSummaryChange={(next) => setAttributionSummary(next)}
+            onNotify={onNotify}
+          />
+
           {/* Status Filter Bar (All 8 mandatory statuses) */}
           <div className="bg-slate-50 dark:bg-[#060f24] rounded-2xl border border-slate-200 dark:border-blue-500/25 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2713,6 +2789,11 @@ export const MultichannelDistributionHub: React.FC<MultichannelDistributionHubPr
                     DISTRIBUTION_STATUS_LABELS[task.status] ||
                     DISTRIBUTION_STATUS_LABELS.preparando;
                   const placementSpec = PLACEMENT_FORMAT_SPECS[task.placementId];
+                  const originMeta = classifyDistributionOrigin(task);
+                  const safePublishedUrl =
+                    task.publishedUrl && isSafeHttpUrl(task.publishedUrl)
+                      ? task.publishedUrl
+                      : null;
                   return (
                     <div
                       key={task.id}
@@ -2732,11 +2813,20 @@ export const MultichannelDistributionHub: React.FC<MultichannelDistributionHubPr
                           <span className="px-2 py-0.5 rounded bg-blue-500/15 text-[#1877f2] dark:text-[#38bdf8] text-[10px] font-extrabold">
                             {placementSpec?.label || task.placementId}
                           </span>
-                          <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                            Modo:{' '}
-                            {task.executionMode === 'api_oficial'
-                              ? 'API Oficial'
-                              : 'Manual Assistido'}
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
+                              originMeta.tone === 'green'
+                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-[#4ade80]'
+                                : originMeta.tone === 'blue'
+                                  ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                                  : originMeta.tone === 'amber'
+                                    ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                                    : originMeta.tone === 'rose'
+                                      ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                                      : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                            }`}
+                          >
+                            {originMeta.label}
                           </span>
                         </div>
 
@@ -2756,8 +2846,19 @@ export const MultichannelDistributionHub: React.FC<MultichannelDistributionHubPr
                           </span>
                           {task.externalId && (
                             <span className="font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 font-bold">
-                              ID Externo: {task.externalId}
+                              ID: {task.externalId}
                             </span>
+                          )}
+                          {safePublishedUrl && (
+                            <a
+                              href={safePublishedUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-500/15 text-[#1877f2] dark:text-[#38bdf8] font-bold hover:underline"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                              <span>Ver post publicado</span>
+                            </a>
                           )}
                         </div>
 
@@ -2782,6 +2883,18 @@ export const MultichannelDistributionHub: React.FC<MultichannelDistributionHubPr
                           </button>
                         )}
 
+                        {task.status === 'erro_integracao' && (
+                          <button
+                            type="button"
+                            data-testid={`mc-convert-manual-${task.id}`}
+                            onClick={() => void handleTaskAction(task.id, 'convert_to_manual')}
+                            className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            <span>Usar na Fila Manual</span>
+                          </button>
+                        )}
+
                         {task.status !== 'publicado' && (
                           <button
                             type="button"
@@ -2789,7 +2902,7 @@ export const MultichannelDistributionHub: React.FC<MultichannelDistributionHubPr
                             className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
                           >
                             <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>Confirmar Publicação Assistida</span>
+                            <span>Confirmar Manual</span>
                           </button>
                         )}
 
@@ -2910,7 +3023,7 @@ export const MultichannelDistributionHub: React.FC<MultichannelDistributionHubPr
             <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-200 dark:border-blue-900/50">
               <div className="space-y-0.5">
                 <span className="text-[10px] font-mono font-bold uppercase text-[#1877f2] dark:text-[#38bdf8]">
-                  Meta WhatsApp Business Cloud API v20.0
+                  Meta WhatsApp Business Cloud API v22+
                 </span>
                 <h3 className="text-base font-black">
                   Configuração Oficial — WhatsApp Cloud API

@@ -59,7 +59,8 @@ export type ConnectedAccountProviderId =
   | 'meta_ad_account'
   | 'google_ads'
   | 'youtube'
-  | 'mercado_livre';
+  | 'mercado_livre'
+  | 'telegram_bot';
 
 export interface MetaPageOption {
   id: string;
@@ -100,7 +101,7 @@ export interface PlacementFormatSpec {
   id: MultichannelPlacementId;
   platformId: MultichannelPlatformId;
   label: string;
-  aspectRatio: '1:1' | '4:5' | '9:16' | '16:9' | 'text' | 'listing';
+  aspectRatio: '1:1' | '4:5' | '4:3' | '9:16' | '16:9' | 'text' | 'listing';
   dimensionsLabel: string;
   mediaType: 'image' | 'video' | 'hybrid' | 'catalog_item' | 'message';
   supportsScheduling: boolean;
@@ -149,6 +150,7 @@ export interface DistributionTaskItem {
   trackableLink: string;
   scheduledAt?: string;
   externalId?: string;
+  publishedUrl?: string;
   errorMessage?: string;
   attempts: number;
   maxAttempts: number;
@@ -240,7 +242,7 @@ export interface MultichannelOperationLog {
   timestamp: string;
   actorId: string;
   actorRole: string;
-  platformId: MultichannelPlatformId | ConnectedAccountProviderId | 'system';
+  platformId: MultichannelPlatformId | ConnectedAccountProviderId | 'system' | 'xml_importer';
   action:
     | 'prepare_distribution'
     | 'enqueue_distribution'
@@ -258,7 +260,12 @@ export interface MultichannelOperationLog {
     | 'duplicate_blocked'
     | 'test_connection'
     | 'renew_token'
-    | 'select_page';
+    | 'select_page'
+    | 'configure_telegram_bot'
+    | 'register_xml_feed'
+    | 'xml_feed_sync'
+    | 'xml_scheduler_config'
+    | 'xml_scheduler_run';
   targetId: string;
   status: 'ok' | 'warning' | 'error';
   message: string;
@@ -274,7 +281,7 @@ export const MULTICHANNEL_DIAGNOSTIC_SPECS: readonly PlatformDiagnosticSpec[] = 
     platformId: 'meta_ads',
     providerAccountId: 'meta_ad_account',
     name: 'Meta Ads (Facebook & Instagram Patrocinado)',
-    officialApiName: 'Meta Marketing API v20.0 (act_{ad_account_id}/campaigns, /adsets, /ads)',
+    officialApiName: 'Meta Marketing API v22.0 (act_{ad_account_id}/campaigns, /adsets, /ads)',
     oauthSupported: true,
     schedulingSupported: true,
     paidAdsSupported: true,
@@ -302,7 +309,7 @@ export const MULTICHANNEL_DIAGNOSTIC_SPECS: readonly PlatformDiagnosticSpec[] = 
     platformId: 'facebook_organic',
     providerAccountId: 'facebook_business',
     name: 'Facebook Business (Feed, Stories e Reels Orgânico)',
-    officialApiName: 'Meta Graph API v20.0 (/{page_id}/photos, /{page_id}/videos, /{page_id}/video_reels)',
+    officialApiName: 'Meta Graph API v22.0 (/{page_id}/photos, /{page_id}/videos, /{page_id}/video_reels)',
     oauthSupported: true,
     schedulingSupported: true,
     paidAdsSupported: false,
@@ -323,7 +330,7 @@ export const MULTICHANNEL_DIAGNOSTIC_SPECS: readonly PlatformDiagnosticSpec[] = 
     platformId: 'instagram_organic',
     providerAccountId: 'instagram_professional',
     name: 'Instagram Profissional (Feed, Stories e Reels)',
-    officialApiName: 'Instagram Graph API v20.0 (/{ig_user_id}/media & /{ig_user_id}/media_publish)',
+    officialApiName: 'Instagram Graph API v22.0 (/{ig_user_id}/media & /{ig_user_id}/media_publish)',
     oauthSupported: true,
     schedulingSupported: true,
     paidAdsSupported: false,
@@ -367,7 +374,7 @@ export const MULTICHANNEL_DIAGNOSTIC_SPECS: readonly PlatformDiagnosticSpec[] = 
     platformId: 'google_ads',
     providerAccountId: 'google_ads',
     name: 'Google Ads (Pesquisa, Display, Demand Gen e Performance Max)',
-    officialApiName: 'Google Ads API v17 (customers/{customer_id}/googleAds:mutate)',
+    officialApiName: 'Google Ads API 2026 (Google Cloud Console · customers/{customer_id}/googleAds:mutate)',
     oauthSupported: true,
     schedulingSupported: true,
     paidAdsSupported: true,
@@ -376,14 +383,13 @@ export const MULTICHANNEL_DIAGNOSTIC_SPECS: readonly PlatformDiagnosticSpec[] = 
     requiredEnvVars: [
       'GOOGLE_OAUTH_CLIENT_ID',
       'GOOGLE_OAUTH_CLIENT_SECRET',
-      'GOOGLE_ADS_DEVELOPER_TOKEN',
       'GOOGLE_ADS_CUSTOMER_ID',
     ],
     externalApprovalRequired:
-      'Exige Conta MCC (Manager Account) no Google Ads e aprovação do Developer Token (nível Basic ou Standard) pela equipe de compliance do Google.',
+      'Ativação via Google Cloud Console (Google Ads API habilitada no projeto + OAuth 2.0). Developer Token legado é opcional em 2026.',
     commercialPackageRequired: 'Conta Google Ads com faturamento ativo configurado.',
     technicalLimitations: [
-      'Developer Tokens recém-criados iniciam em nível Test Account e só podem operar em contas de teste até aprovação formal do Google.',
+      'Projetos OAuth recém-criados operam em contas de teste até publicação do consent screen no Google Cloud Console.',
       'Vehicle Ads no Performance Max exigem vínculo com Google Merchant Center habilitado para o programa de veículos.',
     ],
     assistedFallbackDescription:
@@ -415,7 +421,7 @@ export const MULTICHANNEL_DIAGNOSTIC_SPECS: readonly PlatformDiagnosticSpec[] = 
     platformId: 'whatsapp',
     providerAccountId: 'whatsapp_cloud',
     name: 'WhatsApp Comercial & Cloud API',
-    officialApiName: 'Meta WhatsApp Business Cloud API v20.0 (/{phone_number_id}/messages)',
+    officialApiName: 'Meta WhatsApp Business Cloud API v22.0 (/{phone_number_id}/messages)',
     oauthSupported: false,
     schedulingSupported: false,
     paidAdsSupported: false,
@@ -953,8 +959,8 @@ export const FacebookOrganicAdapter: PlatformAdapter = {
       officialApiPayloadPreview: {
         endpoint:
           placementId === 'facebook_reels'
-            ? 'POST https://graph.facebook.com/v20.0/{page_id}/video_reels'
-            : 'POST https://graph.facebook.com/v20.0/{page_id}/photos',
+            ? 'POST https://graph.facebook.com/v22.0/{page_id}/video_reels'
+            : 'POST https://graph.facebook.com/v22.0/{page_id}/photos',
         url: media.primaryImageUrl,
         caption: description,
         published: !scheduledUnix,
@@ -1048,8 +1054,8 @@ export const InstagramOrganicAdapter: PlatformAdapter = {
       priceBrl: truck.preco,
       scheduledAt: options.scheduledAt,
       officialApiPayloadPreview: {
-        step1_createContainer: 'POST https://graph.facebook.com/v20.0/{ig_user_id}/media',
-        step2_publishContainer: 'POST https://graph.facebook.com/v20.0/{ig_user_id}/media_publish',
+        step1_createContainer: 'POST https://graph.facebook.com/v22.0/{ig_user_id}/media',
+        step2_publishContainer: 'POST https://graph.facebook.com/v22.0/{ig_user_id}/media_publish',
         media_type: mediaTypeParam,
         ...(mediaTypeParam === 'REELS' && media.videoUrl
           ? { video_url: media.videoUrl }
@@ -1121,7 +1127,7 @@ export const MetaAdsAdapter: PlatformAdapter = {
       priceBrl: truck.preco,
       scheduledAt: options.scheduledAt,
       officialApiPayloadPreview: {
-        endpoint: 'POST https://graph.facebook.com/v20.0/act_{ad_account_id}/adcreatives',
+        endpoint: 'POST https://graph.facebook.com/v22.0/act_{ad_account_id}/adcreatives',
         name: `Creative - ${truck.titulo.slice(0, 45)}`,
         object_story_spec: {
           link_data: {
@@ -1413,7 +1419,7 @@ export const MercadoLivreVehiclesAdapter: PlatformAdapter = {
 export const WhatsAppCommercialAdapter: PlatformAdapter = {
   platformId: 'whatsapp',
   adapt(truck, placementId, options) {
-    const spec = PLACEMENT_FORMAT_SPECS.whatsapp_comercial;
+    const spec = PLACEMENT_FORMAT_SPECS[placementId] || PLACEMENT_FORMAT_SPECS.whatsapp_comercial;
     const media = extractVehiclePrimaryMedia(truck);
     const { cleanUrl, trackableUrl } = buildMultichannelTrackableUrl(
       truck,
@@ -1447,7 +1453,7 @@ export const WhatsAppCommercialAdapter: PlatformAdapter = {
       truckId: truck.id,
       truckTitle: truck.titulo,
       platformId: 'whatsapp',
-      placementId: 'whatsapp_comercial',
+      placementId: spec.id,
       aspectRatio: spec.aspectRatio,
       dimensionsLabel: spec.dimensionsLabel,
       mediaType: spec.mediaType,
@@ -1463,13 +1469,204 @@ export const WhatsAppCommercialAdapter: PlatformAdapter = {
       whatsappDirectLink: waLink,
       priceBrl: truck.preco,
       officialApiPayloadPreview: {
-        endpoint: 'POST https://graph.facebook.com/v20.0/{phone_number_id}/messages',
+        endpoint: 'POST https://graph.facebook.com/v22.0/{phone_number_id}/messages',
         messaging_product: 'whatsapp',
         type: 'text',
         text: {
           preview_url: true,
           body: description,
         },
+      },
+    };
+  },
+};
+
+const ClassificadosVehiclesAdapter: PlatformAdapter = {
+  platformId: 'classificados',
+  adapt(truck, placementId, options) {
+    const resolvedPlacement: MultichannelPlacementId =
+      placementId === 'webmotors_veiculos' ? 'webmotors_veiculos' : 'olx_classificados';
+    const spec = PLACEMENT_FORMAT_SPECS[resolvedPlacement];
+    const media = extractVehiclePrimaryMedia(truck);
+    const { cleanUrl, trackableUrl } = buildMultichannelTrackableUrl(
+      truck,
+      options.originUrl,
+      'classificados',
+      resolvedPlacement,
+      options.campaignName
+    );
+    const waLink = buildDirectWhatsAppCommercialUrl(truck, options.sitePhone, cleanUrl);
+    const priceFormatted = formatCurrencyBrl(truck.preco);
+    const kmFormatted =
+      truck.quilometragem > 0 ? `${truck.quilometragem.toLocaleString('pt-BR')} km` : 'Novo / 0 km';
+    const portalName = resolvedPlacement === 'webmotors_veiculos' ? 'Webmotors' : 'OLX Autos';
+
+    const headline = `${truck.titulo} ${truck.ano_fabricacao}/${truck.ano_modelo} — ${truck.cidade}/${truck.estado}`.slice(0, 60);
+    const description = [
+      `${truck.titulo} — ${priceFormatted}`,
+      `Ano/Modelo: ${truck.ano_fabricacao}/${truck.ano_modelo} | Quilometragem: ${kmFormatted}`,
+      truck.tracao ? `Tração: ${truck.tracao}` : null,
+      truck.cambio ? `Câmbio: ${truck.cambio}` : null,
+      truck.carroceria ? `Implemento/Carroceria: ${truck.carroceria}` : null,
+      `Localização: ${truck.cidade}/${truck.estado}`,
+      options.customNote ? `\nObservação: ${options.customNote.trim()}` : null,
+      '',
+      truck.descricao ? truck.descricao.slice(0, 1200) : null,
+      '',
+      `Mais fotos e contato direto: ${cleanUrl}`,
+    ]
+      .filter((line): line is string => line !== null)
+      .join('\n');
+
+    return {
+      truckId: truck.id,
+      truckTitle: truck.titulo,
+      platformId: 'classificados',
+      placementId: resolvedPlacement,
+      aspectRatio: spec.aspectRatio,
+      dimensionsLabel: spec.dimensionsLabel,
+      mediaType: spec.mediaType,
+      primaryMediaUrl: media.primaryImageUrl,
+      galleryUrls: media.galleryUrls,
+      videoUrl: media.videoUrl,
+      headline,
+      description,
+      hashtags: [],
+      commercialCta: `Publicar na Fila Manual (${portalName})`,
+      trackableLink: trackableUrl,
+      cleanLink: cleanUrl,
+      whatsappDirectLink: waLink,
+      priceBrl: truck.preco,
+      officialApiPayloadPreview: {
+        mode: 'manual_assistido_ou_olx_pro_json',
+        portal: portalName,
+        title: headline,
+        price_brl: truck.preco,
+        city: truck.cidade,
+        state: truck.estado,
+      },
+    };
+  },
+};
+
+const ShortVideoAdapter: PlatformAdapter = {
+  platformId: 'video_curto',
+  adapt(truck, placementId, options) {
+    const resolvedPlacement: MultichannelPlacementId =
+      placementId === 'kwai_video' ? 'kwai_video' : 'tiktok_video';
+    const spec = PLACEMENT_FORMAT_SPECS[resolvedPlacement];
+    const media = extractVehiclePrimaryMedia(truck);
+    const { cleanUrl, trackableUrl } = buildMultichannelTrackableUrl(
+      truck,
+      options.originUrl,
+      'video_curto',
+      resolvedPlacement,
+      options.campaignName
+    );
+    const waLink = buildDirectWhatsAppCommercialUrl(truck, options.sitePhone, cleanUrl);
+    const priceFormatted = formatCurrencyBrl(truck.preco);
+    const hashtags = buildVehicleHashtags(truck, resolvedPlacement).slice(0, 8);
+    const headline = `${truck.titulo} por ${priceFormatted}! Chama no WhatsApp`;
+    const description = [
+      `🚛 ${truck.titulo} (${truck.ano_fabricacao}/${truck.ano_modelo}) — ${priceFormatted}!`,
+      `📍 ${truck.cidade}/${truck.estado} · Pronto para o trecho.`,
+      options.customNote ? options.customNote.trim() : null,
+      `👉 Quer simulação ou mais fotos? Link na bio ou acesse: ${cleanUrl}`,
+      hashtags.join(' '),
+    ]
+      .filter((line): line is string => line !== null)
+      .join('\n');
+
+    return {
+      truckId: truck.id,
+      truckTitle: truck.titulo,
+      platformId: 'video_curto',
+      placementId: resolvedPlacement,
+      aspectRatio: spec.aspectRatio,
+      dimensionsLabel: spec.dimensionsLabel,
+      mediaType: spec.mediaType,
+      primaryMediaUrl: media.primaryImageUrl,
+      galleryUrls: media.galleryUrls,
+      videoUrl: media.videoUrl,
+      headline,
+      description,
+      hashtags,
+      commercialCta: 'Abrir TikTok / Kwai Studio e Publicar',
+      trackableLink: trackableUrl,
+      cleanLink: cleanUrl,
+      whatsappDirectLink: waLink,
+      priceBrl: truck.preco,
+      officialApiPayloadPreview: {
+        endpoint:
+          resolvedPlacement === 'tiktok_video'
+            ? 'POST https://open.tiktokapis.com/v2/post/publish/video/init/'
+            : 'manual_assistido_kwai',
+        privacy_level: 'PUBLIC_TO_EVERYONE',
+        caption: description,
+      },
+    };
+  },
+};
+
+const SocialExtraBroadcastAdapter: PlatformAdapter = {
+  platformId: 'social_extra',
+  adapt(truck, placementId, options) {
+    const resolvedPlacement: MultichannelPlacementId =
+      placementId === 'email_comercial' ? 'email_comercial' : 'telegram_broadcast';
+    const spec = PLACEMENT_FORMAT_SPECS[resolvedPlacement];
+    const media = extractVehiclePrimaryMedia(truck);
+    const { cleanUrl, trackableUrl } = buildMultichannelTrackableUrl(
+      truck,
+      options.originUrl,
+      'social_extra',
+      resolvedPlacement,
+      options.campaignName
+    );
+    const waLink = buildDirectWhatsAppCommercialUrl(truck, options.sitePhone, cleanUrl);
+    const priceFormatted = formatCurrencyBrl(truck.preco);
+    const kmFormatted =
+      truck.quilometragem > 0 ? `${truck.quilometragem.toLocaleString('pt-BR')} km` : 'Novo / 0 km';
+    const headline = `${truck.titulo} (${truck.ano_fabricacao}/${truck.ano_modelo}) — ${priceFormatted}`;
+    const description = [
+      `🚛 ${truck.titulo}`,
+      `💰 Valor: ${priceFormatted}`,
+      `📅 Ano: ${truck.ano_fabricacao}/${truck.ano_modelo} | 🛣️ ${kmFormatted}`,
+      `📍 Local: ${truck.cidade}/${truck.estado}`,
+      options.customNote ? `📌 ${options.customNote.trim()}` : null,
+      '',
+      `🔗 Ver anúncio completo: ${trackableUrl}`,
+    ]
+      .filter((line): line is string => line !== null)
+      .join('\n');
+
+    return {
+      truckId: truck.id,
+      truckTitle: truck.titulo,
+      platformId: 'social_extra',
+      placementId: resolvedPlacement,
+      aspectRatio: spec.aspectRatio,
+      dimensionsLabel: spec.dimensionsLabel,
+      mediaType: spec.mediaType,
+      primaryMediaUrl: media.primaryImageUrl,
+      galleryUrls: media.galleryUrls,
+      videoUrl: media.videoUrl,
+      headline,
+      description,
+      hashtags: [],
+      commercialCta:
+        resolvedPlacement === 'email_comercial'
+          ? 'Enviar via Resend / Cliente de E-mail'
+          : 'Publicar no Telegram / Canais Extras',
+      trackableLink: trackableUrl,
+      cleanLink: cleanUrl,
+      whatsappDirectLink: waLink,
+      priceBrl: truck.preco,
+      officialApiPayloadPreview: {
+        endpoint:
+          resolvedPlacement === 'email_comercial'
+            ? 'POST https://api.resend.com/emails'
+            : 'POST https://api.telegram.org/bot{TOKEN}/sendPhoto',
+        caption: description,
       },
     };
   },
@@ -1483,6 +1680,9 @@ const ADAPTER_REGISTRY: Record<MultichannelPlatformId, PlatformAdapter> = {
   google_ads: GoogleAdsAdapter,
   mercado_livre: MercadoLivreVehiclesAdapter,
   whatsapp: WhatsAppCommercialAdapter,
+  classificados: ClassificadosVehiclesAdapter,
+  video_curto: ShortVideoAdapter,
+  social_extra: SocialExtraBroadcastAdapter,
 };
 
 export function getPlatformAdapter(platformId: MultichannelPlatformId): PlatformAdapter {

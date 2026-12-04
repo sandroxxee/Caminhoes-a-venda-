@@ -89,6 +89,10 @@ export const LoginPage: React.FC = () => {
     setSubmitting(true);
     await switchRole(role);
     setSubmitting(false);
+    if (redirectTarget && role === 'admin' && redirectTarget.startsWith('/admin')) {
+      navigate(redirectTarget);
+      return;
+    }
     if (redirectTarget === '/painel/anuncios' && role === 'revenda') {
       navigate('/painel/anuncios');
       return;
@@ -97,15 +101,7 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="max-w-lg mx-auto px-4 py-12 space-y-6">
-      <button
-        type="button"
-        onClick={() => navigate('/')}
-        className="text-xs font-bold text-blue-700 dark:text-[#38bdf8] hover:text-slate-900 dark:hover:text-white flex items-center gap-1.5 cursor-pointer"
-      >
-        <ArrowLeft className="w-3.5 h-3.5" /> Voltar ao Início
-      </button>
-
+    <div className="max-w-lg mx-auto px-4 py-8 space-y-6">
       <div className="bg-white dark:bg-[#09132b] p-7 sm:p-8 rounded-3xl shadow-xl dark:shadow-2xl border border-slate-200 dark:border-blue-500/30 space-y-6">
         <div className="text-center space-y-2">
           <div className="w-12 h-12 bg-[#1877f2] text-white rounded-2xl flex items-center justify-center mx-auto shadow-lg">

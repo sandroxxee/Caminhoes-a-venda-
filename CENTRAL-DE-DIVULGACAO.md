@@ -56,8 +56,9 @@ A interface dispõe de comandos ágeis e intuitivos:
 - **Marcar Todos**: Seleciona todos os posicionamentos disponíveis em um clique para campanhas amplas.
 - **Apenas Atual**: Isola a seleção no posicionamento que está em foco na tela de prévia.
 - **Limpar Seleção**: Desmarca todos os itens para reinício da montagem.
-- **Contador Dinâmico**: Exibe em tempo real a quantidade de posicionamentos selecionados (ex: `14 ativo(s)`).
+- **Contador Dinâmico**: Exibe em tempo real a quantidade de posicionamentos selecionados (ex: `23 ativo(s)` quando todos os canais suportados estão marcados).
 - **Seleção Independente**: Clicar no nome ou rótulo de um posicionamento abre sua respectiva pré-visualização e dados técnicos **sem alterar ou desmarcar** os demais itens previamente selecionados.
+- **Adaptação Fiel por Posicionamento**: O adaptador comercial do WhatsApp (`WhatsAppCommercialAdapter`) resolve dinamicamente as especificações e o `placementId` exato entre `whatsapp_comercial` (`1:1`), `whatsapp_direto` (`text`) e `whatsapp_status` (`9:16`).
 
 ---
 

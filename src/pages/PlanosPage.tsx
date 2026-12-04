@@ -10,6 +10,7 @@ import {
   X,
   Sparkles,
   ShieldCheck,
+  FileText,
 } from 'lucide-react';
 import type { PlanItem } from '../types';
 import {
@@ -24,7 +25,7 @@ const brlFormatter = new Intl.NumberFormat('pt-BR', {
 });
 
 export const PlanosPage: React.FC = () => {
-  const { planos, activatePlanForCurrentUser, navigate, showToast, currentUser } = useApp();
+  const { planos, activatePlanForCurrentUser, navigate, showToast, currentUser, userRole } = useApp();
 
   const [billingCycle, setBillingCycle] = useState<BillingCycle>('mensal');
   const [checkoutPlan, setCheckoutPlan] = useState<PlanItem | null>(null);
@@ -113,16 +114,8 @@ export const PlanosPage: React.FC = () => {
     : null;
 
   return (
-    <div className="site-container py-10 sm:py-12 space-y-10">
+    <div className="site-container py-8 sm:py-10 space-y-8">
       <div className="text-center max-w-2xl mx-auto space-y-4">
-        <button
-          type="button"
-          onClick={() => navigate('/')}
-          className="text-xs font-bold text-blue-700 dark:text-[#38bdf8] flex items-center gap-1 mx-auto cursor-pointer hover:underline"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" /> Voltar ao Início
-        </button>
-
         <div>
           <span className="bg-blue-50 dark:bg-blue-500/15 border border-blue-200 dark:border-blue-400/35 text-blue-700 dark:text-[#38bdf8] text-[11px] font-black px-3 py-1 rounded-full uppercase">
             Planos e Vantagens
@@ -133,8 +126,22 @@ export const PlanosPage: React.FC = () => {
           Escolha o Plano Ideal para seu Negócio
         </h1>
         <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-          Destaque seus anúncios, venda mais rápido e gere checkout PIX instantâneo com desconto no ciclo anual.
+          Destaque seus anúncios, venda mais rápido e compare as opções para anúncios individuais e pátios de revendas.
         </p>
+
+        {userRole === 'admin' && (
+          <div className="pt-1">
+            <button
+              type="button"
+              data-testid="planos-goto-proposal-pdf-btn"
+              onClick={() => navigate('/admin/proposta-revendas')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#040a18] hover:bg-[#0b162f] text-white border border-blue-500/40 text-xs font-extrabold shadow-sm cursor-pointer transition"
+            >
+              <FileText className="w-4 h-4 text-[#38bdf8]" />
+              <span>Abrir Gerador de Proposta Comercial &amp; Planos em PDF para Revendas</span>
+            </button>
+          </div>
+        )}
 
         {/* Mensal / Anual Toggle */}
         <div

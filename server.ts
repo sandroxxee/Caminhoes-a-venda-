@@ -108,7 +108,23 @@ import { evaluateProductionReadiness } from './src/utils/runtimeMode';
 import { INITIAL_TRUCKS } from './src/data/mockData';
 import { SwrCache } from './src/utils/supabaseCatalogCache';
 import { SlidingWindowRateLimiter } from './src/utils/authRateLimit';
-import { registerMultichannelRoutes } from './src/utils/multichannelServerHandler';
+import {
+  readPersistedXmlOverlay,
+  registerMultichannelRoutes,
+} from './src/utils/multichannelServerHandler';
+import { registerPartnerLeadRoutes } from './src/utils/partnerLeadsServerHandler';
+import { buildMetaAiaCsvFeed, buildMetaAiaXmlFeed } from './src/utils/multichannelQueueHelpers';
+import {
+  buildSupabaseListingRow,
+  createEmptyLocalListingsStore,
+  isUuidString,
+  isValidListingId,
+  mergeCatalogWithLocalListings,
+  stripSupabaseIdPrefix,
+  validateCreateListingPayload,
+  validateUpdateListingPayload,
+  type LocalListingsStoreData,
+} from './src/utils/listingsStore';
 import {
   BoundedTtlCache,
   applyHttpConnectionOptimizations,
@@ -727,7 +743,11 @@ async function startServer() {
     }
     next();
   });
-  app.use(createDynamicCompressionMiddleware());
+  app.use(
+    createDynamicCompressionMiddleware({
+      pathFilter: process.env.NODE_ENV === 'production' ? undefined : (p) => p.startsWith('/api/'),
+    })
+  );
   app.use(express.json({ limit: '30mb' }));
 
   // Fast zero-I/O health & memory probe for browser/proxy connection checks
@@ -3190,6 +3210,43 @@ async function startServer() {
     maxEntries: 16, // Cap memory footprint across distinct query variations
   });
 
+  const LISTINGS_DATA_DIR = path.resolve(__dirname, 'data');
+  const LOCAL_LISTINGS_STORE_FILE = path.resolve(LISTINGS_DATA_DIR, 'listings-store.json');
+  const isListingsStorePathSafe =
+    LOCAL_LISTINGS_STORE_FILE.startsWith(LISTINGS_DATA_DIR + path.sep) &&
+    path.dirname(LOCAL_LISTINGS_STORE_FILE) === LISTINGS_DATA_DIR;
+
+  async function readLocalListingsStore(): Promise<LocalListingsStoreData> {
+    if (!isListingsStorePathSafe) return createEmptyLocalListingsStore();
+    try {
+      const raw = await fs.readFile(LOCAL_LISTINGS_STORE_FILE, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<LocalListingsStoreData>;
+      return {
+        upserted:
+          parsed.upserted && typeof parsed.upserted === 'object' ? parsed.upserted : {},
+        deletedIds: Array.isArray(parsed.deletedIds)
+          ? parsed.deletedIds.filter((id): id is string => typeof id === 'string')
+          : [],
+        updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : '',
+      };
+    } catch {
+      return createEmptyLocalListingsStore();
+    }
+  }
+
+  async function writeLocalListingsStore(store: LocalListingsStoreData): Promise<void> {
+    if (!isListingsStorePathSafe) return;
+    await fs.mkdir(LISTINGS_DATA_DIR, { recursive: true });
+    const tmpFile = `${LOCAL_LISTINGS_STORE_FILE}.${process.pid}.${Date.now()}.tmp`;
+    const nextStore: LocalListingsStoreData = {
+      upserted: store.upserted,
+      deletedIds: Array.from(new Set(store.deletedIds)).slice(0, 1000),
+      updatedAt: new Date().toISOString(),
+    };
+    await fs.writeFile(tmpFile, JSON.stringify(nextStore, null, 2), 'utf8');
+    await fs.rename(tmpFile, LOCAL_LISTINGS_STORE_FILE);
+  }
+
   async function fetchSupabaseCatalogFresh(options?: {
     listingsTable?: string;
     imagesTable?: string;
@@ -3198,14 +3255,16 @@ async function startServer() {
   }): Promise<LiveCatalogResult> {
     const cfg = getServerSupabaseConfig();
     if (!cfg.configured || !cfg.client) {
+      const localStore = await readLocalListingsStore();
+      const mergedLocal = mergeCatalogWithLocalListings(INITIAL_TRUCKS, localStore);
       return {
         source: 'development-local',
         supabaseConfigured: false,
         listingsTable: null,
         imagesTable: null,
-        totalCount: INITIAL_TRUCKS.length,
+        totalCount: mergedLocal.length,
         availableTables: [],
-        listings: INITIAL_TRUCKS,
+        listings: mergedLocal,
       };
     }
 
@@ -3315,15 +3374,22 @@ async function startServer() {
       });
     });
 
+    // Overlay any local-server tombstones or upserted items (e.g. dev seller items whose user_id isn't in Supabase auth.users)
+    const localStore = await readLocalListingsStore();
+    const finalListings =
+      Object.keys(localStore.upserted).length > 0 || localStore.deletedIds.length > 0
+        ? mergeCatalogWithLocalListings(mapped, localStore)
+        : mapped;
+
     return {
       source: 'supabase',
       supabaseConfigured: true,
       host: cfg.host,
       listingsTable: resolvedListings.table,
       imagesTable: resolvedImages?.table || null,
-      totalCount: resolvedListings.count ?? mapped.length,
+      totalCount: finalListings.length,
       availableTables,
-      listings: mapped,
+      listings: finalListings,
     };
   }
 
@@ -3357,15 +3423,27 @@ async function startServer() {
   }
 
   async function loadPublicCatalogForServer(): Promise<TruckItem[]> {
+    let baseList: TruckItem[] = INITIAL_TRUCKS;
     try {
       const { payload } = await loadSupabaseCatalogCached({ limit: 250 });
-      if (payload.result.source === 'supabase' && payload.result.listings.length > 0) {
-        return payload.result.listings;
+      if (Array.isArray(payload.result.listings)) {
+        baseList = payload.result.listings;
       }
     } catch {
       // Fallback smoothly to demo catalog
     }
-    return INITIAL_TRUCKS;
+    try {
+      const xmlOverlay = await readPersistedXmlOverlay(path.resolve(__dirname, 'data'));
+      if (xmlOverlay.length > 0) {
+        const merged = new Map<string, TruckItem>();
+        for (const item of baseList) merged.set(item.id, item);
+        for (const item of xmlOverlay) merged.set(item.id, item);
+        return Array.from(merged.values());
+      }
+    } catch {
+      // Non-fatal
+    }
+    return baseList;
   }
 
   function resolveRequestOrigin(req: express.Request): string {
@@ -3387,6 +3465,35 @@ async function startServer() {
       res.type('application/xml; charset=utf-8').send(xml);
     } catch {
       res.type('application/xml; charset=utf-8').send(buildSitemapXml(resolveRequestOrigin(req), INITIAL_TRUCKS));
+    }
+  });
+
+  // Live Dynamic Catalog Feed for Meta Automotive Inventory Ads (AIA)
+  // Automatically excludes sold/inactive listings (baixa automática).
+  app.get('/api/feeds/meta-aia.xml', async (req, res) => {
+    try {
+      const catalog = await loadPublicCatalogForServer();
+      const xml = buildMetaAiaXmlFeed(catalog, resolveRequestOrigin(req));
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.type('application/xml; charset=utf-8').send(xml);
+    } catch {
+      const xml = buildMetaAiaXmlFeed(INITIAL_TRUCKS, resolveRequestOrigin(req));
+      res.setHeader('Cache-Control', 'public, max-age=60');
+      res.type('application/xml; charset=utf-8').send(xml);
+    }
+  });
+
+  app.get('/api/feeds/meta-aia.csv', async (req, res) => {
+    try {
+      const catalog = await loadPublicCatalogForServer();
+      const csv = buildMetaAiaCsvFeed(catalog, resolveRequestOrigin(req));
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.setHeader('Content-Disposition', 'inline; filename="caminhoes-a-venda-meta-aia.csv"');
+      res.type('text/csv; charset=utf-8').send(csv);
+    } catch {
+      const csv = buildMetaAiaCsvFeed(INITIAL_TRUCKS, resolveRequestOrigin(req));
+      res.setHeader('Cache-Control', 'public, max-age=60');
+      res.type('text/csv; charset=utf-8').send(csv);
     }
   });
 
@@ -3588,6 +3695,460 @@ async function startServer() {
     } catch (err: any) {
       return res.status(500).json({
         error: err?.message || 'Falha ao consultar anúncios no Supabase.',
+      });
+    }
+  });
+
+  const supabaseTableSchemaCache = new Map<
+    string,
+    { columns: Set<string>; sampleUserId: string | null }
+  >();
+
+  async function inspectSupabaseListingTableSchema(
+    client: SupabaseClient,
+    tableName: string
+  ): Promise<{ columns: Set<string>; sampleUserId: string | null }> {
+    const cached = supabaseTableSchemaCache.get(tableName);
+    if (cached && cached.columns.size > 0) return cached;
+    try {
+      const { data } = await client.from(tableName).select('*').limit(1);
+      const sample =
+        Array.isArray(data) && data.length > 0 ? (data[0] as Record<string, unknown>) : null;
+      if (sample) {
+        const columns = new Set(Object.keys(sample));
+        const rawUid = String(sample.user_id ?? sample.vendedor_id ?? '').trim();
+        const sampleUserId = isUuidString(rawUid) ? rawUid : null;
+        const info = { columns, sampleUserId };
+        supabaseTableSchemaCache.set(tableName, info);
+        return info;
+      }
+    } catch {
+      // Fallback to default schema heuristic
+    }
+    return { columns: new Set<string>(), sampleUserId: null };
+  }
+
+  // Helper: sync listing gallery rows to optional separate images table in Supabase
+  async function syncSupabaseListingImages(
+    cfg: ReturnType<typeof getServerSupabaseConfig>,
+    listingId: string,
+    imagens: TruckItem['imagens'],
+    ownerUuid?: string | null
+  ): Promise<void> {
+    if (!cfg.configured || !cfg.client) return;
+    try {
+      const dbListingId = stripSupabaseIdPrefix(listingId);
+      const resolvedImages = await resolveSupabaseTable(
+        cfg.client,
+        undefined,
+        cfg.defaultImagesTable,
+        DEFAULT_IMAGE_TABLE_CANDIDATES
+      );
+      if (!resolvedImages) return;
+      const isTruckImages = resolvedImages.table.includes('truck');
+      const fkCol = isTruckImages ? 'truck_id' : 'anuncio_id';
+      if (isTruckImages && !isUuidString(dbListingId)) return;
+
+      const schemaInfo = await inspectSupabaseListingTableSchema(cfg.client, resolvedImages.table);
+      const cols = schemaInfo.columns;
+      const effectiveOwnerUuid =
+        ownerUuid && isUuidString(ownerUuid) ? ownerUuid : schemaInfo.sampleUserId;
+
+      await cfg.client.from(resolvedImages.table).delete().eq(fkCol, dbListingId);
+      if (Array.isArray(imagens) && imagens.length > 0) {
+        const imageRows = imagens.map((img, idx) => {
+          const rowId = isUuidString(img.id) ? img.id : crypto.randomUUID();
+          const row: Record<string, unknown> = {
+            id: rowId,
+            [fkCol]: dbListingId,
+            image_url: img.image_url,
+            ordem: img.ordem ?? idx + 1,
+            principal: Boolean(img.principal) || idx === 0,
+          };
+          if (cols.has('storage_path')) {
+            row.storage_path = img.image_url;
+          }
+          if (cols.has('user_id') && effectiveOwnerUuid) {
+            row.user_id = effectiveOwnerUuid;
+          }
+          return row;
+        });
+        await cfg.client.from(resolvedImages.table).insert(imageRows);
+      }
+    } catch {
+      // Non-fatal if images are stored inline in galeria_imagens/imagem_principal/fotos
+    }
+  }
+
+  // POST /api/listings — Create listing (Supabase primary DB + local server store fallback)
+  app.post('/api/listings', requireRoles('vendedor', 'revenda', 'admin'), async (req, res) => {
+    const auth = verifySessionToken(req.headers.authorization || undefined);
+    if (!auth) {
+      return res.status(401).json({ ok: false, error: 'Sessão inválida ou expirada.' });
+    }
+
+    const validated = validateCreateListingPayload(req.body, auth);
+    if (!validated.ok) {
+      return res.status(400).json({ ok: false, error: validated.error });
+    }
+    const newTruck = validated.truck;
+    const cfg = getServerSupabaseConfig();
+
+    if (cfg.configured && cfg.client) {
+      try {
+        const resolved = await resolveSupabaseTable(
+          cfg.client,
+          undefined,
+          cfg.defaultListingsTable,
+          DEFAULT_LISTING_TABLE_CANDIDATES
+        );
+        if (resolved) {
+          const schemaInfo = await inspectSupabaseListingTableSchema(cfg.client, resolved.table);
+          const rawDbId = stripSupabaseIdPrefix(newTruck.id);
+          const dbUuid = isUuidString(rawDbId) ? rawDbId : crypto.randomUUID();
+          const normalizedTruck: TruckItem = {
+            ...newTruck,
+            id: `sb-${dbUuid}`,
+          };
+
+          const row = buildSupabaseListingRow(
+            { ...normalizedTruck, id: dbUuid },
+            {
+              tableName: resolved.table,
+              knownColumns: schemaInfo.columns,
+              fallbackOwnerUuid: schemaInfo.sampleUserId,
+            }
+          );
+
+          const { data: insertedRows, error } = await cfg.client
+            .from(resolved.table)
+            .insert(row)
+            .select('*');
+
+          if (!error) {
+            const persistedRow =
+              Array.isArray(insertedRows) && insertedRows.length > 0
+                ? (insertedRows[0] as Record<string, unknown>)
+                : row;
+            const ownerUuid = isUuidString(String(persistedRow.user_id || ''))
+              ? String(persistedRow.user_id)
+              : schemaInfo.sampleUserId;
+
+            await syncSupabaseListingImages(cfg, dbUuid, normalizedTruck.imagens, ownerUuid);
+
+            // Also record in local store if actor's session uid differs from the DB UUID FK so the creator maintains session ownership
+            if (auth.uid !== ownerUuid) {
+              const localStore = await readLocalListingsStore();
+              localStore.upserted[normalizedTruck.id] = {
+                ...normalizedTruck,
+                user_id: auth.uid,
+              };
+              localStore.deletedIds = localStore.deletedIds.filter((id) => id !== normalizedTruck.id);
+              await writeLocalListingsStore(localStore);
+            }
+
+            catalogSwrCache.invalidateAll();
+            return res.status(201).json({
+              ok: true,
+              storage: 'supabase',
+              table: resolved.table,
+              listing: {
+                ...normalizedTruck,
+                user_id: auth.uid,
+              },
+              message: `Anúncio salvo no Supabase (${resolved.table}) com sucesso!`,
+            });
+          }
+        }
+      } catch {
+        // Fall through to local-server persistence if Supabase insert fails (e.g. FK constraint for non-Supabase dev user)
+      }
+    }
+
+    try {
+      const localStore = await readLocalListingsStore();
+      localStore.upserted[newTruck.id] = newTruck;
+      localStore.deletedIds = localStore.deletedIds.filter((id) => id !== newTruck.id);
+      await writeLocalListingsStore(localStore);
+      catalogSwrCache.invalidateAll();
+
+      return res.status(201).json({
+        ok: true,
+        storage: 'local-server',
+        listing: newTruck,
+        message: 'Anúncio salvo no banco local do servidor.',
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        ok: false,
+        error: err?.message || 'Erro ao salvar anúncio localmente.',
+      });
+    }
+  });
+
+  // PATCH /api/listings/:id — Update listing with strict server-side ownership & privilege checks
+  app.patch('/api/listings/:id', requireRoles('vendedor', 'revenda', 'admin'), async (req, res) => {
+    const auth = verifySessionToken(req.headers.authorization || undefined);
+    if (!auth) {
+      return res.status(401).json({ ok: false, error: 'Sessão inválida ou expirada.' });
+    }
+
+    const listingId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    if (!isValidListingId(listingId)) {
+      return res.status(400).json({ ok: false, error: 'Identificador do anúncio inválido.' });
+    }
+    const dbListingId = stripSupabaseIdPrefix(listingId);
+    const localStore = await readLocalListingsStore();
+    const localEntry = localStore.upserted[listingId] || localStore.upserted[`sb-${dbListingId}`];
+    const cfg = getServerSupabaseConfig();
+
+    if (cfg.configured && cfg.client && isUuidString(dbListingId)) {
+      try {
+        const resolved = await resolveSupabaseTable(
+          cfg.client,
+          undefined,
+          cfg.defaultListingsTable,
+          DEFAULT_LISTING_TABLE_CANDIDATES
+        );
+        if (resolved) {
+          const currentQuery = await cfg.client
+            .from(resolved.table)
+            .select('*')
+            .eq('id', dbListingId)
+            .maybeSingle();
+
+          if (!currentQuery.error && currentQuery.data) {
+            const schemaInfo = await inspectSupabaseListingTableSchema(cfg.client, resolved.table);
+            const mappedExisting = mapSupabaseRowToTruckItem(
+              currentQuery.data as Record<string, unknown>,
+              null,
+              0
+            );
+            const existing: TruckItem = localEntry
+              ? { ...mappedExisting, ...localEntry, id: mappedExisting.id }
+              : mappedExisting;
+
+            if (auth.role !== 'admin' && existing.user_id !== auth.uid) {
+              return res.status(403).json({
+                ok: false,
+                error: 'Você não tem permissão para editar este anúncio.',
+              });
+            }
+
+            const validated = validateUpdateListingPayload(req.body, existing, auth);
+            if (!validated.ok) {
+              return res.status(400).json({ ok: false, error: validated.error });
+            }
+
+            const row = buildSupabaseListingRow(validated.updated, {
+              tableName: resolved.table,
+              knownColumns: schemaInfo.columns,
+              fallbackOwnerUuid: String(
+                (currentQuery.data as Record<string, unknown>).user_id || schemaInfo.sampleUserId || ''
+              ),
+            });
+            delete row.id;
+            delete row.created_at;
+
+            const { error: updateErr } = await cfg.client
+              .from(resolved.table)
+              .update(row)
+              .eq('id', dbListingId);
+
+            if (updateErr) {
+              return res.status(502).json({
+                ok: false,
+                storage: 'supabase',
+                error: `Erro ao atualizar anúncio no Supabase: ${updateErr.message}`,
+              });
+            }
+
+            if (req.body && req.body.imagens !== undefined) {
+              const ownerUuid = String(
+                (currentQuery.data as Record<string, unknown>).user_id || schemaInfo.sampleUserId || ''
+              );
+              await syncSupabaseListingImages(cfg, dbListingId, validated.updated.imagens, ownerUuid);
+            }
+
+            // Persist any extended fields (e.g. reservado/verificado if not a dedicated column in legacy table) in local overlay
+            localStore.upserted[validated.updated.id] = validated.updated;
+            localStore.deletedIds = localStore.deletedIds.filter(
+              (id) => id !== validated.updated.id && id !== dbListingId
+            );
+            await writeLocalListingsStore(localStore);
+
+            catalogSwrCache.invalidateAll();
+            return res.json({
+              ok: true,
+              storage: 'supabase',
+              table: resolved.table,
+              listing: validated.updated,
+              message: `Anúncio atualizado no Supabase (${resolved.table})!`,
+            });
+          }
+        }
+      } catch (err: any) {
+        return res.status(502).json({
+          ok: false,
+          storage: 'supabase',
+          error: err?.message || 'Erro ao atualizar anúncio no Supabase.',
+        });
+      }
+    }
+
+    try {
+      const merged = mergeCatalogWithLocalListings(INITIAL_TRUCKS, localStore);
+      const existing =
+        localEntry ||
+        merged.find((t) => t.id === listingId || stripSupabaseIdPrefix(t.id) === dbListingId);
+      if (!existing) {
+        return res.status(404).json({ ok: false, error: 'Anúncio não encontrado.' });
+      }
+      if (auth.role !== 'admin' && existing.user_id !== auth.uid) {
+        return res.status(403).json({
+          ok: false,
+          error: 'Você não tem permissão para editar este anúncio.',
+        });
+      }
+
+      const validated = validateUpdateListingPayload(req.body, existing, auth);
+      if (!validated.ok) {
+        return res.status(400).json({ ok: false, error: validated.error });
+      }
+
+      localStore.upserted[existing.id] = validated.updated;
+      localStore.deletedIds = localStore.deletedIds.filter((id) => id !== existing.id);
+      await writeLocalListingsStore(localStore);
+      catalogSwrCache.invalidateAll();
+
+      return res.json({
+        ok: true,
+        storage: 'local-server',
+        listing: validated.updated,
+        message: 'Anúncio atualizado no banco local do servidor.',
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        ok: false,
+        error: err?.message || 'Erro ao atualizar anúncio localmente.',
+      });
+    }
+  });
+
+  // DELETE /api/listings/:id — Permanently delete listing (Supabase primary DB + local tombstone)
+  app.delete('/api/listings/:id', requireRoles('vendedor', 'revenda', 'admin'), async (req, res) => {
+    const auth = verifySessionToken(req.headers.authorization || undefined);
+    if (!auth) {
+      return res.status(401).json({ ok: false, error: 'Sessão inválida ou expirada.' });
+    }
+
+    const listingId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    if (!isValidListingId(listingId)) {
+      return res.status(400).json({ ok: false, error: 'Identificador do anúncio inválido.' });
+    }
+    const dbListingId = stripSupabaseIdPrefix(listingId);
+    const localStore = await readLocalListingsStore();
+    const localEntry = localStore.upserted[listingId] || localStore.upserted[`sb-${dbListingId}`];
+    const cfg = getServerSupabaseConfig();
+
+    if (cfg.configured && cfg.client && isUuidString(dbListingId)) {
+      try {
+        const resolved = await resolveSupabaseTable(
+          cfg.client,
+          undefined,
+          cfg.defaultListingsTable,
+          DEFAULT_LISTING_TABLE_CANDIDATES
+        );
+        if (resolved) {
+          const currentQuery = await cfg.client
+            .from(resolved.table)
+            .select('id, user_id')
+            .eq('id', dbListingId)
+            .maybeSingle();
+
+          if (!currentQuery.error && currentQuery.data) {
+            const dbOwnerId = String((currentQuery.data as Record<string, unknown>).user_id || '');
+            const effectiveOwnerId = localEntry?.user_id || dbOwnerId;
+            if (auth.role !== 'admin' && effectiveOwnerId !== auth.uid && dbOwnerId !== auth.uid) {
+              return res.status(403).json({
+                ok: false,
+                error: 'Você não tem permissão para excluir este anúncio.',
+              });
+            }
+
+            await syncSupabaseListingImages(cfg, dbListingId, []);
+            const { error: delErr } = await cfg.client
+              .from(resolved.table)
+              .delete()
+              .eq('id', dbListingId);
+
+            if (delErr) {
+              return res.status(502).json({
+                ok: false,
+                storage: 'supabase',
+                error: `Erro ao excluir anúncio no Supabase: ${delErr.message}`,
+              });
+            }
+
+            delete localStore.upserted[listingId];
+            delete localStore.upserted[`sb-${dbListingId}`];
+            localStore.deletedIds = localStore.deletedIds.filter(
+              (id) => id !== listingId && id !== `sb-${dbListingId}` && id !== dbListingId
+            );
+            await writeLocalListingsStore(localStore);
+
+            catalogSwrCache.invalidateAll();
+            return res.json({
+              ok: true,
+              id: listingId,
+              storage: 'supabase',
+              table: resolved.table,
+              message: `Anúncio excluído do Supabase (${resolved.table}) com sucesso!`,
+            });
+          }
+        }
+      } catch (err: any) {
+        return res.status(502).json({
+          ok: false,
+          storage: 'supabase',
+          error: err?.message || 'Erro ao excluir anúncio no Supabase.',
+        });
+      }
+    }
+
+    try {
+      const merged = mergeCatalogWithLocalListings(INITIAL_TRUCKS, localStore);
+      const existing =
+        localEntry ||
+        merged.find((t) => t.id === listingId || stripSupabaseIdPrefix(t.id) === dbListingId);
+      if (!existing) {
+        return res.status(404).json({ ok: false, error: 'Anúncio não encontrado.' });
+      }
+      if (auth.role !== 'admin' && existing.user_id !== auth.uid) {
+        return res.status(403).json({
+          ok: false,
+          error: 'Você não tem permissão para excluir este anúncio.',
+        });
+      }
+
+      delete localStore.upserted[listingId];
+      delete localStore.upserted[existing.id];
+      if (!localStore.deletedIds.includes(existing.id)) {
+        localStore.deletedIds.push(existing.id);
+      }
+      await writeLocalListingsStore(localStore);
+      catalogSwrCache.invalidateAll();
+
+      return res.json({
+        ok: true,
+        id: existing.id,
+        storage: 'local-server',
+        message: 'Anúncio excluído do banco local do servidor.',
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        ok: false,
+        error: err?.message || 'Erro ao excluir anúncio localmente.',
       });
     }
   });
@@ -4843,13 +5404,22 @@ async function startServer() {
     }
   });
 
-  // Central Multicanal de Divulgação (OAuth Oficial, Fila, Status, Webhooks e Campanhas Pagas)
+  // Central Multicanal de Divulgação (OAuth Oficial, Fila, Status, Webhooks, Telegram Bot e XML Importer)
   registerMultichannelRoutes(app, {
     dataDir: path.resolve(__dirname, 'data'),
     sessionSecret: SESSION_SIGNING_SECRET,
     requireAdmin,
     requireBroadcastUser,
     verifySessionToken,
+    getCatalog: loadPublicCatalogForServer,
+  });
+
+  // Captação e Fila de Leads de Parceiros com Consentimento LGPD (Financiamento, Seguro/Rastreador e Laudo)
+  registerPartnerLeadRoutes(app, {
+    dataDir: path.resolve(__dirname, 'data'),
+    requireBroadcastUser,
+    verifySessionToken,
+    getCatalog: loadPublicCatalogForServer,
   });
 
   // Cache static images and 3D WebP icons so browsing doesn't re-download media

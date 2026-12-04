@@ -52,7 +52,9 @@ export function selectBestEncoding(acceptEncodingHeader: string | undefined): Ne
 
 export function isCompressibleContentType(contentType: string | undefined): boolean {
   if (!contentType) return false;
-  return COMPRESSIBLE_CONTENT_TYPE_RE.test(contentType.trim());
+  const trimmed = contentType.trim().toLowerCase();
+  if (trimmed.startsWith('text/event-stream')) return false;
+  return COMPRESSIBLE_CONTENT_TYPE_RE.test(trimmed);
 }
 
 /**
@@ -94,9 +96,13 @@ export function compressPayloadBuffer(
 export function createDynamicCompressionMiddleware(options?: {
   minBytes?: number;
   maxBytes?: number;
+  pathFilter?: (reqPath: string) => boolean;
 }): express.RequestHandler {
   return (req, res, next) => {
     if (req.method === 'HEAD' || req.method === 'OPTIONS') {
+      return next();
+    }
+    if (options?.pathFilter && !options.pathFilter(req.path)) {
       return next();
     }
 
@@ -344,10 +350,11 @@ export function applyHttpConnectionOptimizations(
     'keepAliveTimeout' | 'headersTimeout' | 'requestTimeout' | 'maxRequestsPerSocket' | 'on'
   >
 ): void {
-  // Exceed common 60s reverse-proxy (Nginx/Cloud Run) upstream keep-alive to avoid 502 resets
+  // Exceed common 60s reverse-proxy (Nginx/Cloud Run) upstream keep-alive to avoid 502 resets,
+  // and keep requestTimeout (180s) safely above headersTimeout so AI/video/preview requests never abort mid-flight
   httpServer.keepAliveTimeout = 65_000;
   httpServer.headersTimeout = 66_000;
-  httpServer.requestTimeout = 30_000;
+  httpServer.requestTimeout = 180_000;
   httpServer.maxRequestsPerSocket = 0;
 
   httpServer.on('connection', (socket) => {

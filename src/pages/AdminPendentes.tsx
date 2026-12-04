@@ -15,9 +15,6 @@ export const AdminPendentes: React.FC = () => {
     <div className="site-container py-8 space-y-8">
       <div className="flex justify-between items-center bg-white dark:bg-[#0b162f] p-6 rounded-3xl shadow-sm border border-slate-200 dark:border-blue-500/25">
         <div>
-          <button onClick={() => navigate('/admin')} className="text-xs font-bold text-[#1877f2] dark:text-[#38bdf8] flex items-center gap-1 mb-1 cursor-pointer">
-            <ArrowLeft className="w-3.5 h-3.5" /> Voltar ao Admin
-          </button>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">Fila de Moderação de Anúncios</h1>
           <p className="text-xs text-slate-600 dark:text-slate-300">Conferência editorial e de formato dos anúncios enviados por terceiros (não constitui vistoria técnica, mecânica ou documental)</p>
         </div>

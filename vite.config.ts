@@ -276,6 +276,10 @@ export default defineConfig(() => {
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),
+        html2canvas: path.resolve(
+          import.meta.dirname,
+          'node_modules/html2canvas/dist/html2canvas.esm.js'
+        ),
       },
     },
     optimizeDeps: {
@@ -310,18 +314,7 @@ export default defineConfig(() => {
       target: 'es2020',
       cssCodeSplit: true,
       reportCompressedSize: true,
-      minify: 'terser',
-      terserOptions: {
-        compress: {
-          drop_console: true,
-          drop_debugger: true,
-          passes: 2,
-          pure_getters: true,
-        },
-        format: {
-          comments: false,
-        },
-      },
+      minify: 'oxc',
       rollupOptions: {
         output: {
           manualChunks(id) {

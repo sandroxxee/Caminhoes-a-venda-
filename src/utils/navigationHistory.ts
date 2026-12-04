@@ -108,6 +108,7 @@ const STATIC_ROUTE_META: Record<string, { label: string; parentPath: string | nu
   '/admin/divulgacao': { label: 'Divulgação & Tráfego', parentPath: '/admin' },
   '/admin/publicidade': { label: 'Publicidade & AdSense', parentPath: '/admin' },
   '/admin/carta-avaliacao': { label: 'Carta de Avaliação', parentPath: '/admin' },
+  '/admin/proposta-revendas': { label: 'Proposta Comercial Revendas', parentPath: '/admin' },
   '/admin/guia-video': { label: 'Guia de Vídeo', parentPath: '/admin' },
 };
 

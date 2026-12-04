@@ -80,9 +80,9 @@ test('Cada uma das 7 plataformas possui diagnóstico oficial e adaptador indepen
   }
 });
 
-test('Todos os 14 posicionamentos adaptam o veículo como fonte única de dados sem misturar regras', () => {
+test('Todos os 23 posicionamentos adaptam o veículo como fonte única de dados sem misturar regras', () => {
   const allPlacements = Object.keys(PLACEMENT_FORMAT_SPECS) as MultichannelPlacementId[];
-  assert.equal(allPlacements.length, 14);
+  assert.equal(allPlacements.length, 23);
 
   for (const placementId of allPlacements) {
     const adapted = adaptVehicleForPlacement(SAMPLE_TRUCK, placementId, {

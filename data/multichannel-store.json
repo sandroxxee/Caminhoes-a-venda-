@@ -207,5 +207,13 @@
       "status": "ok",
       "message": "Distribuição preparada para \"Ford CARGO 1119 4x2 - Ano 2014\" (facebook_feed) com status \"pronto_para_publicar\"."
     }
-  ]
+  ],
+  "xmlFeeds": [],
+  "xmlSyncedTrucks": {},
+  "xmlScheduler": {
+    "enabled": false,
+    "intervalMinutes": 60,
+    "updatedAt": "2026-12-04T04:56:41.591Z"
+  },
+  "channelEvents": []
 }

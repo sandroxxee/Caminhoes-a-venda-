@@ -49,6 +49,12 @@ export const AdminDashboard: React.FC = () => {
       path: '/admin/carta-avaliacao',
     },
     {
+      title: 'Proposta Comercial Revendas (PDF)',
+      desc: 'Gerador html2canvas + jsPDF com logo da loja, Estúdio IA, Feirão, Analytics e tabela de planos',
+      icon: Icon3DCreditCard,
+      path: '/admin/proposta-revendas',
+    },
+    {
       title: 'Todos os Anúncios',
       desc: `${metrics.totalListings} cadastrados • gerenciar destaques`,
       icon: Icon3DCaminhoes,
@@ -120,6 +126,14 @@ export const AdminDashboard: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <button
             type="button"
+            data-testid="admin-header-proposta-revendas-btn"
+            onClick={() => navigate('/admin/proposta-revendas')}
+            className="btn-modern-pill bg-emerald-500 hover:bg-emerald-600 text-white px-5 py-2.5 rounded-xl text-sm font-black flex items-center gap-2 cursor-pointer shadow-lg"
+          >
+            Gerar Proposta Comercial Revendas (PDF) <ArrowRight className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
             onClick={() => navigate('/painel')}
             onPointerEnter={() => prefetch('/painel')}
             className="btn-modern-pill bg-white/10 hover:bg-white/20 border border-white/20 text-white px-4 py-2.5 rounded-xl text-xs font-bold cursor-pointer"
@@ -134,6 +148,34 @@ export const AdminDashboard: React.FC = () => {
             <Home className="w-4 h-4" /> Ver Site Público
           </button>
         </div>
+      </div>
+
+      {/* Featured New Module Banner inside Admin */}
+      <div className="bg-gradient-to-r from-emerald-950 via-[#0b1f3a] to-[#0f172a] text-white p-6 rounded-3xl border-2 border-emerald-500/50 shadow-xl flex flex-col lg:flex-row items-start lg:items-center justify-between gap-5">
+        <div className="flex items-start sm:items-center gap-4">
+          <div className="icon-3d-stage w-14 h-14 shrink-0">
+            <Icon3DVideoStudio className="w-12 h-12" />
+          </div>
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[11px] font-black uppercase tracking-wider">
+              NOVO MÓDULO B2B • HTML2CANVAS + JSPDF
+            </div>
+            <h2 className="text-lg sm:text-xl font-black text-white">
+              Gerador de Proposta Comercial &amp; Planos em PDF para Revendas
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-200 max-w-3xl">
+              Personalize nome e logo da revenda, destaque Estúdio IA, Feirão VIP, Analytics e Laudos Bancários, compare os planos (Mensal ou Anual 20% OFF) e baixe o PDF comercial A4 pronto para enviar no WhatsApp.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          data-testid="admin-spotlight-proposta-revendas-btn"
+          onClick={() => navigate('/admin/proposta-revendas')}
+          className="px-6 py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-black inline-flex items-center gap-2 shrink-0 cursor-pointer shadow-lg"
+        >
+          Abrir Gerador de Proposta PDF Agora <ArrowRight className="w-4 h-4" />
+        </button>
       </div>
 
       {/* Quick KPI stats */}

@@ -11,12 +11,31 @@ import type {
   PaidCampaignConfig,
   PaidCampaignValidationInput,
 } from '../utils/multichannelEngine';
+import type {
+  DealerXmlFeedConfig,
+  DealerXmlSyncDiff,
+  DealerXmlSyncSummary,
+} from '../utils/dealerXmlFeedParser';
+import type { TruckItem } from '../types';
+import {
+  parseUtmFromSearch,
+  type AttributionPeriod,
+  type ChannelAttributionSummary,
+  type ParsedUtmAttribution,
+  type XmlSchedulerConfig,
+  type XmlSchedulerIntervalMinutes,
+  type XmlSchedulerRunResult,
+} from '../utils/channelAttribution';
 
 export interface MultichannelServerState {
   accounts: ConnectedAccountStatus[];
   distributions: DistributionTaskItem[];
   paidCampaigns: PaidCampaignConfig[];
   logs: MultichannelOperationLog[];
+  xmlFeeds: DealerXmlFeedConfig[];
+  xmlSyncedCount: number;
+  xmlScheduler?: XmlSchedulerConfig;
+  attribution?: ChannelAttributionSummary;
   callbackBaseUrl: string;
 }
 
@@ -33,6 +52,10 @@ export async function fetchMultichannelStateApi(): Promise<MultichannelServerSta
       distributions: Array.isArray(data.distributions) ? data.distributions : [],
       paidCampaigns: Array.isArray(data.paidCampaigns) ? data.paidCampaigns : [],
       logs: Array.isArray(data.logs) ? data.logs : [],
+      xmlFeeds: Array.isArray(data.xmlFeeds) ? data.xmlFeeds : [],
+      xmlSyncedCount: Number(data.xmlSyncedCount || 0),
+      xmlScheduler: data.xmlScheduler || undefined,
+      attribution: data.attribution || undefined,
       callbackBaseUrl: typeof data.callbackBaseUrl === 'string' ? data.callbackBaseUrl : window.location.origin,
     };
   } catch {
@@ -160,8 +183,15 @@ export async function enqueueDistributionBatchApi(payload: {
 
 export async function updateDistributionStatusApi(
   taskId: string,
-  action: 'approve' | 'publish_assisted' | 'publish_official' | 'pause' | 'retry' | 'delete',
-  extra?: { externalId?: string }
+  action:
+    | 'approve'
+    | 'publish_assisted'
+    | 'publish_official'
+    | 'convert_to_manual'
+    | 'pause'
+    | 'retry'
+    | 'delete',
+  extra?: { externalId?: string; publishedUrl?: string; recipientPhone?: string }
 ): Promise<{
   ok: boolean;
   distributions?: DistributionTaskItem[];
@@ -426,3 +456,309 @@ export async function configureWhatsAppCloudApi(payload: {
     };
   }
 }
+
+export async function configureTelegramBotApi(payload: {
+  botToken: string;
+  channelId: string;
+}): Promise<{
+  ok: boolean;
+  accounts?: ConnectedAccountStatus[];
+  logs?: MultichannelOperationLog[];
+  message?: string;
+  error?: string;
+}> {
+  try {
+    const resp = await fetch('/api/multichannel/accounts/telegram/configure', {
+      method: 'POST',
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.ok) {
+      return {
+        ok: false,
+        error: data?.error || 'Não foi possível salvar a configuração do Telegram Bot.',
+      };
+    }
+    return {
+      ok: true,
+      accounts: data.accounts,
+      logs: data.logs,
+      message: data.message,
+    };
+  } catch {
+    return {
+      ok: false,
+      error: 'Erro de rede ao configurar Telegram Bot oficial.',
+    };
+  }
+}
+
+export async function registerDealerXmlFeedApi(payload: {
+  name: string;
+  feedUrl: string;
+  revendaId?: string;
+  defaultWhatsapp?: string;
+  autoDelistMissing: boolean;
+}): Promise<{
+  ok: boolean;
+  feed?: DealerXmlFeedConfig;
+  xmlFeeds?: DealerXmlFeedConfig[];
+  logs?: MultichannelOperationLog[];
+  error?: string;
+}> {
+  try {
+    const resp = await fetch('/api/multichannel/xml-feeds', {
+      method: 'POST',
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.ok) {
+      return { ok: false, error: data?.error || 'Não foi possível cadastrar a fonte XML.' };
+    }
+    return { ok: true, feed: data.feed, xmlFeeds: data.xmlFeeds, logs: data.logs };
+  } catch {
+    return { ok: false, error: 'Erro de rede ao cadastrar fonte XML.' };
+  }
+}
+
+export async function deleteDealerXmlFeedApi(
+  feedId: string
+): Promise<{ ok: boolean; xmlFeeds?: DealerXmlFeedConfig[]; error?: string }> {
+  try {
+    const resp = await fetch(`/api/multichannel/xml-feeds/${encodeURIComponent(feedId)}`, {
+      method: 'DELETE',
+      headers: getServerAuthHeaders(),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.ok) {
+      return { ok: false, error: data?.error || 'Não foi possível remover a fonte XML.' };
+    }
+    return { ok: true, xmlFeeds: data.xmlFeeds };
+  } catch {
+    return { ok: false, error: 'Erro de rede ao remover fonte XML.' };
+  }
+}
+
+export async function previewDealerXmlFeedApi(payload: {
+  feedId?: string;
+  feedUrl?: string;
+  xmlContent?: string;
+  sourceId?: string;
+  autoDelistMissing?: boolean;
+  defaultWhatsapp?: string;
+}): Promise<{ ok: boolean; diff?: DealerXmlSyncDiff; error?: string }> {
+  try {
+    const resp = await fetch('/api/multichannel/xml-feeds/preview', {
+      method: 'POST',
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.ok) {
+      return { ok: false, error: data?.error || 'Falha ao analisar feed XML.' };
+    }
+    return { ok: true, diff: data.diff };
+  } catch {
+    return { ok: false, error: 'Erro de rede ao analisar feed XML.' };
+  }
+}
+
+export async function applyDealerXmlFeedApi(payload: {
+  feedId?: string;
+  feedUrl?: string;
+  xmlContent?: string;
+  sourceId?: string;
+  autoDelistMissing?: boolean;
+  defaultWhatsapp?: string;
+}): Promise<{
+  ok: boolean;
+  diff?: DealerXmlSyncDiff;
+  summary?: DealerXmlSyncSummary;
+  xmlFeeds?: DealerXmlFeedConfig[];
+  logs?: MultichannelOperationLog[];
+  message?: string;
+  error?: string;
+}> {
+  try {
+    const resp = await fetch('/api/multichannel/xml-feeds/apply', {
+      method: 'POST',
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.ok) {
+      return { ok: false, error: data?.error || 'Falha ao aplicar sincronização XML.' };
+    }
+    return {
+      ok: true,
+      diff: data.diff,
+      summary: data.summary,
+      xmlFeeds: data.xmlFeeds,
+      logs: data.logs,
+      message: data.message,
+    };
+  } catch {
+    return { ok: false, error: 'Erro de rede ao aplicar sincronização XML.' };
+  }
+}
+
+export async function updateXmlSchedulerApi(payload: {
+  enabled: boolean;
+  intervalMinutes: XmlSchedulerIntervalMinutes;
+}): Promise<{
+  ok: boolean;
+  xmlScheduler?: XmlSchedulerConfig;
+  logs?: MultichannelOperationLog[];
+  error?: string;
+}> {
+  try {
+    const resp = await fetch('/api/multichannel/xml-feeds/scheduler', {
+      method: 'POST',
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.ok) {
+      return { ok: false, error: data?.error || 'Não foi possível salvar o agendador XML.' };
+    }
+    return { ok: true, xmlScheduler: data.xmlScheduler, logs: data.logs };
+  } catch {
+    return { ok: false, error: 'Erro de rede ao configurar agendador XML.' };
+  }
+}
+
+export async function syncAllDealerXmlFeedsApi(): Promise<{
+  ok: boolean;
+  result?: XmlSchedulerRunResult;
+  xmlFeeds?: DealerXmlFeedConfig[];
+  xmlScheduler?: XmlSchedulerConfig;
+  createdTrucks?: TruckItem[];
+  updatedTrucks?: TruckItem[];
+  markedSoldIds?: string[];
+  logs?: MultichannelOperationLog[];
+  error?: string;
+}> {
+  try {
+    const resp = await fetch('/api/multichannel/xml-feeds/sync-all', {
+      method: 'POST',
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.ok) {
+      return { ok: false, error: data?.error || 'Não foi possível sincronizar todas as fontes XML.' };
+    }
+    return {
+      ok: true,
+      result: data.result,
+      xmlFeeds: data.xmlFeeds,
+      xmlScheduler: data.xmlScheduler,
+      createdTrucks: Array.isArray(data.createdTrucks) ? data.createdTrucks : [],
+      updatedTrucks: Array.isArray(data.updatedTrucks) ? data.updatedTrucks : [],
+      markedSoldIds: Array.isArray(data.markedSoldIds) ? data.markedSoldIds : [],
+      logs: data.logs,
+    };
+  } catch {
+    return { ok: false, error: 'Erro de rede ao sincronizar todas as fontes XML.' };
+  }
+}
+
+export async function fetchChannelAttributionSummaryApi(
+  period: AttributionPeriod = '30d'
+): Promise<{ ok: boolean; summary?: ChannelAttributionSummary; error?: string }> {
+  try {
+    const resp = await fetch(
+      `/api/multichannel/attribution/summary?period=${encodeURIComponent(period)}`,
+      { headers: getServerAuthHeaders() }
+    );
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.ok) {
+      return { ok: false, error: data?.error || 'Erro ao carregar rastreamento por canal.' };
+    }
+    return { ok: true, summary: data.summary };
+  } catch {
+    return { ok: false, error: 'Erro de rede ao carregar rastreamento por canal.' };
+  }
+}
+
+const UTM_SESSION_STORAGE_KEY = 'cav_active_utm_v1';
+const UTM_VISIT_SENT_KEY = 'cav_utm_visit_sent_v1';
+
+export function getActiveSessionUtm(): ParsedUtmAttribution | null {
+  try {
+    const raw = sessionStorage.getItem(UTM_SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as ParsedUtmAttribution;
+    if (!parsed || typeof parsed.utmSource !== 'string' || !parsed.utmSource) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export async function captureUtmVisitFromUrl(
+  search: string,
+  pathname: string,
+  truck?: { id?: string; titulo?: string }
+): Promise<boolean> {
+  const parsed = parseUtmFromSearch(search, pathname);
+  if (!parsed) return false;
+  try {
+    sessionStorage.setItem(UTM_SESSION_STORAGE_KEY, JSON.stringify(parsed));
+    const dedupeKey = `${parsed.utmSource}|${parsed.utmMedium}|${parsed.path}|${parsed.truckId || ''}`;
+    if (sessionStorage.getItem(UTM_VISIT_SENT_KEY) === dedupeKey) {
+      return false;
+    }
+    sessionStorage.setItem(UTM_VISIT_SENT_KEY, dedupeKey);
+  } catch {
+    // Ignore restricted sessionStorage
+  }
+
+  try {
+    await fetch('/api/multichannel/attribution/visit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        eventType: 'utm_visit',
+        utmSource: parsed.utmSource,
+        utmMedium: parsed.utmMedium,
+        utmCampaign: parsed.utmCampaign,
+        truckId: truck?.id || parsed.truckId,
+        truckTitle: truck?.titulo,
+        path: parsed.path,
+      }),
+      keepalive: true,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function recordAttributedChannelAction(
+  eventType: 'whatsapp_click' | 'lead_submitted',
+  truck?: { id?: string; titulo?: string }
+): Promise<void> {
+  const activeUtm = getActiveSessionUtm();
+  if (!activeUtm) return;
+  try {
+    await fetch('/api/multichannel/attribution/visit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        eventType,
+        utmSource: activeUtm.utmSource,
+        utmMedium: activeUtm.utmMedium,
+        utmCampaign: activeUtm.utmCampaign,
+        truckId: truck?.id || activeUtm.truckId,
+        truckTitle: truck?.titulo,
+        path: typeof window !== 'undefined' ? window.location.pathname : activeUtm.path,
+      }),
+      keepalive: true,
+    });
+  } catch {
+    // Non-blocking telemetry
+  }
+}
+

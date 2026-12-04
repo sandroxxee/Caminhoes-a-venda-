@@ -31,6 +31,7 @@ import {
 } from '../utils/memoryOptimization';
 import { createIdleStorageWriter, IdleStorageWriter } from '../utils/performanceUtils';
 import { prefetchRoute, recordRouteClick } from '../utils/routePrefetch';
+import { recordAttributedChannelAction } from '../services/multichannelService';
 import {
   createInitialHistory,
   getBackDestination,
@@ -79,7 +80,11 @@ import {
 } from '../utils/themeMode';
 import {
   fetchLiveSupabaseListings,
+  createListingApi,
+  updateListingApi,
+  deleteListingApi,
   type DiscoveredSupabaseTable,
+  type ListingMutationResult,
 } from '../services/supabaseSyncService';
 import {
   buildLightweightCatalogSnapshot,
@@ -101,6 +106,11 @@ import {
   deleteChatMessagesByIds,
   markAllMessagesReadForUser,
 } from '../utils/savedSearchAndChat';
+import {
+  createChatPreviewSyncBridge,
+  mergeSyncedChatMessages,
+  type ChatPreviewSyncBridge,
+} from '../utils/browserPreviewSync';
 import {
   fetchBroadcastState,
   fetchPublicGlobalBanner,
@@ -300,6 +310,12 @@ interface AppContextType {
   addTruck: (truck: Omit<TruckItem, 'id' | 'created_at' | 'updated_at' | 'views' | 'visualizacoes' | 'cliques_whatsapp'>) => void;
   updateTruck: (id: string, updates: Partial<TruckItem>) => void;
   bulkUpdateTrucks: (ids: string[], updates: Partial<TruckItem>, actionLabel?: string) => void;
+  applyXmlSyncBatch: (batch: {
+    created: TruckItem[];
+    updated: TruckItem[];
+    markedSoldIds: string[];
+    sourceLabel?: string;
+  }) => void;
   deleteTruck: (id: string) => void;
   approveTruck: (id: string) => void;
   rejectTruck: (id: string, motivo: string) => void;
@@ -811,9 +827,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     storageWriterRef.current?.enqueue('cv_saved_searches', savedSearches);
   }, [savedSearches]);
 
+  const chatSyncBridgeRef = useRef<ChatPreviewSyncBridge | null>(null);
+  const applyingRemoteChatSyncRef = useRef(false);
+
+  useEffect(() => {
+    const bridge = createChatPreviewSyncBridge({
+      onRemoteMessages: (remoteMessages) => {
+        applyingRemoteChatSyncRef.current = true;
+        setChatMessages((prev) => mergeSyncedChatMessages(prev, remoteMessages));
+      },
+    });
+    chatSyncBridgeRef.current = bridge;
+    return () => {
+      bridge.dispose();
+      chatSyncBridgeRef.current = null;
+    };
+  }, []);
+
   useEffect(() => {
     if (!hydratedRef.current) return;
     storageWriterRef.current?.enqueue('cv_messages', chatMessages);
+    if (applyingRemoteChatSyncRef.current) {
+      applyingRemoteChatSyncRef.current = false;
+      return;
+    }
+    chatSyncBridgeRef.current?.publish(chatMessages);
   }, [chatMessages]);
 
   useEffect(() => {
@@ -1420,6 +1458,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         lida: false,
       };
       setChatMessages((prev) => [...prev.slice(-(STORAGE_LIMITS.chatMessages - 1)), newMsg]);
+      const matchedTruck = trucksRef.current.find((t) => t.id === truckId);
+      void recordAttributedChannelAction('lead_submitted', matchedTruck || { id: truckId });
       showToast('Mensagem enviada com sucesso!', 'success');
     },
     [navigate, showToast]
@@ -1499,6 +1539,80 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [recordAudit, showToast]
   );
 
+  const runListingMutationWithDevRetry = useCallback(
+    async (
+      exec: () => Promise<ListingMutationResult>
+    ): Promise<ListingMutationResult> => {
+      let res = await exec();
+      const role = currentUserRef.current?.role;
+      if (
+        !res.ok &&
+        res.status === 401 &&
+        import.meta.env.DEV &&
+        (role === 'vendedor' || role === 'revenda' || role === 'admin')
+      ) {
+        const refreshed = await requestDevSessionApi(role);
+        if (refreshed.token) {
+          authTokenRef.current = refreshed.token;
+          setServerAuthToken(refreshed.token);
+          res = await exec();
+        }
+      }
+      return res;
+    },
+    []
+  );
+
+  const persistListingPatch = useCallback(
+    (
+      id: string,
+      updates: Partial<TruckItem>,
+      meta: {
+        auditAction: string;
+        auditDetail: string;
+        successLabel: string;
+        successToastType?: 'success' | 'info' | 'warning';
+      }
+    ) => {
+      const normalizedUpdates: Partial<TruckItem> = updates.status_negociacao
+        ? { ...updates, ...resolveNegotiationStateUpdate(updates.status_negociacao) }
+        : updates;
+      const previousTruck = trucksRef.current.find((t) => t.id === id) || null;
+      const now = new Date().toISOString();
+
+      setTrucks((prev) =>
+        prev.map((t) =>
+          t.id === id ? { ...t, ...normalizedUpdates, updated_at: now } : t
+        )
+      );
+
+      void runListingMutationWithDevRetry(() =>
+        updateListingApi(id, normalizedUpdates)
+      ).then((res) => {
+        if (res.ok && res.listing) {
+          const persisted = res.listing;
+          setTrucks((prev) => prev.map((t) => (t.id === id ? persisted : t)));
+          const storageTag = res.storage === 'supabase' ? 'Supabase' : 'banco local do servidor';
+          recordAudit(meta.auditAction, `${meta.auditDetail} [${storageTag}]`);
+          showToast(
+            `${meta.successLabel} (${storageTag})`,
+            meta.successToastType || 'success'
+          );
+          return;
+        }
+
+        if (previousTruck) {
+          setTrucks((prev) => prev.map((t) => (t.id === id ? previousTruck : t)));
+        }
+        showToast(
+          res.error || 'Não foi possível salvar a alteração no servidor.',
+          'error'
+        );
+      });
+    },
+    [recordAudit, runListingMutationWithDevRetry, showToast]
+  );
+
   const addTruck = useCallback(
     (
       truckData: Omit<TruckItem, 'id' | 'created_at' | 'updated_at' | 'views' | 'visualizacoes' | 'cliques_whatsapp'>
@@ -1522,30 +1636,57 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         published_at: user?.role === 'admin' ? now : undefined,
       };
       setTrucks((prev) => [newTruck, ...prev]);
-      recordAudit('NOVO_ANUNCIO', `Anúncio criado: ${newTruck.titulo}`);
-      showToast(
-        user?.role === 'admin' ? 'Anúncio publicado com sucesso!' : 'Anúncio enviado para moderação!',
-        'success'
+
+      void runListingMutationWithDevRetry(() =>
+        createListingApi({ ...truckData, id: newId })
+      ).then((res) => {
+        if (res.ok && res.listing) {
+          const persisted = res.listing;
+          setTrucks((prev) => {
+            const replaced = prev.map((t) => (t.id === newId ? persisted : t));
+            return replaced.some((t) => t.id === persisted.id)
+              ? replaced
+              : [persisted, ...replaced];
+          });
+          const storageTag = res.storage === 'supabase' ? 'Supabase' : 'banco local do servidor';
+          recordAudit('NOVO_ANUNCIO', `Anúncio criado: ${persisted.titulo} [${storageTag}]`);
+          showToast(
+            persisted.status_publicacao === 'aprovado'
+              ? `Anúncio publicado e salvo no ${storageTag}!`
+              : `Anúncio salvo no ${storageTag} e enviado para moderação!`,
+            'success'
+          );
+          return;
+        }
+
+        setTrucks((prev) => prev.filter((t) => t.id !== newId));
+        showToast(
+          res.error || 'Não foi possível salvar o anúncio no servidor.',
+          'error'
+        );
+      });
+
+      navigate(
+        user?.role === 'admin'
+          ? '/admin/anuncios'
+          : user?.role === 'revenda'
+            ? '/painel/anuncios'
+            : '/painel'
       );
-      navigate(user?.role === 'revenda' ? '/painel/anuncios' : '/painel');
     },
-    [navigate, recordAudit, showToast]
+    [navigate, recordAudit, runListingMutationWithDevRetry, showToast]
   );
 
   const updateTruck = useCallback(
     (id: string, updates: Partial<TruckItem>) => {
-      const normalizedUpdates: Partial<TruckItem> = updates.status_negociacao
-        ? { ...updates, ...resolveNegotiationStateUpdate(updates.status_negociacao) }
-        : updates;
-      setTrucks((prev) =>
-        prev.map((t) =>
-          t.id === id ? { ...t, ...normalizedUpdates, updated_at: new Date().toISOString() } : t
-        )
-      );
-      recordAudit('ATUALIZACAO_ANUNCIO', `Anúncio ${id} atualizado`);
-      showToast('Anúncio atualizado com sucesso!', 'success');
+      const target = trucksRef.current.find((t) => t.id === id);
+      persistListingPatch(id, updates, {
+        auditAction: 'ATUALIZACAO_ANUNCIO',
+        auditDetail: `Anúncio atualizado: ${target?.titulo || id}`,
+        successLabel: 'Anúncio atualizado',
+      });
     },
-    [recordAudit, showToast]
+    [persistListingPatch]
   );
 
   const bulkUpdateTrucks = useCallback(
@@ -1569,6 +1710,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     },
     [recordAudit, showToast]
+  );
+
+  const applyXmlSyncBatch = useCallback(
+    (batch: {
+      created: TruckItem[];
+      updated: TruckItem[];
+      markedSoldIds: string[];
+      sourceLabel?: string;
+    }) => {
+      const updatedMap = new Map(batch.updated.map((t) => [t.id, t]));
+      const soldSet = new Set(batch.markedSoldIds);
+      const now = new Date().toISOString();
+
+      setTrucks((prev) => {
+        const existingIds = new Set(prev.map((t) => t.id));
+        const nextList = prev.map((t) => {
+          if (updatedMap.has(t.id)) {
+            return updatedMap.get(t.id)!;
+          }
+          if (soldSet.has(t.id)) {
+            return {
+              ...t,
+              vendido: true,
+              status: 'Vendido',
+              status_negociacao: 'vendido' as const,
+              updated_at: now,
+            };
+          }
+          return t;
+        });
+        const freshCreated = batch.created.filter((t) => !existingIds.has(t.id));
+        return [...freshCreated, ...nextList];
+      });
+
+      recordAudit(
+        'SYNC_XML_REVENDA',
+        `Sincronização XML (${batch.sourceLabel || 'Revenda'}): ${batch.created.length} novo(s), ${batch.updated.length} atualizado(s), ${batch.markedSoldIds.length} baixa(s) automática(s)`
+      );
+    },
+    [recordAudit]
   );
 
   const addCampaign = useCallback(
@@ -1703,89 +1884,94 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const deleteTruck = useCallback(
     (id: string) => {
-      const target = trucksRef.current.find((t) => t.id === id);
+      const prevList = trucksRef.current;
+      const targetIndex = prevList.findIndex((t) => t.id === id);
+      const target = targetIndex >= 0 ? prevList[targetIndex] : null;
       setTrucks((prev) => prev.filter((t) => t.id !== id));
-      recordAudit('EXCLUSAO_ANUNCIO', `Anúncio excluído: ${target?.titulo || id}`);
-      showToast('Anúncio excluído com sucesso.', 'info');
+
+      void runListingMutationWithDevRetry(() => deleteListingApi(id)).then((res) => {
+        if (res.ok) {
+          const storageTag = res.storage === 'supabase' ? 'Supabase' : 'banco local do servidor';
+          recordAudit('EXCLUSAO_ANUNCIO', `Anúncio excluído: ${target?.titulo || id} [${storageTag}]`);
+          showToast(`Anúncio excluído (${storageTag}).`, 'info');
+          return;
+        }
+
+        if (target) {
+          setTrucks((prev) => {
+            if (prev.some((t) => t.id === target.id)) return prev;
+            const restored = [...prev];
+            restored.splice(Math.min(targetIndex, restored.length), 0, target);
+            return restored;
+          });
+        }
+        showToast(
+          res.error || 'Não foi possível excluir o anúncio no servidor.',
+          'error'
+        );
+      });
     },
-    [recordAudit, showToast]
+    [recordAudit, runListingMutationWithDevRetry, showToast]
   );
 
   const approveTruck = useCallback(
     (id: string) => {
       const now = new Date().toISOString();
       const target = trucksRef.current.find((t) => t.id === id);
-      setTrucks((prev) =>
-        prev.map((t) =>
-          t.id === id ? { ...t, status_publicacao: 'aprovado', status: 'Publicado', published_at: now } : t
-        )
+      persistListingPatch(
+        id,
+        { status_publicacao: 'aprovado', status: 'Publicado', published_at: now },
+        {
+          auditAction: 'APROVACAO_ANUNCIO',
+          auditDetail: `Anúncio aprovado: ${target?.titulo || id}`,
+          successLabel: 'Anúncio aprovado e publicado',
+        }
       );
-      recordAudit('APROVACAO_ANUNCIO', `Anúncio aprovado: ${target?.titulo || id}`);
-      showToast('Anúncio aprovado e publicado!', 'success');
     },
-    [recordAudit, showToast]
+    [persistListingPatch]
   );
 
   const rejectTruck = useCallback(
     (id: string, motivo: string) => {
       const target = trucksRef.current.find((t) => t.id === id);
-      setTrucks((prev) =>
-        prev.map((t) =>
-          t.id === id ? { ...t, status_publicacao: 'reprovado', status: 'Reprovado', motivo_reprovacao: motivo } : t
-        )
+      persistListingPatch(
+        id,
+        { status_publicacao: 'reprovado', status: 'Reprovado', motivo_reprovacao: motivo },
+        {
+          auditAction: 'REPROVACAO_ANUNCIO',
+          auditDetail: `Anúncio reprovado (${motivo}): ${target?.titulo || id}`,
+          successLabel: 'Anúncio reprovado',
+          successToastType: 'warning',
+        }
       );
-      recordAudit('REPROVACAO_ANUNCIO', `Anúncio reprovado (${motivo}): ${target?.titulo || id}`);
-      showToast('Anúncio reprovado.', 'warning');
     },
-    [recordAudit, showToast]
+    [persistListingPatch]
   );
 
   const markSold = useCallback(
     (id: string, vendido: boolean) => {
       const nextState = resolveNegotiationStateUpdate(vendido ? 'vendido' : 'disponivel');
       const target = trucksRef.current.find((t) => t.id === id);
-      setTrucks((prev) =>
-        prev.map((t) =>
-          t.id === id
-            ? {
-                ...t,
-                ...nextState,
-                updated_at: new Date().toISOString(),
-              }
-            : t
-        )
-      );
-      recordAudit(
-        'STATUS_VENDA_ANUNCIO',
-        `${target?.titulo || id}: ${vendido ? 'Marcado como Vendido' : 'Reaberto como Disponível'}`
-      );
-      showToast(vendido ? 'Marcado como Vendido.' : 'Disponível novamente.', 'success');
+      persistListingPatch(id, nextState, {
+        auditAction: 'STATUS_VENDA_ANUNCIO',
+        auditDetail: `${target?.titulo || id}: ${vendido ? 'Marcado como Vendido' : 'Reaberto como Disponível'}`,
+        successLabel: vendido ? 'Marcado como Vendido' : 'Disponível novamente',
+      });
     },
-    [recordAudit, showToast]
+    [persistListingPatch]
   );
 
   const markReserved = useCallback(
     (id: string, reservado: boolean) => {
       const nextState = resolveNegotiationStateUpdate(reservado ? 'reservado' : 'disponivel');
       const target = trucksRef.current.find((t) => t.id === id);
-      setTrucks((prev) =>
-        prev.map((t) =>
-          t.id === id
-            ? {
-                ...t,
-                ...nextState,
-                updated_at: new Date().toISOString(),
-              }
-            : t
-        )
-      );
-      recordAudit(
-        'STATUS_RESERVA_ANUNCIO',
-        `${target?.titulo || id}: ${reservado ? 'Marcado como Reservado' : 'Reserva liberada (Disponível)'}`
-      );
-      showToast(reservado ? 'Marcado como Reservado.' : 'Disponível novamente.', 'success');
+      persistListingPatch(id, nextState, {
+        auditAction: 'STATUS_RESERVA_ANUNCIO',
+        auditDetail: `${target?.titulo || id}: ${reservado ? 'Marcado como Reservado' : 'Reserva liberada (Disponível)'}`,
+        successLabel: reservado ? 'Marcado como Reservado' : 'Disponível novamente',
+      });
     },
-    [recordAudit, showToast]
+    [persistListingPatch]
   );
 
   const trackView = useCallback((id: string) => {
@@ -1802,6 +1988,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     startTransition(() => {
       setTrucks((prev) => prev.map((t) => (t.id === id ? { ...t, cliques_whatsapp: t.cliques_whatsapp + 1 } : t)));
     });
+    const matchedTruck = trucksRef.current.find((t) => t.id === id);
+    void recordAttributedChannelAction('whatsapp_click', matchedTruck || { id });
   }, []);
 
   const importSupabaseProfileForTest = useCallback(
@@ -1923,7 +2111,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         table: requestedTable,
         imagesTable: requestedImagesTable,
         limit: 250,
-        refresh: Boolean(options?.forceRefresh),
+        refresh: options?.forceRefresh === true || (!options?.silent && options?.forceRefresh !== false),
       });
 
       if (resp.host) {
@@ -1966,10 +2154,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       if (!resp.supabaseConfigured) {
+        const hasServerListings = !resp.error && Array.isArray(resp.listings);
+        if (hasServerListings) {
+          const nextSig = computeCatalogSignature(resp.listings);
+          if (nextSig !== lastCatalogSignatureRef.current) {
+            lastCatalogSignatureRef.current = nextSig;
+            startTransition(() => {
+              setTrucks(resp.listings);
+            });
+          }
+        }
+        const effectiveCount = hasServerListings ? resp.listings.length : trucksRef.current.length;
         startTransition(() => {
           setOfflineCacheMeta((prev) => ({
             ...prev,
             usingOfflineCache: false,
+            cachedCount: effectiveCount,
+            source: 'local',
           }));
           setSupabaseCatalogMeta({
             source: 'local',
@@ -1977,14 +2178,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             loading: false,
             listingsTable: null,
             imagesTable: null,
-            totalCount: trucksRef.current.length,
-            loadedCount: 0,
+            totalCount: effectiveCount,
+            loadedCount: effectiveCount,
             includeDemo,
             availableTables: [],
+            lastSyncedAt: hasServerListings ? new Date().toISOString() : undefined,
             error: resp.error,
           });
         });
-        return { ok: false, count: 0, error: resp.error };
+        if (!options?.silent && hasServerListings) {
+          showToast(
+            `${effectiveCount} anúncio(s) sincronizado(s) com o banco local do servidor.`,
+            'info'
+          );
+        }
+        return { ok: hasServerListings, count: effectiveCount, error: resp.error };
       }
 
       if (resp.error && resp.listings.length === 0) {
@@ -2218,6 +2426,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       addTruck,
       updateTruck,
       bulkUpdateTrucks,
+      applyXmlSyncBatch,
       deleteTruck,
       approveTruck,
       rejectTruck,
@@ -2308,6 +2517,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       addTruck,
       updateTruck,
       bulkUpdateTrucks,
+      applyXmlSyncBatch,
       deleteTruck,
       approveTruck,
       rejectTruck,

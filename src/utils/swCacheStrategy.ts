@@ -1,7 +1,7 @@
-export const SHELL_CACHE = 'cv-shell-v1';
-export const PAGES_CACHE = 'cv-pages-v1';
-export const ASSETS_CACHE = 'cv-assets-v1';
-export const IMAGES_CACHE = 'cv-images-v1';
+export const SHELL_CACHE = 'cv-shell-v2';
+export const PAGES_CACHE = 'cv-pages-v2';
+export const ASSETS_CACHE = 'cv-assets-v2';
+export const IMAGES_CACHE = 'cv-images-v2';
 export const ACTIVE_CACHES = new Set([SHELL_CACHE, PAGES_CACHE, ASSETS_CACHE, IMAGES_CACHE]);
 
 export const MAX_CACHED_IMAGES = 160;

@@ -8,6 +8,11 @@ import {
   FileSignature,
   Percent,
   Calendar,
+  Send,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  ShieldCheck,
 } from 'lucide-react';
 import type { TruckItem } from '../types';
 import { formatBRL, buildWhatsAppLink } from '../utils/massBroadcast';
@@ -18,6 +23,8 @@ import {
   buildFinancingWhatsAppSummary,
   calculateTruckFinancing,
 } from '../utils/truckFinancing';
+import { PARTNER_LGPD_CONSENT_TEXT } from '../utils/partnerLeads';
+import { submitPartnerLeadApi } from '../services/partnerLeadsService';
 
 interface FinancingSimulatorModalProps {
   trucks: TruckItem[];
@@ -52,6 +59,21 @@ export const FinancingSimulatorModal: React.FC<FinancingSimulatorModalProps> = (
   );
   const [includeIofTac, setIncludeIofTac] = useState<boolean>(true);
   const [copied, setCopied] = useState(false);
+
+  // LGPD Partner Financing Pre-Analysis Lead Capture State
+  const [showLeadForm, setShowLeadForm] = useState(false);
+  const [leadName, setLeadName] = useState('');
+  const [leadPhone, setLeadPhone] = useState('');
+  const [leadCityUf, setLeadCityUf] = useState(
+    defaultTruck ? [defaultTruck.cidade, defaultTruck.estado].filter(Boolean).join(' / ') : ''
+  );
+  const [leadPersonType, setLeadPersonType] = useState<'pf' | 'pj'>('pj');
+  const [leadHasAntt, setLeadHasAntt] = useState(true);
+  const [leadNotes, setLeadNotes] = useState('');
+  const [leadLgpdConsent, setLeadLgpdConsent] = useState(false);
+  const [leadSubmitting, setLeadSubmitting] = useState(false);
+  const [leadError, setLeadError] = useState<string | null>(null);
+  const [leadProtocol, setLeadProtocol] = useState<string | null>(null);
 
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
@@ -135,7 +157,7 @@ export const FinancingSimulatorModal: React.FC<FinancingSimulatorModalProps> = (
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl bg-white dark:bg-[#0b162f] border border-slate-200 dark:border-blue-500/30 rounded-3xl p-5 sm:p-6 space-y-5 my-auto shadow-2xl"
+        className="w-full max-w-4xl max-h-[92vh] overflow-y-auto bg-white dark:bg-[#0b162f] border border-slate-200 dark:border-blue-500/30 rounded-3xl p-5 sm:p-6 space-y-5 my-auto shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
@@ -441,6 +463,233 @@ export const FinancingSimulatorModal: React.FC<FinancingSimulatorModalProps> = (
             </p>
           </div>
         </div>
+
+        {/* LGPD Financing Pre-Analysis Lead Capture */}
+        {activeTruck && (
+          <div className="rounded-2xl border border-sky-300/80 dark:border-sky-500/35 bg-sky-50/70 dark:bg-sky-950/25 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-start gap-2.5">
+                <ShieldCheck className="w-4 h-4 text-sky-700 dark:text-sky-300 shrink-0 mt-0.5" />
+                <div>
+                  <div className="text-xs font-black text-slate-900 dark:text-white">
+                    Solicitar Pré-Análise com Correspondente / Revenda (LGPD)
+                  </div>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                    Envie esta simulação para receber retorno de correspondente bancário ou da revenda anunciante.
+                  </p>
+                </div>
+              </div>
+              {!leadProtocol && (
+                <button
+                  type="button"
+                  data-testid="toggle-financing-lead-btn"
+                  onClick={() => {
+                    setShowLeadForm((prev) => !prev);
+                    setLeadError(null);
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-extrabold cursor-pointer whitespace-nowrap"
+                >
+                  {showLeadForm ? 'Ocultar formulário' : 'Pedir Pré-Análise'}
+                </button>
+              )}
+            </div>
+
+            {leadProtocol ? (
+              <div
+                data-testid="financing-lead-success"
+                className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-400/70 p-3.5 flex items-start gap-2.5 text-xs text-emerald-900 dark:text-emerald-200"
+              >
+                <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-black">Pré-análise registrada com sucesso!</div>
+                  <p className="mt-0.5 leading-relaxed">
+                    Protocolo <strong className="font-mono">{leadProtocol}</strong> gravado com
+                    registro de consentimento LGPD para <strong>{activeTruck.titulo}</strong> (entrada{' '}
+                    {formatBRL(downPayment)} em {termMonths}x).
+                  </p>
+                </div>
+              </div>
+            ) : (
+              showLeadForm && (
+                <form
+                  data-testid="financing-lead-form"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (leadSubmitting) return;
+                    setLeadError(null);
+                    if (!leadLgpdConsent) {
+                      setLeadError(
+                        'Confirme o consentimento LGPD antes de enviar seus dados para pré-análise.'
+                      );
+                      return;
+                    }
+                    setLeadSubmitting(true);
+                    const res = await submitPartnerLeadApi({
+                      serviceType: 'financiamento',
+                      truckId: activeTruck.id,
+                      buyerName: leadName,
+                      buyerPhone: leadPhone,
+                      buyerCityUf: leadCityUf,
+                      buyerNotes: leadNotes,
+                      lgpdConsent: true,
+                      details: {
+                        entradaInformada: downPayment,
+                        prazoMeses: termMonths,
+                        parcelaEstimada: result.firstInstallment,
+                        taxaMensalReferencia: monthlyRatePct,
+                        possuiCaminhaoOuAntt: leadHasAntt,
+                        tipoPessoa: leadPersonType,
+                      },
+                    });
+                    setLeadSubmitting(false);
+                    if (!res.ok || !res.protocolo) {
+                      setLeadError(res.error || 'Não foi possível registrar a pré-análise.');
+                      return;
+                    }
+                    setLeadProtocol(res.protocolo);
+                    onNotify?.(`Pré-análise registrada (${res.protocolo}).`, 'success');
+                  }}
+                  className="space-y-3 pt-2 border-t border-sky-200 dark:border-sky-500/25"
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Seu nome / Transportadora *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        minLength={2}
+                        maxLength={100}
+                        data-testid="financing-lead-name"
+                        value={leadName}
+                        onChange={(e) => setLeadName(e.target.value)}
+                        placeholder="Nome completo"
+                        className="w-full rounded-xl bg-white dark:bg-[#050c1d] border border-slate-300 dark:border-blue-500/30 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        WhatsApp com DDD *
+                      </label>
+                      <input
+                        type="tel"
+                        required
+                        maxLength={20}
+                        data-testid="financing-lead-phone"
+                        value={leadPhone}
+                        onChange={(e) => setLeadPhone(e.target.value)}
+                        placeholder="(41) 99999-8888"
+                        className="w-full rounded-xl bg-white dark:bg-[#050c1d] border border-slate-300 dark:border-blue-500/30 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Cidade / UF
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={leadCityUf}
+                        onChange={(e) => setLeadCityUf(e.target.value)}
+                        placeholder="Curitiba / PR"
+                        className="w-full rounded-xl bg-white dark:bg-[#050c1d] border border-slate-300 dark:border-blue-500/30 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-4 text-xs text-slate-700 dark:text-slate-200">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-[11px]">Perfil:</span>
+                      <button
+                        type="button"
+                        onClick={() => setLeadPersonType('pj')}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                          leadPersonType === 'pj'
+                            ? 'bg-sky-600 text-white'
+                            : 'bg-white dark:bg-[#050c1d] border border-slate-300 dark:border-blue-500/30'
+                        }`}
+                      >
+                        CNPJ (PJ)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLeadPersonType('pf')}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                          leadPersonType === 'pf'
+                            ? 'bg-sky-600 text-white'
+                            : 'bg-white dark:bg-[#050c1d] border border-slate-300 dark:border-blue-500/30'
+                        }`}
+                      >
+                        CPF (Autônomo)
+                      </button>
+                    </div>
+                    <label className="inline-flex items-center gap-2 text-[11px] font-bold cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={leadHasAntt}
+                        onChange={(e) => setLeadHasAntt(e.target.checked)}
+                        className="rounded w-4 h-4 text-sky-600"
+                      />
+                      <span>Já possuo caminhão no nome ou registro ANTT</span>
+                    </label>
+                  </div>
+
+                  <input
+                    type="text"
+                    maxLength={500}
+                    value={leadNotes}
+                    onChange={(e) => setLeadNotes(e.target.value)}
+                    placeholder="Observação opcional (ex.: tenho veículo na troca ou preferência de banco)"
+                    className="w-full rounded-xl bg-white dark:bg-[#050c1d] border border-slate-300 dark:border-blue-500/30 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                  />
+
+                  <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300/80 dark:border-amber-500/35 text-[11px] text-slate-700 dark:text-slate-200 leading-relaxed cursor-pointer">
+                    <input
+                      type="checkbox"
+                      data-testid="financing-lgpd-checkbox"
+                      checked={leadLgpdConsent}
+                      onChange={(e) => setLeadLgpdConsent(e.target.checked)}
+                      className="mt-0.5 rounded w-4 h-4 text-sky-600 shrink-0"
+                    />
+                    <span>{PARTNER_LGPD_CONSENT_TEXT}</span>
+                  </label>
+
+                  {leadError && (
+                    <div
+                      role="alert"
+                      className="rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-500/40 px-3 py-2 text-xs font-semibold text-red-700 dark:text-red-200 flex items-center gap-2"
+                    >
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>{leadError}</span>
+                    </div>
+                  )}
+
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={leadSubmitting}
+                      data-testid="financing-lead-submit-btn"
+                      className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-60 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      {leadSubmitting ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Enviando...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Send className="w-3.5 h-3.5" />
+                          <span>Enviar Solicitação de Pré-Análise</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </form>
+              )
+            )}
+          </div>
+        )}
 
         {/* Action Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-blue-900/60">

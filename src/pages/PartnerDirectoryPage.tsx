@@ -61,14 +61,6 @@ export const PartnerDirectoryPage: React.FC = () => {
     <div className="site-container py-6 sm:py-8 space-y-6">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white dark:bg-[#09132b] p-5 sm:p-6 rounded-3xl shadow-sm dark:shadow-lg border border-slate-200 dark:border-blue-500/30">
         <div>
-          <button
-            type="button"
-            onClick={() => goBack(isAdminRevendas ? '/admin' : '/')}
-            className="text-xs font-bold text-blue-700 dark:text-[#38bdf8] flex items-center gap-1 mb-1 cursor-pointer hover:underline"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" /> Voltar para{' '}
-            {backDestination?.label || (isAdminRevendas ? 'Admin' : 'Início')}
-          </button>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white flex items-center gap-2">
             <Store className="w-6 h-6 text-blue-600 dark:text-[#38bdf8]" /> Revendas e Lojas Parceiras
           </h1>

@@ -207,13 +207,6 @@ export const AdminCartaAvaliacao: React.FC = () => {
             <Icon3DAdminShield className="w-13 h-13" />
           </div>
           <div>
-            <button
-              type="button"
-              onClick={() => navigate('/admin')}
-              className="text-[13px] font-bold text-[#1877f2] dark:text-[#38bdf8] hover:underline flex items-center gap-1 mb-0.5 cursor-pointer transition-colors"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" /> Voltar ao Admin
-            </button>
             <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white text-crisp">
               Carta de Avaliação Bancária & PDF de Anúncios
             </h1>
@@ -255,6 +248,15 @@ export const AdminCartaAvaliacao: React.FC = () => {
           >
             <FileText className="w-4 h-4" />
             <span>PDF de Anúncios ({trucks.length})</span>
+          </button>
+          <button
+            type="button"
+            data-testid="goto-admin-proposta-revendas-btn"
+            onClick={() => navigate('/admin/proposta-revendas')}
+            className="px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 transition cursor-pointer whitespace-nowrap shadow-xs"
+          >
+            <FileSignature className="w-4 h-4" />
+            <span>Proposta Revendas (PDF)</span>
           </button>
         </div>
       </div>

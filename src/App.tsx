@@ -17,6 +17,8 @@ import { isValidAdSlotId, isValidPublisherId } from './utils/adSenseSlots';
 import { DetailPrerenderBoundary } from './components/DetailPrerenderBoundary';
 import { SellerOnboardingForm } from './components/SellerOnboardingForm';
 import { findTruckBySlugOrId } from './utils/smartShare';
+import { shouldShowCategoryNavbar } from './utils/workspaceChrome';
+import { captureUtmVisitFromUrl } from './services/multichannelService';
 
 // Keep Home eager for fastest initial paint; lazy-load all other routes on demand
 import { Home } from './pages/Home';
@@ -57,6 +59,9 @@ const AdminPublicidade = lazy(() =>
 const AdminCartaAvaliacao = lazy(() =>
   routeLoaders['admin-carta-avaliacao']().then((m) => ({ default: m.AdminCartaAvaliacao }))
 );
+const AdminPropostaRevendas = lazy(() =>
+  import('./pages/AdminPropostaRevendas').then((m) => ({ default: m.AdminPropostaRevendas }))
+);
 const AdminAnunciosPage = lazy(() =>
   routeLoaders['admin-tools']().then((m) => ({ default: m.AdminAnunciosPage }))
 );
@@ -89,11 +94,13 @@ const RouterContent: React.FC = () => {
     currentUser,
     userRole,
     permissions,
+    switchRole,
     trucks,
     users,
     siteSettings,
   } = useApp();
   const [bannerDismissed, setBannerDismissed] = useState(false);
+  const [expandedCategoriesPath, setExpandedCategoriesPath] = useState<string | null>(null);
   const [cookiesAccepted, setCookiesAccepted] = useState(
     () => localStorage.getItem('cv_cookie_consent') === 'true'
   );
@@ -109,6 +116,17 @@ const RouterContent: React.FC = () => {
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, [syncFromPopState]);
+
+  // Capture real incoming UTM campaign visits (Meta, Telegram, Fila Manual, Google, etc.)
+  useEffect(() => {
+    const route = activeRoute || window.location.pathname + window.location.search;
+    const qIdx = route.indexOf('?');
+    const search = qIdx >= 0 ? route.slice(qIdx) : window.location.search;
+    const path = qIdx >= 0 ? route.slice(0, qIdx) : window.location.pathname;
+    if (search && search.includes('utm_source=')) {
+      void captureUtmVisitFromUrl(search, path);
+    }
+  }, [activeRoute]);
 
   // Warm routes dynamically using historical user click-rate weights + role permissions
   useEffect(() => {
@@ -150,6 +168,22 @@ const RouterContent: React.FC = () => {
   const rawRoute = activeRoute || window.location.pathname + window.location.search;
   const currentPath = rawRoute.split('?')[0];
   const routeAccess = checkRouteAccess(currentPath, currentUser, userRole);
+
+  const categoriesExpanded = expandedCategoriesPath === currentPath;
+  const showCategoryNavbar = shouldShowCategoryNavbar({
+    pathname: currentPath,
+    isAuthenticated: Boolean(currentUser),
+    canAccessAdmin: Boolean(permissions.canAccessAdmin),
+    categoriesExpanded,
+  });
+
+  const handleToggleCategories = useCallback(() => {
+    setExpandedCategoriesPath((prev) => (prev === currentPath ? null : currentPath));
+  }, [currentPath]);
+
+  const handleCollapseCategories = useCallback(() => {
+    setExpandedCategoriesPath(null);
+  }, []);
 
   // Only subscribe SEO updates to the active detail truck when on /caminhoes/:id
   const activeDetailTruck = useMemo(() => {
@@ -258,11 +292,21 @@ const RouterContent: React.FC = () => {
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              {import.meta.env.DEV && currentPath.startsWith('/admin') && (
+                <button
+                  type="button"
+                  data-testid="quick-unlock-admin-btn"
+                  onClick={() => switchRole('admin')}
+                  className="px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer shadow-lg"
+                >
+                  Liberar Acesso Admin Agora
+                </button>
+              )}
               {routeAccess.reason === 'unauthenticated' ? (
                 <>
                   <button
                     type="button"
-                    onClick={() => navigate('/login')}
+                    onClick={() => navigate(`/login?redirect=${encodeURIComponent(currentPath)}`)}
                     className="px-5 py-3 rounded-xl bg-[#1877f2] hover:bg-[#1465d1] text-white text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer shadow-lg"
                   >
                     <LogIn className="w-4 h-4" /> Entrar na Conta
@@ -312,7 +356,7 @@ const RouterContent: React.FC = () => {
       return <ListingsPage />;
     }
     if (currentPath === '/anunciar') return <PublishPage />;
-    if (currentPath === '/planos' || currentPath === '/admin/planos') return <PlanosPage />;
+    if (currentPath === '/planos') return <PlanosPage />;
     if (currentPath === '/mapa') return <MapPage />;
     if (currentPath === '/parcerias/revendas' || currentPath === '/admin/revendas') return <PartnerDirectoryPage />;
     if (currentPath === '/login') return <LoginPage />;
@@ -337,6 +381,9 @@ const RouterContent: React.FC = () => {
     if (currentPath === '/admin/divulgacao') return <AdminDivulgacao />;
     if (currentPath === '/admin/publicidade') return <AdminPublicidade />;
     if (currentPath === '/admin/carta-avaliacao') return <AdminCartaAvaliacao />;
+    if (currentPath === '/admin/proposta-revendas' || currentPath === '/admin/planos') {
+      return <AdminPropostaRevendas />;
+    }
     if (currentPath.startsWith('/institucional/')) {
       const sub = currentPath.split('/')[2];
       return <InstitutionalPage subpage={sub} />;
@@ -389,8 +436,16 @@ const RouterContent: React.FC = () => {
           </div>
         </div>
       )}
-      {currentPath !== '/' && <Navbar />}
-      {currentPath !== '/' && <NavigationBackBar />}
+      {!currentUser && showCategoryNavbar && <Navbar />}
+      {currentPath !== '/' && (
+        <NavigationBackBar
+          categoriesExpanded={categoriesExpanded}
+          onToggleCategories={handleToggleCategories}
+        />
+      )}
+      {Boolean(currentUser) && showCategoryNavbar && (
+        <Navbar onCollapse={handleCollapseCategories} />
+      )}
       <main className="flex-1">
         <Suspense fallback={<RouteLoadingSkeleton pathname={currentPath} />}>{renderPage()}</Suspense>
       </main>

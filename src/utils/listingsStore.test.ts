@@ -1,0 +1,139 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildSupabaseListingRow,
+  mergeCatalogWithLocalListings,
+  validateCreateListingPayload,
+  validateUpdateListingPayload,
+  type LocalListingsStoreData,
+} from './listingsStore';
+
+describe('listingsStore validators & merger', () => {
+  it('validates listing creation, enforces server ownership, and strips privileged fields for sellers', () => {
+    const sellerResult = validateCreateListingPayload(
+      {
+        titulo: 'Scania R450 Highline 6x2',
+        marca: 'Scania',
+        modelo: 'R450',
+        ano_fabricacao: 2022,
+        ano_modelo: 2023,
+        preco: 680000,
+        preco_fipe: 710000,
+        quilometragem: 190000,
+        cidade: 'Curitiba',
+        estado: 'pr',
+        user_id: 'someone-else',
+        destaque: true,
+        verificado: true,
+        imagens: [
+          'https://images.unsplash.com/photo-1601584115197-04ecc0da31d7',
+          'javascript:alert(1)',
+        ],
+      },
+      { uid: 'seller-1', role: 'vendedor' }
+    );
+
+    assert.equal(sellerResult.ok, true);
+    if (!sellerResult.ok) return;
+    assert.equal(sellerResult.truck.user_id, 'seller-1');
+    assert.equal(sellerResult.truck.status_publicacao, 'pendente');
+    assert.equal(sellerResult.truck.destaque, false);
+    assert.equal(sellerResult.truck.verificado, false);
+    assert.equal(sellerResult.truck.abaixo_fipe, true);
+    assert.equal(sellerResult.truck.estado, 'PR');
+    assert.equal(sellerResult.truck.imagens.length, 1);
+
+    const invalidPrice = validateCreateListingPayload(
+      { titulo: 'Volvo FH 540', preco: 0 },
+      { uid: 'admin-1', role: 'admin' }
+    );
+    assert.equal(invalidPrice.ok, false);
+  });
+
+  it('prevents non-admins from escalating moderation/promotion flags on update while allowing admins', () => {
+    const created = validateCreateListingPayload(
+      {
+        titulo: 'Mercedes-Benz Actros 2651 6x4',
+        marca: 'Mercedes-Benz',
+        modelo: 'Actros 2651',
+        preco: 590000,
+        cidade: 'Joinville',
+        estado: 'SC',
+      },
+      { uid: 'seller-2', role: 'vendedor' }
+    );
+    assert.equal(created.ok, true);
+    if (!created.ok) return;
+
+    const sellerEdit = validateUpdateListingPayload(
+      {
+        preco: 575000,
+        destaque: true,
+        verificado: true,
+        status_publicacao: 'aprovado',
+        status_negociacao: 'reservado',
+      },
+      created.truck,
+      { uid: 'seller-2', role: 'vendedor' }
+    );
+    assert.equal(sellerEdit.ok, true);
+    if (!sellerEdit.ok) return;
+    assert.equal(sellerEdit.updated.preco, 575000);
+    assert.equal(sellerEdit.updated.reservado, true);
+    assert.equal(sellerEdit.updated.destaque, false);
+    assert.equal(sellerEdit.updated.verificado, false);
+    assert.equal(sellerEdit.updated.status_publicacao, 'pendente');
+
+    const adminEdit = validateUpdateListingPayload(
+      {
+        destaque: true,
+        verificado: true,
+        status_publicacao: 'aprovado',
+      },
+      sellerEdit.updated,
+      { uid: 'admin-1', role: 'admin' }
+    );
+    assert.equal(adminEdit.ok, true);
+    if (!adminEdit.ok) return;
+    assert.equal(adminEdit.updated.destaque, true);
+    assert.equal(adminEdit.updated.verificado, true);
+    assert.equal(adminEdit.updated.status_publicacao, 'aprovado');
+  });
+
+  it('merges local created, edited, and deleted listings cleanly and builds Supabase rows', () => {
+    const base1 = validateCreateListingPayload(
+      { id: 'base-1', titulo: 'Caminhao Base 1', preco: 200000 },
+      { uid: 'admin-1', role: 'admin' }
+    );
+    const base2 = validateCreateListingPayload(
+      { id: 'base-2', titulo: 'Caminhao Base 2', preco: 300000 },
+      { uid: 'admin-1', role: 'admin' }
+    );
+    const createdLocal = validateCreateListingPayload(
+      { id: 'local-new', titulo: 'DAF XF 530 2024', preco: 790000 },
+      { uid: 'admin-1', role: 'admin' }
+    );
+    assert.ok(base1.ok && base2.ok && createdLocal.ok);
+    if (!base1.ok || !base2.ok || !createdLocal.ok) return;
+
+    const store: LocalListingsStoreData = {
+      upserted: {
+        'local-new': createdLocal.truck,
+        'base-1': { ...base1.truck, preco: 195000 },
+      },
+      deletedIds: ['base-2'],
+      updatedAt: new Date().toISOString(),
+    };
+
+    const merged = mergeCatalogWithLocalListings([base1.truck, base2.truck], store);
+    assert.equal(merged.length, 2);
+    assert.equal(merged[0].id, 'local-new');
+    assert.equal(merged[1].id, 'base-1');
+    assert.equal(merged[1].preco, 195000);
+
+    const row = buildSupabaseListingRow(createdLocal.truck);
+    assert.equal(row.id, 'local-new');
+    assert.equal(row.preco, 790000);
+    assert.equal(row.status_publicacao, 'aprovado');
+  });
+});

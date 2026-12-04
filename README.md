@@ -253,7 +253,7 @@ A **Central de Publicidade & AdSense** (`src/pages/AdminPublicidade.tsx`, `src/u
 ### 3. Central Oficial de Divulgação Multicanal & Meta Suite (`/admin/divulgacao`)
 O sistema integra uma central de distribuição e contas conectadas de nível de produção (`src/components/MultichannelDistributionHub.tsx`, `src/utils/multichannelEngine.ts`, `src/utils/multichannelServerHandler.ts`, `src/utils/metaCrypto.ts`):
 - **Fonte Única de Dados**: Seleciona veículos aprovados do estoque e adapta automaticamente fotos, título, ficha técnica, preço e links sem redigitação de informações.
-- **14 Posicionamentos Independentes**: Módulos desacoplados para Meta Ads (Feed/Stories/Reels), Facebook Pages (Feed, Stories, Reels), Instagram Profissional (Feed, Stories, Reels), YouTube & YouTube Shorts, Google Ads (Search, Display, Demand Gen, Performance Max), Mercado Livre Veículos (Classificados MLB1743) e WhatsApp Comercial.
+- **23 Posicionamentos Independentes**: Módulos desacoplados para Facebook (Feed, Stories, Reels, Marketplace), Instagram (Feed, Stories, Reels), YouTube & Shorts, Google Ads (Search, Display, Demand Gen, Performance Max), Classificados (Mercado Livre MLB1743, OLX, Webmotors), WhatsApp (Card Comercial, Conversa Direta, Status Vertical) e canais adicionais (TikTok, Kwai, Telegram, E-mail Comercial). O `WhatsAppCommercialAdapter` respeita dinamicamente o `placementId` solicitado (`whatsapp_comercial`, `whatsapp_direto`, `whatsapp_status`).
 - **Central Oficial de Integrações Meta**:
   - **Facebook Pages API**: Publicação nativa de fotos, vídeos e posts de feed em Páginas gerenciadas (`/{page_id}/photos`, `/{page_id}/feed`), com seletor dinâmico de página ativa (`select_page`).
   - **Instagram Graph API**: Publicação profissional em contêineres de mídia em 2 etapas (`POST /{ig_user_id}/media` -> `POST /{ig_user_id}/media_publish`).
@@ -263,6 +263,21 @@ O sistema integra uma central de distribuição e contas conectadas de nível de
 - **Validação e Renovação de Tokens**: Teste de conexão em tempo real (`test_connection`) com medição de latência na Graph API e renovação de tokens de 60 dias (`grant_type=fb_exchange_token`).
 - **Fila de Tarefas & 8 Status Obrigatórios**: Preparando, Aguardando aprovação, Pronto para publicar, Publicado, Em análise, Reprovado, Pausado e Erro de integração, com controle estrito de duplicidade e retentativas seguras (máx. 3).
 - **Publicação Manual Assistida**: Quando a conta oficial não possuir credenciais ou autorização externa ativa, a plataforma prepara o pacote completo (artes, títulos formatados, UTMs e JSON oficial) e registra confirmação do operador com identificador `ASSISTED-OPERADOR-...` sem simular chamadas de API inexistentes.
+
+### 4. Captação de Leads de Parceiros com Consentimento LGPD (Financiamento, Seguro/Rastreador e Laudo)
+Para gerar valor operacional para revendas, compradores e parceiros sem simular integração bancária ou de cobrança em ambiente de desenvolvimento:
+- **Pré-Análise de Financiamento no Simulador (`src/components/FinancingSimulatorModal.tsx`)**: permite enviar os parâmetros da simulação (entrada, prazo, parcela estimada, PF/PJ, ANTT) para a fila de atendimento mediante marcação explícita de consentimento LGPD (desmarcada por padrão).
+- **Cotação de Seguro, Proteção Veicular & Rastreador (`src/components/InsuranceQuoteModal.tsx`)**: acionada na página do anúncio (`/caminhoes/:id`), pré-preenche o veículo e coleta coberturas desejadas (Casco, Carga RCTR-C/RC-DC, Proteção Veicular, Rastreador), CEP de pernoite e perfil de operação com consentimento LGPD obrigatório.
+- **Laudo Cautelar & Consulta de Procedência (`src/components/VehicleInspectionModal.tsx`)**: informa de forma transparente quando o anúncio não possui laudo externo anexado e permite solicitar consulta de histórico ou vistoria presencial com parceiro credenciado.
+- **API Protegida & Isolamento entre Revendas (`src/utils/partnerLeads.ts`, `src/utils/partnerLeadsServerHandler.ts`, `src/services/partnerLeadsService.ts`)**:
+  - `POST /api/partner-leads`: endpoint público com validação estrita, exigência de `lgpdConsent === true`, limite de taxa por IP (12 envios / 15 min) e derivação exclusiva no servidor de `truckTitle`, `truckPrice`, `truckOwnerId` e `revendaId` a partir do catálogo.
+  - `GET /api/partner-leads` e `PATCH /api/partner-leads/:id`: protegidos por sessão autenticada (`vendedor`, `revenda`, `admin`) com isolamento por propriedade (`admin` vê todos; `vendedor`/`revenda` vê e atualiza somente leads dos próprios anúncios).
+  - **Fila de Leads no Painel (`src/components/PartnerLeadsPanel.tsx` em `/painel/mensagens`)**: aba dedicada **Leads de Parceiros** ao lado do **Chat Interno**, com filtros por serviço/status, registro de data/hora do consentimento LGPD e anotações internas. Em ambiente local, os registros são persistidos no servidor em `data/partner-leads.json` (sem disparo automático para bancos, seguradoras ou gateways pagos).
+
+### 5. Otimizações de Build, Conexão Preview e Sincronização de Chat
+- **Build ultrarrápido com OXC (`vite.config.ts`)**: minificação em Rust (`minify: 'oxc'`) mantendo `sourcemap: false` e `manualChunks`, reduzindo o tempo de build de produção para ~1,8 s.
+- **Conexão Servidor / Preview (`src/utils/serverPerformance.ts`, `server.ts`)**: `requestTimeout` ampliado para `180 s` (evitando quedas em chamadas longas de IA/FFmpeg), exclusão de streams `text/event-stream` da compressão dinâmica e compressão em DEV restrita a rotas `/api/`.
+- **Cache SWR do Catálogo e Sincronização de Chat entre Abas (`src/context/AppContext.tsx`, `src/utils/browserPreviewSync.ts`)**: carga inicial aproveita o cache SWR do servidor e mensagens do chat interno sincronizam em tempo real entre abas/preview via `BroadcastChannel` com fallback `storage` e deduplicação por ID.
 
 ---
 
@@ -380,11 +395,13 @@ Definidos principalmente em `index.html`, `src/index.css`, `src/utils/themeMode.
     │   ├── authService.ts            # Cliente /api/auth/* e /api/profile/me
     │   ├── facebookExtractorService.ts # Cliente /api/facebook/extract
     │   ├── geminiService.ts          # Cliente /api/gemini/*
+    │   ├── multichannelService.ts    # Cliente /api/multichannel/*
+    │   ├── partnerLeadsService.ts    # Cliente /api/partner-leads (LGPD)
     │   └── supabaseSyncService.ts    # Cliente /api/supabase/*
-    ├── components/                   # 30 componentes reutilizáveis (Header, Navbar, Footer, PageSkeleton, TruckCard, EditTruckModal, TruckCompareModal, ListingImageGallery, ListingImageLightbox, TruckDatasheetModal, AdSenseSlotManager, PaidAdsIntelligencePanel, ExtraMassSharePanel, SupabaseProfileImporter, modais PDF/Share/Financiamento, Icons3D, etc.)
+    ├── components/                   # 51 componentes reutilizáveis (Header, Navbar, Footer, PageSkeleton, TruckCard, EditTruckModal, TruckCompareModal, ListingImageGallery, ListingImageLightbox, TruckDatasheetModal, FinancingSimulatorModal, InsuranceQuoteModal, VehicleInspectionModal, PartnerLeadsPanel, MultichannelDistributionHub, AdSenseSlotManager, PaidAdsIntelligencePanel, ExtraMassSharePanel, SupabaseProfileImporter, Icons3D, etc.)
     │   └── creative/                 # Componentes dedicados ao Estúdio Criativo (FeiraoCarrosselPanel, SupremoVitrineShowcase, TruckVisibilityControls)
-    ├── pages/                        # 25 arquivos de páginas/módulos (Home, Listings, DetailModalOrPage, Publish, VideoStudio, PanelCreativeStudioPage, AdminPublicidade, Panel*, Admin*)
-    └── utils/                        # 57 módulos utilitários puros/helpers + 48 suítes *.test.ts
+    ├── pages/                        # 24 arquivos de páginas/módulos (Home, Listings, DetailModalOrPage, Publish, VideoStudio, PanelCreativeStudioPage, AdminDivulgacao, AdminPublicidade, Panel*, Admin*)
+    └── utils/                        # 94 módulos utilitários/handlers + 91 suítes *.test.ts (incl. partnerLeads, browserPreviewSync, serverPerformance, multichannelEngine, etc.)
         └── themes/                   # Temas visuais e primitivas 3D (themeAnuncioOficial, themeSupremoConcessionaria, theme04VitrineClara, theme3dPrimitives)
 ```
 
@@ -401,25 +418,30 @@ Definidos principalmente em `index.html`, `src/index.css`, `src/utils/themeMode.
 
 ### Scripts (`package.json`)
 - `npm run dev` — inicia o servidor full-stack de desenvolvimento na porta `3000` (`tsx server.ts`).
-- `npm run build` — gera o bundle de produção com `vite build`.
+- `npm run build` — gera o bundle de produção com `vite build` (minificação `oxc`).
+- `npm run build:clean` — limpa caches locais (`dist`, `.vite`, `.cache`) e gera o bundle limpo.
 - `npm run start` — executa o servidor em produção (`node server.ts`).
 - `npm run lint` — executa checagem de tipos TypeScript (`tsc --noEmit`).
+- `npm run test` — executa a suíte de testes unitários (`tsx --test src/utils/*.test.ts src/creative/*.test.ts`).
+- `npm run test:gemini-pool` — executa testes de pool multi-conta Gemini.
 
 ---
 
 ## Testes Automatizados
 
-A lógica de negócio em `src/utils/`, `src/services/` e `src/creative/` tem testes automatizados com `node:test` e `node:assert/strict`. Os testes cobrem regras selecionadas, mas não representam cobertura de 100%, nem substituem testes E2E ou validação com serviços reais:
+A lógica de negócio em `src/utils/` e `src/creative/` possui **91 arquivos `*.test.ts`** executados via `node:test` e `node:assert/strict`. Os testes cobrem regras selecionadas, mas não representam cobertura de 100%, nem substituem testes E2E ou validação com serviços reais:
+- **Leads de Parceiros & LGPD**: Validação de consentimento obrigatório, sanitização, protocolos, transições de status e isolamento entre revendas (`partnerLeads.test.ts`).
+- **Conexão Preview, Performance & Multicanal**: Sincronização cross-tab do chat (`browserPreviewSync.test.ts`), timeouts/compressão HTTP (`serverPerformance.test.ts`), motor multicanal com 23 posicionamentos (`multichannelEngine.test.ts`), fila/feeds XML/atribuição de canais.
 - **Estúdio Criativo, Feirão & Renderização**: Grade 2x2 do Feirão (`feiraoGridRenderer.test.ts`), realce de visibilidade do caminhão (`truckVisibilityEnhance.test.ts`), gerador de artes sociais em 4 formatos (`socialCreativeStudio.test.ts`), primitivas de temas no canvas (`canvasThemePrimitives.test.ts`).
 - **Publicidade & Tráfego Pago**: Slots e posições AdSense (`adSenseSlots.test.ts`), inteligência AdSense (`adSenseIntelligence.test.ts`), planejador de tráfego pago multi-canal (`paidAdsIntelligence.test.ts`).
-- **Segurança, Roteamento & RBAC**: Controle de acesso por permissão (`accessControl.test.ts`), limitador de tentativas de login (`authRateLimit.test.ts`), runtime mode (`runtimeMode.test.ts`), integridade de mapeamento Supabase (`supabaseProfileMapper.test.ts`), cache de catálogo (`supabaseCatalogCache.test.ts`).
-- **Finanças, Documentos & Mercado**: Estimativa e consulta FIPE (`fipeLookup.test.ts`), financiamento Price/SAC (`truckFinancing.test.ts`), carta de avaliação bancária (`bankValuation.test.ts`), contrato formal e recibo de compra e venda (`salesContract.test.ts`, `salesReceipt.test.ts`), checkout PIX EMV CRC16 (`pixCheckout.test.ts`).
+- **Segurança, Roteamento & RBAC**: Controle de acesso por permissão (`accessControl.test.ts`), limitador de tentativas de login (`authRateLimit.test.ts`), sessões revogáveis (`authSessions.test.ts`), runtime mode (`runtimeMode.test.ts`), integridade de mapeamento Supabase (`supabaseProfileMapper.test.ts`), cache de catálogo (`supabaseCatalogCache.test.ts`).
+- **Finanças, Documentos & Mercado**: Estimativa e consulta FIPE (`fipeLookup.test.ts`), financiamento Price/SAC (`truckFinancing.test.ts`), carta de avaliação bancária (`bankValuation.test.ts`), contrato formal e recibo de compra e venda (`salesContract.test.ts`, `salesReceipt.test.ts`), checkout PIX EMV CRC16 em modo demonstrativo (`pixCheckout.test.ts`).
 - **Mídia, Vídeo & IA**: Exportação Facebook (`facebookVideoExport.test.ts`), motores locais de vídeo (`localVideoEngines.test.ts`, `localVideoRenderer.test.ts`), animação de vídeo (`videoAnimation.test.ts`), pool multi-conta Gemini (`videoAccountPool.test.ts`), correção de container WebM (`videoContainerFixer.test.ts`), cache de vídeo em memória (`videoMemoryCache.test.ts`), extrator de Facebook (`facebookAdExtractor.test.ts`), parser de anúncios (`listingDescriptionParser.test.ts`), desfoque de placa (`imageBlur.test.ts`), kit promocional IA (`promoKit.test.ts`), guia de vídeo social (`socialVideoGuide.test.ts`).
 - **SEO, Performance & Navegação**: SEO dinâmico e sitemap (`seoServerMeta.test.ts`, `dynamicSeo.test.ts`), cartões Open Graph (`openGraphCard.test.ts`), skeleton states (`skeletonState.test.ts`), otimização de imagem e memória (`imageOptimization.test.ts`, `memoryOptimization.test.ts`), prefetch e rotas (`performanceUtils.test.ts`), tema claro/escuro (`themeMode.test.ts`), busca e chat com marcação de leitura (`savedSearchAndChat.test.ts`).
 - **Catálogo & Comparação**: Edição de anúncio e status de negociação (`truckEdit.test.ts`), comparador de veículos e consumo (`truckComparison.test.ts`), ficha técnica detalhada (`truckDatasheet.test.ts`), galeria lightbox (`lightboxGallery.test.ts`), estatísticas regionais dos 27 estados (`regionalStats.test.ts`), transmissão em massa e canais extras (`broadcastEngine.test.ts`, `massBroadcast.test.ts`, `extraShareChannels.test.ts`), métricas da plataforma (`adminMetrics.test.ts`).
 
-Para executar toda a suíte de testes:
+Para executar a suíte de testes:
 
 ```bash
-npx --yes tsx --test $(find src -type f -name '*.test.ts' -print)
+npm run test
 ```

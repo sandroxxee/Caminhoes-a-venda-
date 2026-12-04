@@ -154,3 +154,15 @@ Instrumentar definições e baseline antes de definir metas numéricas. Segmenta
 ## Conclusão
 
 Há base de produto relevante em interface e ferramentas, mas a proposta comercial para revendas depende de quatro garantias ainda não demonstradas: estoque visível e persistente, autorização segura, lead rastreável e benefício pago realmente aplicado. Priorizar essas fundações antes de ampliar divulgação tende a produzir sinais de conversão mais confiáveis e uma experiência mais defensável. O efeito comercial deve ser medido por coortes e testes controlados; nenhuma melhoria, isoladamente, garante aumento de leads ou receita.
+
+---
+
+## Atualização de progresso (04/12/2026)
+
+Desde a auditoria estática acima, os seguintes avanços foram implementados no código em ambiente de desenvolvimento (sem alterar o diagnóstico sobre dependências externas ainda pendentes):
+
+- **Autenticação, sessão e rate limit**: visitante como padrão em produção, login demo restrito a DEV, `SESSION_SECRET` obrigatório em produção, sessões revogáveis com `sid` e limite de tentativas no login (`5` tentativas por IP/e-mail em 15 minutos).
+- **Leads de parceiros com consentimento LGPD explícito**: adicionada captação estruturada diretamente no anúncio para **Pré-Análise de Financiamento**, **Cotação de Seguro/Proteção/Rastreador** e **Laudo Cautelar/Procedência**, gravada no servidor (`POST /api/partner-leads`) com derivação de dono/revenda pelo catálogo, validação de consentimento LGPD (`lgpdConsent === true`), rate limit por IP e fila protegida por papel e propriedade (`GET`/`PATCH /api/partner-leads`) dentro de `/painel/mensagens` -> **Leads de Parceiros**.
+- **Desempenho e Central de Divulgação**: build migrado para `oxc`, `requestTimeout` ampliado para `180 s`, cache SWR do catálogo preservado na carga inicial, sincronização entre abas no chat interno e motor multicanal alinhado para 23 posicionamentos.
+- **Pendências mantidas em aberto (sem simulação de produção)**: implantação e testes reais no Supabase/PostgreSQL com RLS para migrar stores locais (`data/*.json`), integração real com parceiros externos (bancos/correspondentes, seguradoras, bureaus de consulta veicular e vistoriadoras) e integração de cobrança/PIX real — mantida deliberadamente em modo demonstrativo durante o desenvolvimento.
+

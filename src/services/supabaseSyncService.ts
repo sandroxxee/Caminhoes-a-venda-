@@ -224,3 +224,115 @@ export async function fetchSupabaseSchemaSql(): Promise<{ sql?: string; error?: 
     return { error: 'Erro de rede ao carregar o script SQL do Supabase.' };
   }
 }
+
+export interface ListingMutationResult {
+  ok: boolean;
+  status?: number;
+  storage?: 'supabase' | 'local-server';
+  table?: string;
+  listing?: TruckItem;
+  deletedId?: string;
+  message?: string;
+  error?: string;
+}
+
+export async function createListingApi(
+  payload: Partial<TruckItem>
+): Promise<ListingMutationResult> {
+  try {
+    const resp = await fetch('/api/listings', {
+      method: 'POST',
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.ok) {
+      return {
+        ok: false,
+        status: resp.status,
+        storage: data?.storage,
+        error: data?.error || 'Não foi possível criar o anúncio no servidor.',
+      };
+    }
+    return {
+      ok: true,
+      status: resp.status,
+      storage: data.storage === 'supabase' ? 'supabase' : 'local-server',
+      table: data.table,
+      listing: data.listing as TruckItem,
+      message: data.message,
+    };
+  } catch {
+    return {
+      ok: false,
+      error: 'Erro de conexão ao salvar o anúncio no servidor.',
+    };
+  }
+}
+
+export async function updateListingApi(
+  id: string,
+  updates: Partial<TruckItem>
+): Promise<ListingMutationResult> {
+  try {
+    const resp = await fetch(`/api/listings/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(updates),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.ok) {
+      return {
+        ok: false,
+        status: resp.status,
+        storage: data?.storage,
+        error: data?.error || 'Não foi possível atualizar o anúncio no servidor.',
+      };
+    }
+    return {
+      ok: true,
+      status: resp.status,
+      storage: data.storage === 'supabase' ? 'supabase' : 'local-server',
+      table: data.table,
+      listing: data.listing as TruckItem,
+      message: data.message,
+    };
+  } catch {
+    return {
+      ok: false,
+      error: 'Erro de conexão ao atualizar o anúncio no servidor.',
+    };
+  }
+}
+
+export async function deleteListingApi(id: string): Promise<ListingMutationResult> {
+  try {
+    const resp = await fetch(`/api/listings/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: getServerAuthHeaders(),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.ok) {
+      return {
+        ok: false,
+        status: resp.status,
+        storage: data?.storage,
+        error: data?.error || 'Não foi possível excluir o anúncio no servidor.',
+      };
+    }
+    return {
+      ok: true,
+      status: resp.status,
+      storage: data.storage === 'supabase' ? 'supabase' : 'local-server',
+      table: data.table,
+      deletedId: data.id || id,
+      message: data.message,
+    };
+  } catch {
+    return {
+      ok: false,
+      error: 'Erro de conexão ao excluir o anúncio no servidor.',
+    };
+  }
+}
+

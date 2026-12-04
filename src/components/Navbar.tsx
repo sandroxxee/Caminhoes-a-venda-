@@ -22,13 +22,18 @@ const NAV_CATEGORIES = [
   { label: 'Utilitários', path: '/caminhoes', match: '__utilitarios__', icon: Icon3DUtilitarios },
 ] as const;
 
-export const Navbar: React.FC = memo(() => {
+interface NavbarProps {
+  onCollapse?: () => void;
+}
+
+export const Navbar: React.FC<NavbarProps> = memo(({ onCollapse }) => {
   const { navigate, prefetch, activeRoute } = useApp();
 
   return (
     <nav
       aria-label="Categorias"
-      className="bg-white border-b border-slate-200/80 dark:bg-[#050d22] dark:border-transparent py-2 shadow-xs dark:shadow-md transition-colors duration-150"
+      data-testid="category-navbar"
+      className="bg-white border-b border-slate-200/80 dark:bg-[#050d22] dark:border-blue-950/75 py-1.5 shadow-2xs dark:shadow-md transition-colors duration-150"
     >
       <div className="site-container">
         <div className="flex items-center justify-between gap-2 overflow-x-auto scrollbar-none">
@@ -39,17 +44,20 @@ export const Navbar: React.FC = memo(() => {
               <button
                 key={cat.label}
                 type="button"
-                onClick={() => navigate(cat.path)}
+                onClick={() => {
+                  navigate(cat.path);
+                  onCollapse?.();
+                }}
                 onPointerEnter={() => prefetch(cat.path)}
                 onFocus={() => prefetch(cat.path)}
-                className={`btn-modern-cat flex flex-col items-center justify-center min-w-[112px] py-1.5 px-2.5 rounded-xl group shrink-0 cursor-pointer ${
+                className={`btn-modern-cat flex flex-col items-center justify-center min-w-[108px] py-1 px-2.5 rounded-xl group shrink-0 cursor-pointer ${
                   isActive
                     ? 'bg-blue-50 text-[#1d4ed8] dark:bg-blue-700/35 dark:text-[#fde047] dark:shadow-[0_0_16px_rgba(56,189,248,0.18)]'
                     : 'bg-transparent text-slate-800 dark:text-white'
                 }`}
               >
-                <div className="icon-3d-stage mb-1 w-14 h-10 relative z-10">
-                  <Icon className="w-12 h-8.5" />
+                <div className="icon-3d-stage mb-0.5 w-12 h-9 relative z-10">
+                  <Icon className="w-11 h-8" />
                 </div>
                 <span
                   className={`text-xs font-bold tracking-wide whitespace-nowrap text-crisp transition-colors duration-150 relative z-10 ${

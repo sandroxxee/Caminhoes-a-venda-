@@ -25,6 +25,8 @@ import {
   BellRing,
   TrendingDown,
   Check,
+  Shield,
+  FileCheck2,
 } from 'lucide-react';
 import { DetailPageSkeleton } from '../components/PageSkeleton';
 import { buildTruckOpenGraphMeta, syncDocumentOpenGraphMeta } from '../utils/openGraphCard';
@@ -58,6 +60,14 @@ const EditTruckModal = lazy(() =>
 );
 const TruckDatasheetModal = lazy(() =>
   import('../components/TruckDatasheetModal').then((m) => ({ default: m.TruckDatasheetModal }))
+);
+const InsuranceQuoteModal = lazy(() =>
+  import('../components/InsuranceQuoteModal').then((m) => ({ default: m.InsuranceQuoteModal }))
+);
+const VehicleInspectionModal = lazy(() =>
+  import('../components/VehicleInspectionModal').then((m) => ({
+    default: m.VehicleInspectionModal,
+  }))
 );
 
 export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
@@ -101,6 +111,8 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
   const [showShareModal, setShowShareModal] = useState(false);
   const [showOgModal, setShowOgModal] = useState(false);
   const [showFinancingModal, setShowFinancingModal] = useState(false);
+  const [showInsuranceModal, setShowInsuranceModal] = useState(false);
+  const [showInspectionModal, setShowInspectionModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showDatasheetModal, setShowDatasheetModal] = useState(false);
 
@@ -205,16 +217,9 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
   );
 
   return (
-    <div className="site-container py-6 sm:py-8 space-y-8">
-      {/* Breadcrumb & Back */}
-      <div className="flex items-center justify-between">
-        <button
-          type="button"
-          onClick={() => goBack('/caminhoes')}
-          className="flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-[#1877f2] transition cursor-pointer"
-        >
-          <ArrowLeft className="w-4 h-4" /> Voltar para {backDestination?.label || 'Anúncios'}
-        </button>
+    <div className="site-container py-5 sm:py-6 space-y-6">
+      {/* Quick Actions */}
+      <div className="flex items-center justify-end">
         <div className="flex flex-wrap items-center gap-2">
           {permissions.canDownloadPdfReports && (
             <button
@@ -235,6 +240,24 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
           >
             <Calculator className="w-4 h-4" />
             <span>Simular Financiamento</span>
+          </button>
+          <button
+            type="button"
+            data-testid="open-insurance-modal-btn"
+            onClick={() => setShowInsuranceModal(true)}
+            className="btn-modern-pill p-2.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 border border-emerald-300 dark:border-emerald-400/50 rounded-xl shadow-xs text-emerald-800 dark:text-emerald-200 flex items-center gap-1.5 text-xs font-bold cursor-pointer whitespace-nowrap"
+          >
+            <Shield className="w-4 h-4 text-emerald-600 dark:text-emerald-300" />
+            <span>Cotar Seguro &amp; Rastreador</span>
+          </button>
+          <button
+            type="button"
+            data-testid="open-inspection-modal-btn"
+            onClick={() => setShowInspectionModal(true)}
+            className="btn-modern-pill p-2.5 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 border border-indigo-300 dark:border-indigo-400/50 rounded-xl shadow-xs text-indigo-800 dark:text-indigo-200 flex items-center gap-1.5 text-xs font-bold cursor-pointer whitespace-nowrap"
+          >
+            <FileCheck2 className="w-4 h-4 text-indigo-600 dark:text-indigo-300" />
+            <span>Laudo &amp; Procedência</span>
           </button>
           <button
             type="button"
@@ -583,6 +606,28 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
             initialTruckId={truck.id}
             sitePhone={siteSettings.phone}
             onClose={() => setShowFinancingModal(false)}
+            onNotify={(msg, type = 'info') => showToast(msg, type)}
+          />
+        </Suspense>
+      )}
+
+      {/* Contextual Insurance, Vehicle Protection & GPS Tracker Quote Modal */}
+      {showInsuranceModal && (
+        <Suspense fallback={null}>
+          <InsuranceQuoteModal
+            truck={truck}
+            onClose={() => setShowInsuranceModal(false)}
+            onNotify={(msg, type = 'info') => showToast(msg, type)}
+          />
+        </Suspense>
+      )}
+
+      {/* Contextual Cautelar Inspection & History Check Modal */}
+      {showInspectionModal && (
+        <Suspense fallback={null}>
+          <VehicleInspectionModal
+            truck={truck}
+            onClose={() => setShowInspectionModal(false)}
             onNotify={(msg, type = 'info') => showToast(msg, type)}
           />
         </Suspense>

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef, Suspense, lazy } from 'react';
 import { useApp } from '../context/AppContext';
 import { OptimizedImage } from '../components/OptimizedImage';
 import {
@@ -16,6 +16,7 @@ import {
   Check,
   X,
   AlertTriangle,
+  Briefcase,
 } from 'lucide-react';
 import {
   COMMERCIAL_QUICK_REPLIES,
@@ -27,9 +28,14 @@ import {
 } from '../utils/savedSearchAndChat';
 import { formatBRL } from '../utils/massBroadcast';
 
+const PartnerLeadsPanel = lazy(() =>
+  import('../components/PartnerLeadsPanel').then((m) => ({ default: m.PartnerLeadsPanel }))
+);
+
 export const PanelMensagensPage: React.FC = () => {
   const {
     currentUser,
+    userRole,
     users,
     chatMessages,
     sendChatMessage,
@@ -51,6 +57,9 @@ export const PanelMensagensPage: React.FC = () => {
   const [confirmDeleteMsgId, setConfirmDeleteMsgId] = useState<string | null>(null);
   const [confirmClearTruckId, setConfirmClearTruckId] = useState<string | null>(null);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
+  const canViewPartnerLeads =
+    userRole === 'vendedor' || userRole === 'revenda' || userRole === 'admin';
+  const [activeTab, setActiveTab] = useState<'chat' | 'partner_leads'>('chat');
 
   const replyInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -191,13 +200,6 @@ export const PanelMensagensPage: React.FC = () => {
     <div className="site-container py-8 space-y-6">
       <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 bg-white dark:bg-[#09132b] p-6 rounded-3xl shadow-sm dark:shadow-lg border border-slate-200 dark:border-blue-500/30">
         <div>
-          <button
-            type="button"
-            onClick={() => navigate('/painel')}
-            className="text-xs font-bold text-[#1877f2] dark:text-[#38bdf8] flex items-center gap-1 mb-1 cursor-pointer hover:underline"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" /> Voltar ao Painel
-          </button>
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white flex items-center gap-2">
               <MessageSquare className="w-6 h-6 text-[#1877f2] dark:text-[#38bdf8]" /> Mensagens &amp; Chat Interno
@@ -217,7 +219,38 @@ export const PanelMensagensPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {totalUnread > 0 && (
+          {canViewPartnerLeads && (
+            <div className="inline-flex rounded-xl bg-slate-100 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/30 p-1">
+              <button
+                type="button"
+                data-testid="mensagens-tab-chat"
+                onClick={() => setActiveTab('chat')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition ${
+                  activeTab === 'chat'
+                    ? 'bg-[#1877f2] text-white shadow-xs'
+                    : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                <span>Chat Interno</span>
+              </button>
+              <button
+                type="button"
+                data-testid="mensagens-tab-partner-leads"
+                onClick={() => setActiveTab('partner_leads')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition ${
+                  activeTab === 'partner_leads'
+                    ? 'bg-[#1877f2] text-white shadow-xs'
+                    : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Briefcase className="w-3.5 h-3.5" />
+                <span>Leads de Parceiros</span>
+              </button>
+            </div>
+          )}
+
+          {activeTab === 'chat' && totalUnread > 0 && (
             <button
               type="button"
               data-testid="mensagens-mark-all-read-btn"
@@ -228,20 +261,36 @@ export const PanelMensagensPage: React.FC = () => {
             </button>
           )}
 
-          <label className="inline-flex items-center gap-2 bg-slate-50 dark:bg-[#050c1d] border border-slate-300 dark:border-blue-500/30 px-3.5 py-2 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer">
-            <input
-              type="checkbox"
-              data-testid="mensagens-only-active-toggle"
-              checked={onlyWithConversations}
-              onChange={(e) => setOnlyWithConversations(e.target.checked)}
-              className="rounded text-[#1877f2] w-4 h-4"
-            />
-            <Filter className="w-3.5 h-3.5 text-[#1877f2] dark:text-[#38bdf8]" />
-            <span>Apenas com conversas</span>
-          </label>
+          {activeTab === 'chat' && (
+            <label className="inline-flex items-center gap-2 bg-slate-50 dark:bg-[#050c1d] border border-slate-300 dark:border-blue-500/30 px-3.5 py-2 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                data-testid="mensagens-only-active-toggle"
+                checked={onlyWithConversations}
+                onChange={(e) => setOnlyWithConversations(e.target.checked)}
+                className="rounded text-[#1877f2] w-4 h-4"
+              />
+              <Filter className="w-3.5 h-3.5 text-[#1877f2] dark:text-[#38bdf8]" />
+              <span>Apenas com conversas</span>
+            </label>
+          )}
         </div>
       </div>
 
+      {canViewPartnerLeads && activeTab === 'partner_leads' ? (
+        <Suspense
+          fallback={
+            <div className="rounded-3xl bg-white dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/25 p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+              Carregando painel de leads de parceiros...
+            </div>
+          }
+        >
+          <PartnerLeadsPanel
+            userRole={userRole}
+            onNotify={(msg, type = 'info') => showToast(msg, type)}
+          />
+        </Suspense>
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-12 bg-white dark:bg-[#09132b] rounded-3xl border border-slate-200 dark:border-blue-500/30 shadow-sm dark:shadow-lg overflow-hidden min-h-[580px]">
         {/* Left list of trucks with message counters & search */}
         <div className="lg:col-span-4 border-b md:border-b-0 md:border-r border-slate-200 dark:border-blue-500/20 p-4 space-y-3 max-h-[600px] overflow-y-auto">
@@ -677,6 +726,7 @@ export const PanelMensagensPage: React.FC = () => {
           )}
         </div>
       </div>
+      )}
     </div>
   );
 };

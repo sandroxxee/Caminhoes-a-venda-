@@ -128,6 +128,7 @@ export const AdminDivulgacao: React.FC<AdminDivulgacaoProps> = ({ mode = 'admin'
     addCampaign,
     deleteCampaign,
     bulkUpdateTrucks,
+    applyXmlSyncBatch,
     globalBanner,
     updateGlobalBanner,
     showToast,
@@ -875,59 +876,51 @@ export const AdminDivulgacao: React.FC<AdminDivulgacaoProps> = ({ mode = 'admin'
   const isHistoryView = activeTab === 'historico';
 
   return (
-    <div className="site-container py-8 space-y-6">
-      {/* Header */}
-      <div className="bg-white dark:bg-[#0b162f] p-5 sm:p-6 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm dark:shadow-none space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <div className="w-13 h-13 flex items-center justify-center shrink-0">
-              <Icon3DMegaphone className="w-12 h-12" />
+    <div className="site-container py-4 space-y-4">
+      {/* Compact Header */}
+      <div className="bg-white dark:bg-[#0b162f] px-4 py-3.5 rounded-2xl border border-slate-200 dark:border-blue-500/25 shadow-sm dark:shadow-none space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 flex items-center justify-center shrink-0">
+              <Icon3DMegaphone className="w-9 h-9" />
             </div>
             <div>
-              <button
-                type="button"
-                onClick={() => navigate(isPanelMode ? '/painel' : '/admin')}
-                className="text-xs font-bold text-[#1877f2] dark:text-[#38bdf8] hover:underline flex items-center gap-1 mb-0.5 cursor-pointer transition-colors"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />{' '}
-                {isPanelMode ? 'Voltar ao Painel' : 'Voltar ao Admin'}
-              </button>
-              <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white text-crisp">
+              <h1 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white text-crisp leading-tight">
                 {isPanelMode ? 'Central de Divulgação do Meu Estoque' : 'Central de Divulgação'}
               </h1>
-              <p className="text-xs sm:text-[13px] text-slate-600 dark:text-slate-300 font-medium max-w-2xl">
+              <p className="text-xs text-slate-600 dark:text-slate-300 font-medium">
                 {isPanelMode
-                  ? 'Selecione seus anúncios aprovados e organize posicionamentos multicanal, disparos assistidos de WhatsApp, E-mail CCO, artes sociais e tráfego pago.'
-                  : 'Selecione anúncios aprovados do catálogo e organize posicionamentos multicanal, newsletter, materiais sociais, tráfego pago e avisos do portal.'}
+                  ? 'Divulgação multicanal, WhatsApp, E-mail, artes sociais e fila manual 1-a-1 do seu estoque.'
+                  : 'Distribuição multicanal, Feed dinâmico Meta AIA, fila manual 1-a-1, WhatsApp, e-mail e tráfego pago.'}
               </p>
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-4 shrink-0 text-right border-t lg:border-t-0 lg:border-l border-slate-200 dark:border-blue-500/25 pt-3.5 lg:pt-0 lg:pl-6">
+          <div className="flex items-center gap-5 shrink-0 text-right border-t lg:border-t-0 lg:border-l border-slate-200 dark:border-blue-500/25 pt-2.5 lg:pt-0 lg:pl-5">
             <div>
-              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-300 whitespace-nowrap">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 whitespace-nowrap">
                 Selecionados
               </div>
-              <div className="text-xl font-black text-amber-600 dark:text-[#facc15] tabular-nums">
+              <div className="text-base font-black text-amber-600 dark:text-[#facc15] tabular-nums leading-tight">
                 {selectedTrucks.length}
               </div>
             </div>
             <div>
-              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-300 whitespace-nowrap">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 whitespace-nowrap">
                 Campanhas
               </div>
-              <div className="text-xl font-black text-slate-900 dark:text-white tabular-nums">
+              <div className="text-base font-black text-slate-900 dark:text-white tabular-nums leading-tight">
                 {summary.totalCampaigns}
               </div>
             </div>
             <div>
               <div
-                className="text-[11px] font-semibold text-slate-500 dark:text-slate-300 whitespace-nowrap"
+                className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 whitespace-nowrap"
                 title="Total de destinatários em campanhas registradas (fila assistida ou envio automático)"
               >
                 Contatos
               </div>
-              <div className="text-xl font-black text-emerald-700 dark:text-[#4ade80] tabular-nums">
+              <div className="text-base font-black text-emerald-700 dark:text-[#4ade80] tabular-nums leading-tight">
                 {summary.totalReach.toLocaleString('pt-BR')}
               </div>
             </div>
@@ -935,7 +928,7 @@ export const AdminDivulgacao: React.FC<AdminDivulgacaoProps> = ({ mode = 'admin'
         </div>
 
         {/* Compact Quick Tools + Primary Navigation Tabs */}
-        <div className="pt-4 border-t border-slate-200 dark:border-blue-900/60 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div className="pt-2.5 border-t border-slate-200 dark:border-blue-900/60 flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
           <div
             role="tablist"
             aria-label="Seções da Central de Divulgação"
@@ -1024,7 +1017,7 @@ export const AdminDivulgacao: React.FC<AdminDivulgacaoProps> = ({ mode = 'admin'
           {/* LEFT COLUMN (4 cols, sticky): Multi-select Vehicle Catalog */}
           <section
             aria-label="Seleção de veículos para divulgação"
-            className="lg:col-span-4 lg:sticky lg:top-24 bg-white dark:bg-[#0b162f] rounded-3xl border border-slate-200 dark:border-blue-500/25 p-5 space-y-4 shadow-sm dark:shadow-none"
+            className="min-w-0 lg:col-span-4 lg:sticky lg:top-24 bg-white dark:bg-[#0b162f] rounded-3xl border border-slate-200 dark:border-blue-500/25 p-5 space-y-4 shadow-sm dark:shadow-none"
           >
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -1308,7 +1301,7 @@ export const AdminDivulgacao: React.FC<AdminDivulgacaoProps> = ({ mode = 'admin'
           <section
             id="configuracao-campanha"
             aria-label="Configuração e disparo da campanha"
-            className="scroll-mt-24 lg:col-span-8 bg-white dark:bg-[#0b162f] rounded-3xl border border-slate-200 dark:border-blue-500/25 p-5 sm:p-6 space-y-5 shadow-sm dark:shadow-none"
+            className="min-w-0 scroll-mt-24 lg:col-span-8 bg-white dark:bg-[#0b162f] rounded-3xl border border-slate-200 dark:border-blue-500/25 p-4 sm:p-5 space-y-4 shadow-sm dark:shadow-none"
           >
             {/* Shared Campaign Name & Audience Config (only where relevant) */}
             {activeTab !== 'portal' && activeTab !== 'central_multicanal' && (
@@ -1426,6 +1419,7 @@ export const AdminDivulgacao: React.FC<AdminDivulgacaoProps> = ({ mode = 'admin'
                 allEligibleTrucks={eligibleBaseTrucks}
                 sitePhone={siteSettings.phone}
                 isPanelMode={isPanelMode}
+                onApplyXmlSyncBatch={applyXmlSyncBatch}
                 onNotify={(msg, type = 'info') => showToast(msg, type)}
                 onOpenCreativeModal={(truckId, photoUrl) => {
                   setShareModalPhotoUrl(photoUrl);

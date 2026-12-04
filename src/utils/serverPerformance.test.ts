@@ -18,10 +18,11 @@ test('selectBestEncoding prefers brotli over gzip and respects q=0 rejections', 
   assert.equal(selectBestEncoding(undefined), null);
 });
 
-test('isCompressibleContentType identifies text/json/js/svg and excludes binary media', () => {
+test('isCompressibleContentType identifies text/json/js/svg and excludes binary media and SSE streams', () => {
   assert.equal(isCompressibleContentType('application/json; charset=utf-8'), true);
   assert.equal(isCompressibleContentType('text/html; charset=utf-8'), true);
   assert.equal(isCompressibleContentType('image/svg+xml'), true);
+  assert.equal(isCompressibleContentType('text/event-stream; charset=utf-8'), false);
   assert.equal(isCompressibleContentType('image/webp'), false);
   assert.equal(isCompressibleContentType('video/mp4'), false);
 });
@@ -110,7 +111,8 @@ test('applyHttpConnectionOptimizations configures keep-alive timeouts and TCP so
   applyHttpConnectionOptimizations(mockServer);
   assert.equal(mockServer.keepAliveTimeout, 65_000);
   assert.equal(mockServer.headersTimeout, 66_000);
-  assert.equal(mockServer.requestTimeout, 30_000);
+  assert.equal(mockServer.requestTimeout, 180_000);
+  assert.ok(mockServer.requestTimeout > mockServer.headersTimeout);
   assert.equal(mockServer.maxRequestsPerSocket, 0);
   assert.equal(connectionHandlers.length, 1);
 

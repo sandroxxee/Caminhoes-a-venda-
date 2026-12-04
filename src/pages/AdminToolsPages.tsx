@@ -18,6 +18,9 @@ import {
   Landmark,
   Edit3,
   BookmarkCheck,
+  Database,
+  Plus,
+  RefreshCw,
 } from 'lucide-react';
 import { computePlatformMetrics, getTopPerformingTrucks } from '../utils/adminMetrics';
 import { generateTruckListingPdf, generateCatalogListingsPdf } from '../utils/pdfDocuments';
@@ -47,13 +50,6 @@ const AdminBackHeader: React.FC<{
           {icon}
         </div>
         <div>
-          <button
-            type="button"
-            onClick={() => navigate('/admin')}
-            className="text-[13px] font-bold text-[#1877f2] hover:text-blue-800 dark:text-[#38bdf8] dark:hover:text-white flex items-center gap-1 mb-0.5 cursor-pointer transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" /> Voltar ao Admin
-          </button>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white text-crisp">{title}</h1>
           <p className="text-[13px] text-slate-600 dark:text-slate-300 font-medium">{subtitle}</p>
         </div>
@@ -74,13 +70,28 @@ const adminBrlFormatter = new Intl.NumberFormat('pt-BR', {
 const formatAdminPrice = (val: number) => adminBrlFormatter.format(val);
 
 export const AdminAnunciosPage: React.FC = () => {
-  const { trucks, siteSettings, updateTruck, markReserved, markSold, approveTruck, rejectTruck, deleteTruck, navigate, showToast } = useApp();
+  const {
+    trucks,
+    siteSettings,
+    supabaseCatalogMeta,
+    refreshSupabaseCatalog,
+    updateTruck,
+    markReserved,
+    markSold,
+    approveTruck,
+    rejectTruck,
+    deleteTruck,
+    navigate,
+    showToast,
+  } = useApp();
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
   const [statusFilter, setStatusFilter] = useState('todos');
   const [visibleCount, setVisibleCount] = useState(ADMIN_ANUNCIOS_PAGE_SIZE);
   const [exportingPdf, setExportingPdf] = useState<string | null>(null);
   const [editingTruck, setEditingTruck] = useState<TruckItem | null>(null);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [syncingDb, setSyncingDb] = useState(false);
 
   useEffect(() => {
     setVisibleCount(ADMIN_ANUNCIOS_PAGE_SIZE);
@@ -111,9 +122,78 @@ export const AdminAnunciosPage: React.FC = () => {
     <div className="site-container py-8 space-y-6">
       <AdminBackHeader
         title="Todos os Anúncios do Portal"
-        subtitle="Gerencie destaques, selo de cadastro conferido, moderação editorial, status e exclusão de anúncios"
+        subtitle="Gerencie criação, edição, destaques, selo de cadastro conferido, status e exclusão de anúncios"
         icon={<Icon3DCaminhoes className="w-14 h-12" />}
       />
+
+      {/* Primary Database Persistence Status Strip (Supabase primary + local server fallback) */}
+      <div
+        data-testid="admin-listings-db-status"
+        className="bg-white dark:bg-[#0b162f] px-5 py-3.5 rounded-2xl border border-slate-200 dark:border-blue-500/25 flex flex-col md:flex-row md:items-center justify-between gap-3"
+      >
+        <div className="flex items-start sm:items-center gap-3 min-w-0">
+          <div
+            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+              supabaseCatalogMeta.configured
+                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                : 'bg-blue-500/15 text-[#1877f2] dark:text-[#38bdf8]'
+            }`}
+          >
+            <Database className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-black text-slate-900 dark:text-white">
+                {supabaseCatalogMeta.configured
+                  ? `Supabase Conectado (${supabaseCatalogMeta.listingsTable || 'anuncios'})`
+                  : 'Banco Local do Servidor (Pronto para Supabase)'}
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                  supabaseCatalogMeta.configured
+                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                }`}
+              >
+                {supabaseCatalogMeta.configured ? 'NUVEM ATIVA' : 'PERSISTÊNCIA LOCAL'}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug mt-0.5">
+              {supabaseCatalogMeta.configured
+                ? `Criar, editar e excluir gravam direto no Supabase (${trucks.length} anúncio(s) carregado(s)), sem depender de APIs de terceiros.`
+                : 'Criar, editar e excluir são salvos no servidor local agora e passam automaticamente para o Supabase assim que SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY forem configurados.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0 justify-end">
+          <button
+            type="button"
+            data-testid="admin-sync-listings-btn"
+            disabled={syncingDb || supabaseCatalogMeta.loading}
+            onClick={async () => {
+              setSyncingDb(true);
+              try {
+                await refreshSupabaseCatalog({ forceRefresh: true });
+              } finally {
+                setSyncingDb(false);
+              }
+            }}
+            className="px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 border border-slate-200 dark:border-blue-500/30 bg-slate-50 dark:bg-[#060f24] hover:bg-blue-50 dark:hover:bg-blue-950/60 text-slate-700 dark:text-slate-200 transition cursor-pointer disabled:opacity-50 whitespace-nowrap"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncingDb || supabaseCatalogMeta.loading ? 'animate-spin' : ''}`} />
+            {syncingDb || supabaseCatalogMeta.loading ? 'Sincronizando...' : 'Sincronizar'}
+          </button>
+          <button
+            type="button"
+            data-testid="admin-new-listing-btn"
+            onClick={() => navigate('/anunciar')}
+            className="px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 bg-[#1877f2] hover:bg-[#0f5fc8] text-white transition cursor-pointer whitespace-nowrap shadow-sm"
+          >
+            <Plus className="w-3.5 h-3.5" /> Novo Anúncio
+          </button>
+        </div>
+      </div>
 
       <div className="bg-white dark:bg-[#0b162f] p-4 rounded-2xl border border-slate-200 dark:border-blue-500/25 flex flex-col sm:flex-row gap-3 items-center justify-between">
         <div className="relative w-full sm:max-w-sm">
@@ -336,14 +416,39 @@ export const AdminAnunciosPage: React.FC = () => {
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => deleteTruck(truck.id)}
-                  aria-label={`Excluir ${truck.titulo}`}
-                  className="p-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-500 border border-red-500/30 cursor-pointer"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                {pendingDeleteId === truck.id ? (
+                  <div className="flex items-center gap-1.5 bg-red-500/10 border border-red-500/35 rounded-xl px-2 py-1">
+                    <button
+                      type="button"
+                      data-testid={`admin-confirm-delete-${truck.id}`}
+                      onClick={() => {
+                        deleteTruck(truck.id);
+                        setPendingDeleteId(null);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-extrabold cursor-pointer whitespace-nowrap"
+                    >
+                      Confirmar exclusão
+                    </button>
+                    <button
+                      type="button"
+                      data-testid={`admin-cancel-delete-${truck.id}`}
+                      onClick={() => setPendingDeleteId(null)}
+                      className="px-2 py-1 rounded-lg bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid={`admin-delete-truck-${truck.id}`}
+                    onClick={() => setPendingDeleteId(truck.id)}
+                    aria-label={`Excluir ${truck.titulo}`}
+                    className="p-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-500 border border-red-500/30 cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
               </div>
             </div>
           );

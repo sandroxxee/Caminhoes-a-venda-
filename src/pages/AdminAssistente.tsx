@@ -96,9 +96,6 @@ export const AdminAssistente: React.FC = () => {
             <Icon3DSparklesAI className="w-13 h-13" />
           </div>
           <div>
-            <button onClick={() => navigate('/admin')} className="text-[13px] font-bold text-[#1877f2] hover:text-blue-800 dark:text-[#38bdf8] dark:hover:text-white flex items-center gap-1 mb-0.5 cursor-pointer transition-colors">
-              <ArrowLeft className="w-3.5 h-3.5" /> Voltar ao Admin
-            </button>
             <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white text-crisp">
               Central IA Gemini & Gerador de Imagens
             </h1>

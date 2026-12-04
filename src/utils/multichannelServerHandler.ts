@@ -1,7 +1,9 @@
 import type express from 'express';
 import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import type { TruckItem } from '../types';
 import {
   canRetryDistributionTask,
   computeDistributionIdempotencyKey,
@@ -19,6 +21,34 @@ import {
   type PaidCampaignConfig,
 } from './multichannelEngine';
 import { encryptSecretToken, decryptSecretToken } from './metaCrypto';
+import { isSafeHttpUrl } from './multichannelQueueHelpers';
+import {
+  MAX_XML_BYTES,
+  buildTelegramPublicPostUrl,
+  computeDealerXmlSyncDiff,
+  isPrivateOrReservedIp,
+  isValidTelegramBotToken,
+  normalizeTelegramChannelId,
+  parseDealerXmlInventory,
+  validateDealerFeedUrl,
+  type DealerXmlFeedConfig,
+} from './dealerXmlFeedParser';
+import {
+  MAX_ATTRIBUTION_EVENTS,
+  aggregateChannelAttribution,
+  isValidSchedulerInterval,
+  sanitizeAttributionPath,
+  sanitizeAttributionText,
+  sanitizeAttributionToken,
+  type AttributionPeriod,
+  type ChannelAttributionEvent,
+  type ChannelAttributionEventType,
+  type XmlSchedulerConfig,
+  type XmlSchedulerRunResult,
+} from './channelAttribution';
+
+const META_GRAPH_VERSION =
+  (process.env.META_GRAPH_VERSION || 'v22.0').trim().replace(/[^a-zA-Z0-9._-]/g, '') || 'v22.0';
 
 interface StoredProviderCredential {
   providerId: ConnectedAccountProviderId;
@@ -49,6 +79,18 @@ interface MultichannelStoreData {
   distributions: DistributionTaskItem[];
   paidCampaigns: PaidCampaignConfig[];
   logs: MultichannelOperationLog[];
+  xmlFeeds: DealerXmlFeedConfig[];
+  xmlSyncedTrucks: Record<string, TruckItem>;
+  xmlScheduler: XmlSchedulerConfig;
+  channelEvents: ChannelAttributionEvent[];
+}
+
+function createDefaultXmlScheduler(): XmlSchedulerConfig {
+  return {
+    enabled: false,
+    intervalMinutes: 60,
+    updatedAt: '',
+  };
 }
 
 const VALID_PROVIDER_IDS: readonly ConnectedAccountProviderId[] = [
@@ -59,7 +101,80 @@ const VALID_PROVIDER_IDS: readonly ConnectedAccountProviderId[] = [
   'google_ads',
   'youtube',
   'mercado_livre',
+  'telegram_bot',
 ] as const;
+
+export async function readPersistedXmlOverlay(dataDir: string): Promise<TruckItem[]> {
+  try {
+    const storeFilePath = path.resolve(dataDir, 'multichannel-store.json');
+    const raw = await fs.readFile(storeFilePath, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<MultichannelStoreData>;
+    if (parsed.xmlSyncedTrucks && typeof parsed.xmlSyncedTrucks === 'object') {
+      return Object.values(parsed.xmlSyncedTrucks).filter(
+        (t): t is TruckItem => Boolean(t && typeof t === 'object' && typeof t.id === 'string')
+      );
+    }
+  } catch {
+    // Store not created yet
+  }
+  return [];
+}
+
+async function fetchExternalDealerXmlSafely(
+  rawUrl: string
+): Promise<{ ok: true; xml: string; resolvedUrl: string } | { ok: false; error: string }> {
+  const checked = validateDealerFeedUrl(rawUrl);
+  if (!checked.ok) return checked;
+
+  try {
+    const resolvedAddresses = await dns.lookup(checked.hostname, { all: true });
+    if (!resolvedAddresses || resolvedAddresses.length === 0) {
+      return { ok: false, error: 'Não foi possível resolver o domínio do feed XML.' };
+    }
+    for (const entry of resolvedAddresses) {
+      if (isPrivateOrReservedIp(entry.address)) {
+        return {
+          ok: false,
+          error: 'Domínio bloqueado por segurança: resolve para endereço de rede interna ou loopback.',
+        };
+      }
+    }
+  } catch {
+    return { ok: false, error: 'Falha ao resolver DNS do domínio informado.' };
+  }
+
+  try {
+    const resp = await fetch(checked.url, {
+      method: 'GET',
+      redirect: 'error',
+      headers: {
+        Accept: 'application/xml, text/xml, application/rss+xml;q=0.9, */*;q=0.5',
+        'User-Agent': 'CaminhoesAVenda-XMLSync/2.0',
+      },
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (!resp.ok) {
+      return { ok: false, error: `Servidor do feed retornou HTTP ${resp.status}.` };
+    }
+    const contentLength = Number(resp.headers.get('content-length') || 0);
+    if (contentLength > MAX_XML_BYTES) {
+      return { ok: false, error: 'Feed XML excede o limite de 5 MB.' };
+    }
+    const buf = Buffer.from(await resp.arrayBuffer());
+    if (buf.byteLength > MAX_XML_BYTES) {
+      return { ok: false, error: 'Feed XML excede o limite de 5 MB.' };
+    }
+    return { ok: true, xml: buf.toString('utf8'), resolvedUrl: checked.url };
+  } catch (err: any) {
+    return {
+      ok: false,
+      error:
+        err?.name === 'TimeoutError'
+          ? 'Tempo limite (12s) excedido ao baixar o feed XML da revenda.'
+          : 'Não foi possível baixar o feed XML (verifique se a URL pública está acessível sem redirecionamento interno).',
+    };
+  }
+}
 
 function maskExternalId(raw?: string): string | undefined {
   if (!raw || typeof raw !== 'string') return undefined;
@@ -78,6 +193,7 @@ export function registerMultichannelRoutes(
     verifySessionToken: (
       authHeader: string | undefined
     ) => { uid: string; email: string; role: string } | null;
+    getCatalog?: () => Promise<TruckItem[]>;
   }
 ) {
   const storeFilePath = path.resolve(options.dataDir, 'multichannel-store.json');
@@ -110,6 +226,25 @@ export function registerMultichannelRoutes(
         distributions: Array.isArray(parsed.distributions) ? parsed.distributions : [],
         paidCampaigns: Array.isArray(parsed.paidCampaigns) ? parsed.paidCampaigns : [],
         logs: Array.isArray(parsed.logs) ? parsed.logs : [],
+        xmlFeeds: Array.isArray(parsed.xmlFeeds) ? parsed.xmlFeeds : [],
+        xmlSyncedTrucks:
+          parsed.xmlSyncedTrucks && typeof parsed.xmlSyncedTrucks === 'object'
+            ? parsed.xmlSyncedTrucks
+            : {},
+        xmlScheduler:
+          parsed.xmlScheduler &&
+          typeof parsed.xmlScheduler === 'object' &&
+          isValidSchedulerInterval(parsed.xmlScheduler.intervalMinutes)
+            ? {
+                enabled: Boolean(parsed.xmlScheduler.enabled),
+                intervalMinutes: parsed.xmlScheduler.intervalMinutes,
+                updatedAt: String(parsed.xmlScheduler.updatedAt || ''),
+                lastRunAt: parsed.xmlScheduler.lastRunAt,
+                nextRunAt: parsed.xmlScheduler.nextRunAt,
+                lastRunResult: parsed.xmlScheduler.lastRunResult,
+              }
+            : createDefaultXmlScheduler(),
+        channelEvents: Array.isArray(parsed.channelEvents) ? parsed.channelEvents : [],
       };
     } catch {
       return {
@@ -117,6 +252,10 @@ export function registerMultichannelRoutes(
         distributions: [],
         paidCampaigns: [],
         logs: [],
+        xmlFeeds: [],
+        xmlSyncedTrucks: {},
+        xmlScheduler: createDefaultXmlScheduler(),
+        channelEvents: [],
       };
     }
   }
@@ -129,6 +268,10 @@ export function registerMultichannelRoutes(
       distributions: store.distributions.slice(0, 200),
       paidCampaigns: store.paidCampaigns.slice(0, 100),
       logs: store.logs.slice(0, 250),
+      xmlFeeds: store.xmlFeeds.slice(0, 50),
+      xmlSyncedTrucks: store.xmlSyncedTrucks,
+      xmlScheduler: store.xmlScheduler,
+      channelEvents: store.channelEvents.slice(0, MAX_ATTRIBUTION_EVENTS),
     };
     await fs.writeFile(tmpFile, JSON.stringify(bounded, null, 2), 'utf8');
     await fs.rename(tmpFile, storeFilePath);
@@ -188,6 +331,9 @@ export function registerMultichannelRoutes(
     const mlSecret = (process.env.MERCADOLIVRE_CLIENT_SECRET || '').trim();
     const mlEnvToken = (process.env.MERCADOLIVRE_ACCESS_TOKEN || '').trim();
 
+    const tgEnvToken = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+    const tgEnvChannel = normalizeTelegramChannelId(process.env.TELEGRAM_CHANNEL_ID || '');
+
     const fbStored = store.credentials.facebook_business;
     const igStored = store.credentials.instagram_professional;
     const waStored = store.credentials.whatsapp_business;
@@ -195,6 +341,7 @@ export function registerMultichannelRoutes(
     const ggAdsStored = store.credentials.google_ads;
     const ytStored = store.credentials.youtube;
     const mlStored = store.credentials.mercado_livre;
+    const tgStored = store.credentials.telegram_bot;
 
     const fbTokenActive = Boolean(decryptToken(fbStored?.accessTokenEncrypted) || metaEnvToken);
     const fbPageId = fbStored?.activePageId || fbStored?.externalAccountId || metaPageId;
@@ -294,7 +441,7 @@ export function registerMultichannelRoutes(
         requiresAppReview: false,
         requiresCommercialPlan: true,
         requirementNotice:
-          'Utiliza a WhatsApp Cloud API oficial da Meta (Graph API /v20.0/{phone_number_id}/messages) com Phone Number ID e WABA.',
+          `Utiliza a WhatsApp Cloud API oficial da Meta (Graph API /${META_GRAPH_VERSION}/{phone_number_id}/messages) com Phone Number ID e WABA.`,
         wabaId: waStored?.wabaId || waWabaId,
         phoneNumberId: effectiveWaPhoneId,
         phoneNumberDisplay: waStored?.phoneNumberDisplay,
@@ -325,8 +472,7 @@ export function registerMultichannelRoutes(
         label: 'Google Ads (Pesquisa, Display, Demand Gen & PMax)',
         connected: Boolean(
           (decryptToken(ggAdsStored?.accessTokenEncrypted) || googleAdsEnvToken) &&
-            googleAdsDevToken &&
-            googleAdsCustomerId
+            (ggAdsStored?.externalAccountId || googleAdsCustomerId || googleAdsDevToken)
         ),
         oauthClientConfigured: Boolean(googleClientId && googleClientSecret),
         accountName: ggAdsStored?.accountName || (googleAdsCustomerId ? 'Conta Google Ads' : undefined),
@@ -337,7 +483,7 @@ export function registerMultichannelRoutes(
         requiresAppReview: true,
         requiresCommercialPlan: true,
         requirementNotice:
-          'Exige GOOGLE_ADS_DEVELOPER_TOKEN aprovado (nível Basic/Standard) em conta MCC e GOOGLE_ADS_CUSTOMER_ID.',
+          'Fluxo 2026: acesso gerenciado no Google Cloud Console (Explorer/Basic) com OAuth + GOOGLE_ADS_CUSTOMER_ID (Developer Token legado opcional).',
       },
       {
         providerId: 'youtube',
@@ -368,6 +514,31 @@ export function registerMultichannelRoutes(
         requiresCommercialPlan: true,
         requirementNotice:
           'Exige autorização OAuth Mercado Livre e Pacote Comercial de Classificados de Veículos ativo na conta.',
+      },
+      {
+        providerId: 'telegram_bot',
+        label: 'Telegram Bot Oficial (Canal & Grupo de Ofertas)',
+        connected: Boolean(
+          (decryptToken(tgStored?.accessTokenEncrypted) || tgEnvToken) &&
+            (tgStored?.externalAccountId || tgEnvChannel)
+        ),
+        oauthClientConfigured: true,
+        accountName:
+          tgStored?.accountName ||
+          tgStored?.externalAccountId ||
+          tgEnvChannel ||
+          undefined,
+        externalAccountIdMasked: tgStored?.externalAccountId || tgEnvChannel || undefined,
+        scopesGranted:
+          decryptToken(tgStored?.accessTokenEncrypted) || tgEnvToken
+            ? ['sendPhoto', 'sendMessage']
+            : [],
+        lastVerifiedAt: tgStored?.lastVerifiedAt || tgStored?.connectedAt,
+        testResult: tgStored?.testResult,
+        requiresAppReview: false,
+        requiresCommercialPlan: false,
+        requirementNotice:
+          'API oficial 100% gratuita e instantânea via @BotFather (sem App Review). Configure o Bot Token e o @canal no servidor.',
       },
     ];
   }
@@ -427,8 +598,7 @@ export function registerMultichannelRoutes(
       const cred = store.credentials.google_ads;
       const token = decryptToken(cred?.accessTokenEncrypted) || (process.env.GOOGLE_ADS_REFRESH_TOKEN || '').trim();
       const custId = cred?.externalAccountId || (process.env.GOOGLE_ADS_CUSTOMER_ID || '').trim();
-      const devToken = (process.env.GOOGLE_ADS_DEVELOPER_TOKEN || '').trim();
-      return token && custId && devToken ? { token, targetId: custId } : null;
+      return token && custId ? { token, targetId: custId } : null;
     }
     if (platformId === 'youtube') {
       const cred = store.credentials.youtube;
@@ -439,6 +609,15 @@ export function registerMultichannelRoutes(
       const cred = store.credentials.mercado_livre;
       const token = decryptToken(cred?.accessTokenEncrypted) || (process.env.MERCADOLIVRE_ACCESS_TOKEN || '').trim();
       return token ? { token, targetId: cred?.externalAccountId } : null;
+    }
+    if (platformId === 'social_extra') {
+      const cred = store.credentials.telegram_bot;
+      const token = decryptToken(cred?.accessTokenEncrypted) || (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+      const channelId =
+        cred?.externalAccountId || normalizeTelegramChannelId(process.env.TELEGRAM_CHANNEL_ID || '');
+      return token && channelId && isValidTelegramBotToken(token)
+        ? { token, targetId: channelId }
+        : null;
     }
     return null;
   }
@@ -457,6 +636,10 @@ export function registerMultichannelRoutes(
         distributions: store.distributions,
         paidCampaigns: store.paidCampaigns,
         logs: store.logs.slice(0, 60),
+        xmlFeeds: store.xmlFeeds,
+        xmlSyncedCount: Object.keys(store.xmlSyncedTrucks).length,
+        xmlScheduler: store.xmlScheduler,
+        attribution: aggregateChannelAttribution(store.channelEvents, '30d'),
         callbackBaseUrl,
       });
     } catch (err: any) {
@@ -522,7 +705,7 @@ export function registerMultichannelRoutes(
       });
       return res.json({
         ok: true,
-        url: `https://www.facebook.com/v20.0/dialog/oauth?${params.toString()}`,
+        url: `https://www.facebook.com/${META_GRAPH_VERSION}/dialog/oauth?${params.toString()}`,
         callbackUrl: redirectUri,
       });
     }
@@ -641,7 +824,7 @@ export function registerMultichannelRoutes(
           const clientSecret = (process.env.META_APP_SECRET || '').trim();
 
           // 1. Troca inicial de code por token de usuário (curta duração)
-          const tokenUrl = new URL('https://graph.facebook.com/v20.0/oauth/access_token');
+          const tokenUrl = new URL(`https://graph.facebook.com/${META_GRAPH_VERSION}/oauth/access_token`);
           tokenUrl.searchParams.set('client_id', clientId);
           tokenUrl.searchParams.set('client_secret', clientSecret);
           tokenUrl.searchParams.set('redirect_uri', pending.redirectUri);
@@ -659,7 +842,7 @@ export function registerMultichannelRoutes(
           // 2. Troca automática por Long-Lived User Access Token de 60 dias (fb_exchange_token)
           let longLivedToken = shortLivedToken;
           try {
-            const longUrl = new URL('https://graph.facebook.com/v20.0/oauth/access_token');
+            const longUrl = new URL(`https://graph.facebook.com/${META_GRAPH_VERSION}/oauth/access_token`);
             longUrl.searchParams.set('grant_type', 'fb_exchange_token');
             longUrl.searchParams.set('client_id', clientId);
             longUrl.searchParams.set('client_secret', clientSecret);
@@ -680,7 +863,7 @@ export function registerMultichannelRoutes(
 
           // 3. Consulta de perfil básico /me
           const meResp = await fetch(
-            `https://graph.facebook.com/v20.0/me?fields=id,name&access_token=${encodeURIComponent(longLivedToken)}`,
+            `https://graph.facebook.com/${META_GRAPH_VERSION}/me?fields=id,name&access_token=${encodeURIComponent(longLivedToken)}`,
             { signal: AbortSignal.timeout(8_000) }
           );
           const meData = (await meResp.json().catch(() => ({}))) as Record<string, any>;
@@ -690,7 +873,7 @@ export function registerMultichannelRoutes(
           // 4. Busca Páginas Comerciais administradas (/me/accounts) e Instagram vinculado
           try {
             const accountsResp = await fetch(
-              `https://graph.facebook.com/v20.0/me/accounts?fields=id,name,access_token,category,instagram_business_account{id,username}&access_token=${encodeURIComponent(longLivedToken)}`,
+              `https://graph.facebook.com/${META_GRAPH_VERSION}/me/accounts?fields=id,name,access_token,category,instagram_business_account{id,username}&access_token=${encodeURIComponent(longLivedToken)}`,
               { signal: AbortSignal.timeout(10_000) }
             );
             const accountsData = (await accountsResp.json().catch(() => ({}))) as Record<string, any>;
@@ -727,7 +910,7 @@ export function registerMultichannelRoutes(
           if (providerId === 'whatsapp_business') {
             try {
               const bizResp = await fetch(
-                `https://graph.facebook.com/v20.0/me?fields=businesses{id,name,owned_whatsapp_business_accounts{id,name,phone_numbers{id,display_phone_number,verified_name}}}&access_token=${encodeURIComponent(longLivedToken)}`,
+                `https://graph.facebook.com/${META_GRAPH_VERSION}/me?fields=businesses{id,name,owned_whatsapp_business_accounts{id,name,phone_numbers{id,display_phone_number,verified_name}}}&access_token=${encodeURIComponent(longLivedToken)}`,
                 { signal: AbortSignal.timeout(10_000) }
               );
               const bizData = (await bizResp.json().catch(() => ({}))) as Record<string, any>;
@@ -954,7 +1137,8 @@ export function registerMultichannelRoutes(
         decryptToken(cred?.pageAccessTokenEncrypted) ||
         decryptToken(cred?.accessTokenEncrypted) ||
         (providerId === 'whatsapp_business' ? (process.env.WHATSAPP_CLOUD_TOKEN || '').trim() : '') ||
-        (process.env.META_ACCESS_TOKEN || '').trim();
+        (providerId === 'telegram_bot' ? (process.env.TELEGRAM_BOT_TOKEN || '').trim() : '') ||
+        (providerId !== 'telegram_bot' ? (process.env.META_ACCESS_TOKEN || '').trim() : '');
 
       if (!token) {
         return res.status(400).json({
@@ -974,8 +1158,8 @@ export function registerMultichannelRoutes(
         if (providerId === 'facebook_business') {
           const pageId = cred?.activePageId || cred?.externalAccountId || (process.env.META_PAGE_ID || '').trim();
           const targetUrl = pageId
-            ? `https://graph.facebook.com/v20.0/${encodeURIComponent(pageId)}?fields=id,name,verification_status,is_published&access_token=${encodeURIComponent(token)}`
-            : `https://graph.facebook.com/v20.0/me?fields=id,name&access_token=${encodeURIComponent(token)}`;
+            ? `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(pageId)}?fields=id,name,verification_status,is_published&access_token=${encodeURIComponent(token)}`
+            : `https://graph.facebook.com/${META_GRAPH_VERSION}/me?fields=id,name&access_token=${encodeURIComponent(token)}`;
           const resp = await fetch(targetUrl, { signal: AbortSignal.timeout(8_000) });
           httpStatus = resp.status;
           const data = (await resp.json().catch(() => ({}))) as Record<string, any>;
@@ -989,7 +1173,7 @@ export function registerMultichannelRoutes(
             throw new Error('ID da conta Instagram Profissional não localizado. Verifique se a conta Instagram está vinculada à Página.');
           }
           const resp = await fetch(
-            `https://graph.facebook.com/v20.0/${encodeURIComponent(igId)}?fields=id,username,name&access_token=${encodeURIComponent(token)}`,
+            `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(igId)}?fields=id,username,name&access_token=${encodeURIComponent(token)}`,
             { signal: AbortSignal.timeout(8_000) }
           );
           httpStatus = resp.status;
@@ -1004,7 +1188,7 @@ export function registerMultichannelRoutes(
             throw new Error('Phone Number ID do WhatsApp Cloud API não configurado.');
           }
           const resp = await fetch(
-            `https://graph.facebook.com/v20.0/${encodeURIComponent(phoneId)}?fields=id,display_phone_number,verified_name,quality_rating&access_token=${encodeURIComponent(token)}`,
+            `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(phoneId)}?fields=id,display_phone_number,verified_name,quality_rating&access_token=${encodeURIComponent(token)}`,
             { signal: AbortSignal.timeout(8_000) }
           );
           httpStatus = resp.status;
@@ -1016,8 +1200,8 @@ export function registerMultichannelRoutes(
         } else if (providerId === 'meta_ad_account') {
           const adAccId = cred?.externalAccountId || (process.env.META_AD_ACCOUNT_ID || '').trim();
           const targetUrl = adAccId
-            ? `https://graph.facebook.com/v20.0/act_${encodeURIComponent(adAccId.replace(/^act_/, ''))}?fields=id,name,account_status,currency&access_token=${encodeURIComponent(token)}`
-            : `https://graph.facebook.com/v20.0/me/adaccounts?fields=id,name&access_token=${encodeURIComponent(token)}`;
+            ? `https://graph.facebook.com/${META_GRAPH_VERSION}/act_${encodeURIComponent(adAccId.replace(/^act_/, ''))}?fields=id,name,account_status,currency&access_token=${encodeURIComponent(token)}`
+            : `https://graph.facebook.com/${META_GRAPH_VERSION}/me/adaccounts?fields=id,name&access_token=${encodeURIComponent(token)}`;
           const resp = await fetch(targetUrl, { signal: AbortSignal.timeout(8_000) });
           httpStatus = resp.status;
           const data = (await resp.json().catch(() => ({}))) as Record<string, any>;
@@ -1025,6 +1209,35 @@ export function registerMultichannelRoutes(
             throw new Error(data?.error?.message || `Meta Ads API HTTP ${resp.status}`);
           }
           message = `Conta de Anúncios Meta ${data.name || 'ativa'} (Moeda: ${data.currency || 'BRL'}).`;
+        } else if (providerId === 'telegram_bot') {
+          if (!isValidTelegramBotToken(token)) {
+            throw new Error('Formato de Bot Token do Telegram inválido.');
+          }
+          const resp = await fetch(`https://api.telegram.org/bot${token}/getMe`, {
+            signal: AbortSignal.timeout(8_000),
+          });
+          httpStatus = resp.status;
+          const data = (await resp.json().catch(() => ({}))) as Record<string, any>;
+          if (!resp.ok || !data?.ok || !data?.result?.username) {
+            throw new Error(data?.description || `Telegram Bot API HTTP ${resp.status}`);
+          }
+          const channelId =
+            cred?.externalAccountId || normalizeTelegramChannelId(process.env.TELEGRAM_CHANNEL_ID || '');
+          let channelNote = '';
+          if (channelId) {
+            const chatResp = await fetch(
+              `https://api.telegram.org/bot${token}/getChat?chat_id=${encodeURIComponent(channelId)}`,
+              { signal: AbortSignal.timeout(8_000) }
+            );
+            const chatData = (await chatResp.json().catch(() => ({}))) as Record<string, any>;
+            if (chatResp.ok && chatData?.ok && chatData?.result?.title) {
+              channelNote = ` · Canal verificado: ${chatData.result.title} (${channelId})`;
+            } else {
+              channelNote = ` · Aviso: adicione o bot como Admin em ${channelId}.`;
+            }
+          }
+          scopes = ['sendPhoto', 'sendMessage'];
+          message = `Bot oficial @${data.result.username} online${channelNote}`;
         } else {
           // Google Ads / Mercado Livre
           message = `Credenciais de ${providerId} válidas no servidor.`;
@@ -1135,7 +1348,7 @@ export function registerMultichannelRoutes(
         }
 
         try {
-          const renewUrl = new URL('https://graph.facebook.com/v20.0/oauth/access_token');
+          const renewUrl = new URL(`https://graph.facebook.com/${META_GRAPH_VERSION}/oauth/access_token`);
           renewUrl.searchParams.set('grant_type', 'fb_exchange_token');
           renewUrl.searchParams.set('client_id', clientId);
           renewUrl.searchParams.set('client_secret', clientSecret);
@@ -1520,14 +1733,46 @@ export function registerMultichannelRoutes(
         });
       }
 
+      if (action === 'convert_to_manual') {
+        task.executionMode = 'manual_assistido';
+        task.status = 'pronto_para_publicar';
+        task.errorMessage = undefined;
+        task.updatedAt = nowIso;
+        appendLog(store, {
+          actorId: auth.uid,
+          actorRole: auth.role,
+          platformId: task.platformId,
+          action: 'approve_distribution',
+          targetId: task.id,
+          status: 'ok',
+          message: `Tarefa "${task.truckTitle}" (${task.placementId}) movida para a Fila Manual Guiada 1-a-1.`,
+        });
+        await writeStore(store);
+        return res.json({
+          ok: true,
+          distributions: store.distributions,
+          logs: store.logs.slice(0, 60),
+          message: 'Item enviado para a Fila Manual Guiada 1-a-1.',
+        });
+      }
+
       if (action === 'publish_assisted') {
+        const rawPublishedUrl =
+          typeof req.body?.publishedUrl === 'string' ? req.body.publishedUrl.trim() : '';
+        if (rawPublishedUrl && !isSafeHttpUrl(rawPublishedUrl)) {
+          return res.status(400).json({
+            ok: false,
+            error: 'Link publicado inválido. Informe uma URL iniciando com https:// ou http://.',
+          });
+        }
         const providedExternalId =
           typeof req.body?.externalId === 'string' && req.body.externalId.trim()
             ? req.body.externalId.trim().slice(0, 80)
-            : `ASSISTED-${task.platformId.toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
+            : `MANUAL-${task.platformId.toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
         task.executionMode = 'manual_assistido';
         task.status = 'publicado';
         task.externalId = providedExternalId;
+        task.publishedUrl = rawPublishedUrl || task.publishedUrl;
         task.errorMessage = undefined;
         task.publishedAt = nowIso;
         task.updatedAt = nowIso;
@@ -1539,14 +1784,18 @@ export function registerMultichannelRoutes(
           targetId: task.id,
           status: 'ok',
           externalId: providedExternalId,
-          message: `Publicação manual assistida confirmada pelo operador para "${task.truckTitle}" (${task.placementId}) — Ref: ${providedExternalId}.`,
+          message: rawPublishedUrl
+            ? `Publicação manual confirmada para "${task.truckTitle}" (${task.placementId}) — Link: ${rawPublishedUrl}`
+            : `Publicação manual assistida confirmada pelo operador para "${task.truckTitle}" (${task.placementId}) — Ref: ${providedExternalId}.`,
         });
         await writeStore(store);
         return res.json({
           ok: true,
           distributions: store.distributions,
           logs: store.logs.slice(0, 60),
-          message: `Publicação manual assistida registrada com sucesso (Ref: ${providedExternalId}).`,
+          message: rawPublishedUrl
+            ? 'Publicação manual confirmada com link registrado!'
+            : `Publicação manual assistida registrada (Ref: ${providedExternalId}).`,
         });
       }
 
@@ -1600,14 +1849,14 @@ export function registerMultichannelRoutes(
             const pageId = cred.targetId;
             const hasImageUrl = Boolean(task.truckImageUrl && task.truckImageUrl.startsWith('http'));
 
-            let fbUrl = `https://graph.facebook.com/v20.0/${encodeURIComponent(pageId)}/photos`;
+            let fbUrl = `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(pageId)}/photos`;
             let fbBody: Record<string, any> = {
               url: task.truckImageUrl,
               caption: task.description,
             };
 
             if (!hasImageUrl) {
-              fbUrl = `https://graph.facebook.com/v20.0/${encodeURIComponent(pageId)}/feed`;
+              fbUrl = `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(pageId)}/feed`;
               fbBody = {
                 message: task.description,
                 link: task.trackableLink,
@@ -1642,7 +1891,7 @@ export function registerMultichannelRoutes(
 
             // Etapa 1: Criar Container de Mídia
             const containerResp = await fetch(
-              `https://graph.facebook.com/v20.0/${encodeURIComponent(igUserId)}/media`,
+              `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(igUserId)}/media`,
               {
                 method: 'POST',
                 headers: {
@@ -1664,7 +1913,7 @@ export function registerMultichannelRoutes(
 
             // Etapa 2: Publicar Container de Mídia
             const publishResp = await fetch(
-              `https://graph.facebook.com/v20.0/${encodeURIComponent(igUserId)}/media_publish`,
+              `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(igUserId)}/media_publish`,
               {
                 method: 'POST',
                 headers: {
@@ -1686,11 +1935,19 @@ export function registerMultichannelRoutes(
           // 3. WHATSAPP CLOUD API OFICIAL
           else if (task.platformId === 'whatsapp' && cred.targetId) {
             const phoneId = cred.targetId;
-            // Se houver número de destino fornecido ou cadastrado
-            const recipient = (process.env.WHATSAPP_TEST_RECIPIENT || '5541999998888').replace(/\D/g, '');
+            const rawRecipient =
+              typeof req.body?.recipientPhone === 'string' && req.body.recipientPhone.trim()
+                ? req.body.recipientPhone
+                : process.env.WHATSAPP_TEST_RECIPIENT || '';
+            const recipient = rawRecipient.replace(/\D/g, '');
+            if (recipient.length < 10 || recipient.length > 15) {
+              throw new Error(
+                'Informe um destinatário válido (DDI + DDD + número) ou configure WHATSAPP_TEST_RECIPIENT — ou use a Fila Manual 1-a-1.'
+              );
+            }
 
             const waResp = await fetch(
-              `https://graph.facebook.com/v20.0/${encodeURIComponent(phoneId)}/messages`,
+              `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(phoneId)}/messages`,
               {
                 method: 'POST',
                 headers: {
@@ -1716,21 +1973,56 @@ export function registerMultichannelRoutes(
             }
             externalId = String(waData.messages[0].id);
           }
-          // 4. MERCADO LIVRE
-          else if (task.platformId === 'mercado_livre') {
-            const resp = await fetch('https://api.mercadolibre.com/users/me', {
-              headers: { Authorization: `Bearer ${cred.token}` },
-              signal: AbortSignal.timeout(8_000),
+          // 4. TELEGRAM BOT API OFICIAL (GRATUITO, SEM APROVAÇÃO)
+          else if (
+            task.platformId === 'social_extra' &&
+            task.placementId === 'telegram_broadcast' &&
+            cred.targetId &&
+            isValidTelegramBotToken(cred.token)
+          ) {
+            const chatId = cred.targetId;
+            const photoUrl =
+              task.truckImageUrl && isSafeHttpUrl(task.truckImageUrl) ? task.truckImageUrl : '';
+            const tgEndpoint = photoUrl
+              ? `https://api.telegram.org/bot${cred.token}/sendPhoto`
+              : `https://api.telegram.org/bot${cred.token}/sendMessage`;
+            const tgPayload = photoUrl
+              ? {
+                  chat_id: chatId,
+                  photo: photoUrl,
+                  caption: task.description.slice(0, 1024),
+                }
+              : {
+                  chat_id: chatId,
+                  text: task.description.slice(0, 4096),
+                  disable_web_page_preview: false,
+                };
+            const tgResp = await fetch(tgEndpoint, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(tgPayload),
+              signal: AbortSignal.timeout(12_000),
             });
-            const data = (await resp.json().catch(() => ({}))) as Record<string, any>;
-            if (!resp.ok) {
-              throw new Error(data?.message || `Mercado Livre API HTTP ${resp.status}`);
+            const tgData = (await tgResp.json().catch(() => ({}))) as Record<string, any>;
+            if (!tgResp.ok || !tgData?.ok || !tgData?.result?.message_id) {
+              throw new Error(tgData?.description || `Telegram Bot API HTTP ${tgResp.status}`);
             }
-            resultingStatus = 'em_analise';
-            externalId = `MLB-QUEUE-${Date.now()}`;
+            const msgId = String(tgData.result.message_id);
+            externalId = `TG-${chatId.replace(/^@/, '')}-${msgId}`;
+            const tgPublicUrl = buildTelegramPublicPostUrl(chatId, msgId);
+            if (tgPublicUrl) {
+              task.publishedUrl = tgPublicUrl;
+            }
+          }
+          // 5. MERCADO LIVRE / YOUTUBE / OUTROS (Sem fabricar ID falso!)
+          else if (task.platformId === 'mercado_livre') {
+            throw new Error(
+              'OAuth do Mercado Livre pronto, mas o envio automático POST /items (MLB1744) exige pacote comercial ativo. Clique em "Usar na Fila Manual" para publicar agora.'
+            );
           } else {
-            resultingStatus = 'em_analise';
-            externalId = `API-${task.platformId.toUpperCase()}-${Date.now()}`;
+            throw new Error(
+              `Publicação automática via API para "${task.platformId}" ainda não está habilitada neste servidor. Clique em "Usar na Fila Manual" para abrir o compositor oficial agora.`
+            );
           }
 
           task.status = resultingStatus;
@@ -1980,5 +2272,702 @@ export function registerMultichannelRoutes(
     }
 
     return res.status(404).json({ ok: false, error: 'Registro não localizado para este externalId.' });
+  });
+
+  // --------------------------------------------------------------------------
+  // POST /api/multichannel/accounts/telegram/configure (Telegram Bot API Oficial)
+  // --------------------------------------------------------------------------
+  app.post(
+    '/api/multichannel/accounts/telegram/configure',
+    options.requireAdmin,
+    async (req, res) => {
+      const auth = options.verifySessionToken(req.headers.authorization || undefined);
+      if (!auth) {
+        return res.status(401).json({ ok: false, error: 'Sessão não autenticada.' });
+      }
+      const rawToken = typeof req.body?.botToken === 'string' ? req.body.botToken.trim() : '';
+      const rawChannel = typeof req.body?.channelId === 'string' ? req.body.channelId.trim() : '';
+      const channelId = normalizeTelegramChannelId(rawChannel);
+
+      if (!isValidTelegramBotToken(rawToken)) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Bot Token inválido. Use o formato oficial do @BotFather (ex: 123456789:AAH...).',
+        });
+      }
+      if (!channelId) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Informe o @canal ou ID numérico do grupo/canal (ex: @caminhoesavenda ou -100...).',
+        });
+      }
+
+      const store = await readStore();
+      const nowIso = new Date().toISOString();
+      store.credentials.telegram_bot = {
+        providerId: 'telegram_bot',
+        accessTokenEncrypted: encryptToken(rawToken),
+        externalAccountId: channelId,
+        accountName: `Telegram ${channelId}`,
+        scopesGranted: ['sendPhoto', 'sendMessage'],
+        connectedAt: nowIso,
+        lastVerifiedAt: nowIso,
+      };
+      appendLog(store, {
+        actorId: auth.uid,
+        actorRole: auth.role,
+        platformId: 'social_extra',
+        action: 'configure_telegram_bot',
+        targetId: 'telegram_bot',
+        status: 'ok',
+        message: `Telegram Bot oficial configurado com criptografia AES-256-GCM para ${channelId}.`,
+      });
+      await writeStore(store);
+
+      return res.json({
+        ok: true,
+        accounts: buildConnectedAccountsStatus(store),
+        logs: store.logs.slice(0, 60),
+        message: `Telegram Bot salvo com segurança para o canal ${channelId}!`,
+      });
+    }
+  );
+
+  // --------------------------------------------------------------------------
+  // DEALER XML INVENTORY FEEDS (IMPORTADOR XML + BAIXA AUTOMÁTICA)
+  // --------------------------------------------------------------------------
+  app.get('/api/multichannel/xml-feeds', options.requireAdmin, async (_req, res) => {
+    const store = await readStore();
+    return res.json({
+      ok: true,
+      xmlFeeds: store.xmlFeeds,
+      syncedCount: Object.keys(store.xmlSyncedTrucks).length,
+    });
+  });
+
+  app.post('/api/multichannel/xml-feeds', options.requireAdmin, async (req, res) => {
+    const auth = options.verifySessionToken(req.headers.authorization || undefined);
+    if (!auth) {
+      return res.status(401).json({ ok: false, error: 'Sessão não autenticada.' });
+    }
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 80) : '';
+    const rawFeedUrl = typeof req.body?.feedUrl === 'string' ? req.body.feedUrl.trim() : '';
+    const revendaId =
+      typeof req.body?.revendaId === 'string' && req.body.revendaId.trim()
+        ? req.body.revendaId.trim().slice(0, 64)
+        : undefined;
+    const defaultWhatsapp =
+      typeof req.body?.defaultWhatsapp === 'string'
+        ? req.body.defaultWhatsapp.replace(/\D/g, '').slice(0, 15)
+        : undefined;
+    const autoDelistMissing = req.body?.autoDelistMissing !== false;
+
+    if (!name) {
+      return res.status(400).json({ ok: false, error: 'Informe um nome para a revenda/fonte XML.' });
+    }
+    if (rawFeedUrl) {
+      const checked = validateDealerFeedUrl(rawFeedUrl);
+      if (!checked.ok) {
+        return res.status(400).json({ ok: false, error: checked.error });
+      }
+    }
+
+    const store = await readStore();
+    const nowIso = new Date().toISOString();
+    const id = `feed-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`;
+    const newFeed: DealerXmlFeedConfig = {
+      id,
+      name,
+      revendaId,
+      feedUrl: rawFeedUrl,
+      autoDelistMissing,
+      defaultWhatsapp,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    store.xmlFeeds.unshift(newFeed);
+    appendLog(store, {
+      actorId: auth.uid,
+      actorRole: auth.role,
+      platformId: 'xml_importer',
+      action: 'register_xml_feed',
+      targetId: id,
+      status: 'ok',
+      message: `Fonte XML "${name}" cadastrada (baixa automática: ${autoDelistMissing ? 'ativa' : 'manual'}).`,
+    });
+    await writeStore(store);
+
+    return res.json({
+      ok: true,
+      feed: newFeed,
+      xmlFeeds: store.xmlFeeds,
+      logs: store.logs.slice(0, 60),
+    });
+  });
+
+  app.delete('/api/multichannel/xml-feeds/:id', options.requireAdmin, async (req, res) => {
+    const id = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    const store = await readStore();
+    const before = store.xmlFeeds.length;
+    store.xmlFeeds = store.xmlFeeds.filter((f) => f.id !== id);
+    if (store.xmlFeeds.length === before) {
+      return res.status(404).json({ ok: false, error: 'Fonte XML não encontrada.' });
+    }
+    await writeStore(store);
+    return res.json({ ok: true, xmlFeeds: store.xmlFeeds });
+  });
+
+  app.post('/api/multichannel/xml-feeds/preview', options.requireAdmin, async (req, res) => {
+    const auth = options.verifySessionToken(req.headers.authorization || undefined);
+    if (!auth) {
+      return res.status(401).json({ ok: false, error: 'Sessão não autenticada.' });
+    }
+
+    const store = await readStore();
+    const feedId = typeof req.body?.feedId === 'string' ? req.body.feedId.trim() : '';
+    const savedFeed = feedId ? store.xmlFeeds.find((f) => f.id === feedId) : undefined;
+    const rawXmlContent =
+      typeof req.body?.xmlContent === 'string' ? req.body.xmlContent.trim() : '';
+    const rawFeedUrl =
+      typeof req.body?.feedUrl === 'string' && req.body.feedUrl.trim()
+        ? req.body.feedUrl.trim()
+        : savedFeed?.feedUrl || '';
+    const sourceId = (
+      (typeof req.body?.sourceId === 'string' && req.body.sourceId.trim()) ||
+      savedFeed?.id ||
+      'revenda-xml'
+    )
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 24);
+    const autoDelistMissing =
+      typeof req.body?.autoDelistMissing === 'boolean'
+        ? req.body.autoDelistMissing
+        : savedFeed?.autoDelistMissing ?? true;
+    const defaultWhatsapp =
+      typeof req.body?.defaultWhatsapp === 'string'
+        ? req.body.defaultWhatsapp.replace(/\D/g, '').slice(0, 15)
+        : savedFeed?.defaultWhatsapp;
+
+    let xmlPayload = rawXmlContent;
+    if (!xmlPayload) {
+      if (!rawFeedUrl) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Informe uma URL pública de feed XML ou cole o conteúdo XML para prévia.',
+        });
+      }
+      const fetched = await fetchExternalDealerXmlSafely(rawFeedUrl);
+      if (!fetched.ok) {
+        return res.status(400).json({ ok: false, error: fetched.error });
+      }
+      xmlPayload = fetched.xml;
+    }
+
+    const parsed = parseDealerXmlInventory(xmlPayload);
+    if (!parsed.ok) {
+      return res.status(400).json({ ok: false, error: parsed.error });
+    }
+
+    const baseCatalog = options.getCatalog ? await options.getCatalog() : [];
+    const mergedById = new Map<string, TruckItem>();
+    for (const t of baseCatalog) mergedById.set(t.id, t);
+    for (const t of Object.values(store.xmlSyncedTrucks)) mergedById.set(t.id, t);
+
+    const diff = computeDealerXmlSyncDiff(parsed.vehicles, Array.from(mergedById.values()), {
+      sourceId,
+      format: parsed.format,
+      revendaId: savedFeed?.revendaId,
+      ownerUserId: auth.uid,
+      autoDelistMissing,
+      defaultWhatsapp,
+      warnings: parsed.warnings,
+    });
+
+    return res.json({ ok: true, diff });
+  });
+
+  app.post('/api/multichannel/xml-feeds/apply', options.requireAdmin, async (req, res) => {
+    const auth = options.verifySessionToken(req.headers.authorization || undefined);
+    if (!auth) {
+      return res.status(401).json({ ok: false, error: 'Sessão não autenticada.' });
+    }
+
+    const store = await readStore();
+    const feedId = typeof req.body?.feedId === 'string' ? req.body.feedId.trim() : '';
+    const savedFeed = feedId ? store.xmlFeeds.find((f) => f.id === feedId) : undefined;
+    const rawXmlContent =
+      typeof req.body?.xmlContent === 'string' ? req.body.xmlContent.trim() : '';
+    const rawFeedUrl =
+      typeof req.body?.feedUrl === 'string' && req.body.feedUrl.trim()
+        ? req.body.feedUrl.trim()
+        : savedFeed?.feedUrl || '';
+    const sourceId = (
+      (typeof req.body?.sourceId === 'string' && req.body.sourceId.trim()) ||
+      savedFeed?.id ||
+      'revenda-xml'
+    )
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 24);
+    const autoDelistMissing =
+      typeof req.body?.autoDelistMissing === 'boolean'
+        ? req.body.autoDelistMissing
+        : savedFeed?.autoDelistMissing ?? true;
+    const defaultWhatsapp =
+      typeof req.body?.defaultWhatsapp === 'string'
+        ? req.body.defaultWhatsapp.replace(/\D/g, '').slice(0, 15)
+        : savedFeed?.defaultWhatsapp;
+
+    let xmlPayload = rawXmlContent;
+    if (!xmlPayload) {
+      if (!rawFeedUrl) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Informe uma URL pública de feed XML ou cole o conteúdo XML para aplicar.',
+        });
+      }
+      const fetched = await fetchExternalDealerXmlSafely(rawFeedUrl);
+      if (!fetched.ok) {
+        return res.status(400).json({ ok: false, error: fetched.error });
+      }
+      xmlPayload = fetched.xml;
+    }
+
+    const parsed = parseDealerXmlInventory(xmlPayload);
+    if (!parsed.ok) {
+      return res.status(400).json({ ok: false, error: parsed.error });
+    }
+
+    const baseCatalog = options.getCatalog ? await options.getCatalog() : [];
+    const mergedById = new Map<string, TruckItem>();
+    for (const t of baseCatalog) mergedById.set(t.id, t);
+    for (const t of Object.values(store.xmlSyncedTrucks)) mergedById.set(t.id, t);
+
+    const diff = computeDealerXmlSyncDiff(parsed.vehicles, Array.from(mergedById.values()), {
+      sourceId,
+      format: parsed.format,
+      revendaId: savedFeed?.revendaId,
+      ownerUserId: auth.uid,
+      autoDelistMissing,
+      defaultWhatsapp,
+      warnings: parsed.warnings,
+    });
+
+    const nowIso = new Date().toISOString();
+    for (const created of diff.toCreate) {
+      store.xmlSyncedTrucks[created.id] = created;
+    }
+    for (const updated of diff.toUpdate) {
+      store.xmlSyncedTrucks[updated.id] = updated;
+    }
+    for (const soldId of diff.toMarkSoldIds) {
+      const existing = store.xmlSyncedTrucks[soldId] || mergedById.get(soldId);
+      if (existing) {
+        store.xmlSyncedTrucks[soldId] = {
+          ...existing,
+          vendido: true,
+          status: 'Vendido',
+          status_negociacao: 'vendido',
+          updated_at: nowIso,
+        };
+      }
+    }
+
+    const summary = {
+      syncedAt: nowIso,
+      format: diff.format,
+      totalParsed: diff.totalParsed,
+      createdCount: diff.toCreate.length,
+      updatedCount: diff.toUpdate.length,
+      delistedCount: diff.toMarkSoldIds.length,
+      unchangedCount: diff.unchangedCount,
+      warningsCount: diff.warnings.length,
+    };
+
+    if (savedFeed) {
+      savedFeed.lastSyncedAt = nowIso;
+      savedFeed.updatedAt = nowIso;
+      savedFeed.lastSyncSummary = summary;
+    }
+
+    appendLog(store, {
+      actorId: auth.uid,
+      actorRole: auth.role,
+      platformId: 'xml_importer',
+      action: 'xml_feed_sync',
+      targetId: savedFeed?.id || sourceId,
+      status: 'ok',
+      message: `Sincronização XML (${sourceId}): ${summary.createdCount} novo(s), ${summary.updatedCount} atualizado(s), ${summary.delistedCount} baixa(s) automática(s).`,
+    });
+    await writeStore(store);
+
+    return res.json({
+      ok: true,
+      diff,
+      summary,
+      xmlFeeds: store.xmlFeeds,
+      logs: store.logs.slice(0, 60),
+      message: `Sincronização aplicada: ${summary.createdCount} novo(s), ${summary.updatedCount} atualizado(s) e ${summary.delistedCount} baixa(s) automática(s)!`,
+    });
+  });
+
+  // --------------------------------------------------------------------------
+  // XML AUTO-SYNC SCHEDULER (Server-side periodic sync with SSRF + Mutex guard)
+  // --------------------------------------------------------------------------
+  let xmlSchedulerTimer: ReturnType<typeof setInterval> | null = null;
+  let xmlSyncAllInFlight = false;
+
+  async function runSyncAllSavedXmlFeeds(
+    trigger: 'scheduled' | 'manual_sync_all',
+    actor: { uid: string; role: string }
+  ): Promise<{
+    ok: boolean;
+    busy?: boolean;
+    result?: XmlSchedulerRunResult;
+    xmlFeeds?: DealerXmlFeedConfig[];
+    xmlScheduler?: XmlSchedulerConfig;
+    createdTrucks?: TruckItem[];
+    updatedTrucks?: TruckItem[];
+    markedSoldIds?: string[];
+    logs?: MultichannelOperationLog[];
+  }> {
+    if (xmlSyncAllInFlight) {
+      return { ok: false, busy: true };
+    }
+    xmlSyncAllInFlight = true;
+    try {
+      const store = await readStore();
+      const nowIso = new Date().toISOString();
+      const urlFeeds = store.xmlFeeds.filter((f) => Boolean(f.feedUrl && f.feedUrl.trim()));
+
+      const baseCatalog = options.getCatalog ? await options.getCatalog() : [];
+      const mergedById = new Map<string, TruckItem>();
+      for (const t of baseCatalog) mergedById.set(t.id, t);
+      for (const t of Object.values(store.xmlSyncedTrucks)) mergedById.set(t.id, t);
+
+      let feedsSucceeded = 0;
+      let feedsFailed = 0;
+      let totalCreated = 0;
+      let totalUpdated = 0;
+      let totalDelisted = 0;
+      const createdTrucks: TruckItem[] = [];
+      const updatedTrucks: TruckItem[] = [];
+      const markedSoldIds: string[] = [];
+      const errors: Array<{ feedId: string; feedName: string; error: string }> = [];
+
+      for (const feed of urlFeeds) {
+        try {
+          const fetched = await fetchExternalDealerXmlSafely(feed.feedUrl);
+          if (!fetched.ok) {
+            feedsFailed += 1;
+            errors.push({ feedId: feed.id, feedName: feed.name, error: fetched.error });
+            continue;
+          }
+          const parsed = parseDealerXmlInventory(fetched.xml);
+          if (!parsed.ok) {
+            feedsFailed += 1;
+            errors.push({ feedId: feed.id, feedName: feed.name, error: parsed.error });
+            continue;
+          }
+
+          const sourceId = feed.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) || 'revenda-xml';
+          const diff = computeDealerXmlSyncDiff(parsed.vehicles, Array.from(mergedById.values()), {
+            sourceId,
+            format: parsed.format,
+            revendaId: feed.revendaId,
+            ownerUserId: actor.uid,
+            autoDelistMissing: feed.autoDelistMissing,
+            defaultWhatsapp: feed.defaultWhatsapp,
+            warnings: parsed.warnings,
+          });
+
+          for (const created of diff.toCreate) {
+            store.xmlSyncedTrucks[created.id] = created;
+            mergedById.set(created.id, created);
+            createdTrucks.push(created);
+          }
+          for (const updated of diff.toUpdate) {
+            store.xmlSyncedTrucks[updated.id] = updated;
+            mergedById.set(updated.id, updated);
+            updatedTrucks.push(updated);
+          }
+          for (const soldId of diff.toMarkSoldIds) {
+            const existing = store.xmlSyncedTrucks[soldId] || mergedById.get(soldId);
+            if (existing) {
+              const soldTruck: TruckItem = {
+                ...existing,
+                vendido: true,
+                status: 'Vendido',
+                status_negociacao: 'vendido',
+                updated_at: nowIso,
+              };
+              store.xmlSyncedTrucks[soldId] = soldTruck;
+              mergedById.set(soldId, soldTruck);
+              markedSoldIds.push(soldId);
+            }
+          }
+
+          feed.lastSyncedAt = nowIso;
+          feed.updatedAt = nowIso;
+          feed.lastSyncSummary = {
+            syncedAt: nowIso,
+            format: diff.format,
+            totalParsed: diff.totalParsed,
+            createdCount: diff.toCreate.length,
+            updatedCount: diff.toUpdate.length,
+            delistedCount: diff.toMarkSoldIds.length,
+            unchangedCount: diff.unchangedCount,
+            warningsCount: diff.warnings.length,
+          };
+
+          feedsSucceeded += 1;
+          totalCreated += diff.toCreate.length;
+          totalUpdated += diff.toUpdate.length;
+          totalDelisted += diff.toMarkSoldIds.length;
+        } catch (err: any) {
+          feedsFailed += 1;
+          errors.push({
+            feedId: feed.id,
+            feedName: feed.name,
+            error: err?.message || 'Erro inesperado ao sincronizar feed XML.',
+          });
+        }
+      }
+
+      const result: XmlSchedulerRunResult = {
+        ranAt: nowIso,
+        trigger,
+        feedsChecked: urlFeeds.length,
+        feedsSucceeded,
+        feedsFailed,
+        createdCount: totalCreated,
+        updatedCount: totalUpdated,
+        delistedCount: totalDelisted,
+        errors: errors.slice(0, 10),
+      };
+
+      store.xmlScheduler = {
+        ...store.xmlScheduler,
+        lastRunAt: nowIso,
+        nextRunAt: store.xmlScheduler.enabled
+          ? new Date(Date.now() + store.xmlScheduler.intervalMinutes * 60_000).toISOString()
+          : undefined,
+        lastRunResult: result,
+      };
+
+      appendLog(store, {
+        actorId: actor.uid,
+        actorRole: actor.role,
+        platformId: 'xml_importer',
+        action: 'xml_scheduler_run',
+        targetId: trigger,
+        status: feedsFailed > 0 ? 'warning' : 'ok',
+        message:
+          urlFeeds.length === 0
+            ? 'Sincronização em lote executada: nenhuma fonte XML com URL salva.'
+            : `Sincronização ${trigger === 'scheduled' ? 'automática' : 'manual em lote'}: ${feedsSucceeded}/${urlFeeds.length} fonte(s) OK · +${totalCreated} novo(s), ↻${totalUpdated} atualizado(s), ✕${totalDelisted} baixa(s).`,
+      });
+      await writeStore(store);
+
+      return {
+        ok: true,
+        result,
+        xmlFeeds: store.xmlFeeds,
+        xmlScheduler: store.xmlScheduler,
+        createdTrucks,
+        updatedTrucks,
+        markedSoldIds,
+        logs: store.logs.slice(0, 60),
+      };
+    } finally {
+      xmlSyncAllInFlight = false;
+    }
+  }
+
+  function armXmlSchedulerTimer(cfg: XmlSchedulerConfig) {
+    if (xmlSchedulerTimer) {
+      clearInterval(xmlSchedulerTimer);
+      xmlSchedulerTimer = null;
+    }
+    if (!cfg.enabled) return;
+    const ms = Math.max(15, cfg.intervalMinutes) * 60_000;
+    xmlSchedulerTimer = setInterval(() => {
+      void runSyncAllSavedXmlFeeds('scheduled', {
+        uid: 'system-scheduler',
+        role: 'system',
+      }).catch(() => undefined);
+    }, ms);
+    if (typeof xmlSchedulerTimer.unref === 'function') {
+      xmlSchedulerTimer.unref();
+    }
+  }
+
+  // Restore saved XML auto-sync schedule on server boot
+  void readStore()
+    .then((s) => {
+      if (s.xmlScheduler?.enabled) {
+        armXmlSchedulerTimer(s.xmlScheduler);
+      }
+    })
+    .catch(() => undefined);
+
+  app.post('/api/multichannel/xml-feeds/scheduler', options.requireAdmin, async (req, res) => {
+    const auth = options.verifySessionToken(req.headers.authorization || undefined);
+    if (!auth) {
+      return res.status(401).json({ ok: false, error: 'Sessão não autenticada.' });
+    }
+    const enabled = Boolean(req.body?.enabled);
+    const rawInterval = req.body?.intervalMinutes ?? 60;
+    if (!isValidSchedulerInterval(rawInterval)) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Intervalo inválido. Use 15, 30, 60, 180, 360, 720 ou 1440 minutos.',
+      });
+    }
+
+    const store = await readStore();
+    const nowIso = new Date().toISOString();
+    const nextCfg: XmlSchedulerConfig = {
+      ...store.xmlScheduler,
+      enabled,
+      intervalMinutes: rawInterval,
+      updatedAt: nowIso,
+      nextRunAt: enabled
+        ? new Date(Date.now() + rawInterval * 60_000).toISOString()
+        : undefined,
+    };
+    store.xmlScheduler = nextCfg;
+    appendLog(store, {
+      actorId: auth.uid,
+      actorRole: auth.role,
+      platformId: 'xml_importer',
+      action: 'xml_scheduler_config',
+      targetId: 'xml_scheduler',
+      status: 'ok',
+      message: enabled
+        ? `Agendador automático XML ativado (a cada ${rawInterval} min).`
+        : 'Agendador automático XML pausado.',
+    });
+    await writeStore(store);
+    armXmlSchedulerTimer(nextCfg);
+
+    return res.json({
+      ok: true,
+      xmlScheduler: nextCfg,
+      logs: store.logs.slice(0, 60),
+    });
+  });
+
+  app.post('/api/multichannel/xml-feeds/sync-all', options.requireAdmin, async (req, res) => {
+    const auth = options.verifySessionToken(req.headers.authorization || undefined);
+    if (!auth) {
+      return res.status(401).json({ ok: false, error: 'Sessão não autenticada.' });
+    }
+    const run = await runSyncAllSavedXmlFeeds('manual_sync_all', auth);
+    if (run.busy) {
+      return res.status(409).json({
+        ok: false,
+        error: 'Já existe uma sincronização XML em andamento. Aguarde alguns segundos.',
+      });
+    }
+    return res.json({
+      ok: true,
+      result: run.result,
+      xmlFeeds: run.xmlFeeds,
+      xmlScheduler: run.xmlScheduler,
+      createdTrucks: run.createdTrucks || [],
+      updatedTrucks: run.updatedTrucks || [],
+      markedSoldIds: run.markedSoldIds || [],
+      logs: run.logs || [],
+    });
+  });
+
+  // --------------------------------------------------------------------------
+  // REAL CHANNEL ATTRIBUTION (UTM Visits, WhatsApp Clicks, Leads — Separated)
+  // --------------------------------------------------------------------------
+  const attributionRateMap = new Map<string, { count: number; resetAt: number }>();
+
+  function isAttributionRateLimited(ipKey: string): boolean {
+    const now = Date.now();
+    const bucket = attributionRateMap.get(ipKey);
+    if (!bucket || now > bucket.resetAt) {
+      attributionRateMap.set(ipKey, { count: 1, resetAt: now + 60_000 });
+      if (attributionRateMap.size > 500) {
+        for (const [k, v] of attributionRateMap.entries()) {
+          if (now > v.resetAt) attributionRateMap.delete(k);
+        }
+      }
+      return false;
+    }
+    bucket.count += 1;
+    return bucket.count > 30;
+  }
+
+  app.post('/api/multichannel/attribution/visit', async (req, res) => {
+    const ipKey = String(req.ip || req.socket?.remoteAddress || 'unknown').slice(0, 64);
+    if (isAttributionRateLimited(ipKey)) {
+      return res.status(429).json({ ok: false, error: 'Limite de registros atingido.' });
+    }
+
+    const rawType = typeof req.body?.eventType === 'string' ? req.body.eventType.trim() : 'utm_visit';
+    const allowedTypes: readonly ChannelAttributionEventType[] = [
+      'utm_visit',
+      'whatsapp_click',
+      'lead_submitted',
+    ];
+    if (!allowedTypes.includes(rawType as ChannelAttributionEventType)) {
+      return res.status(400).json({ ok: false, error: 'Tipo de evento inválido.' });
+    }
+
+    const utmSource = sanitizeAttributionToken(req.body?.utmSource, 48);
+    if (!utmSource) {
+      return res.status(400).json({ ok: false, error: 'utmSource obrigatório.' });
+    }
+    const utmMedium = sanitizeAttributionToken(req.body?.utmMedium, 48) || 'direto';
+    const utmCampaign =
+      sanitizeAttributionToken(req.body?.utmCampaign, 64) || 'central-multicanal';
+    const truckId = sanitizeAttributionToken(req.body?.truckId, 64) || undefined;
+    const truckTitle = sanitizeAttributionText(req.body?.truckTitle, 90) || undefined;
+    const cleanPath = sanitizeAttributionPath(req.body?.path, 160);
+
+    try {
+      const store = await readStore();
+      const event: ChannelAttributionEvent = {
+        id: `attr-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`,
+        timestamp: new Date().toISOString(),
+        eventType: rawType as ChannelAttributionEventType,
+        utmSource,
+        utmMedium,
+        utmCampaign,
+        truckId,
+        truckTitle,
+        path: cleanPath,
+      };
+      store.channelEvents.unshift(event);
+      if (store.channelEvents.length > MAX_ATTRIBUTION_EVENTS) {
+        store.channelEvents.length = MAX_ATTRIBUTION_EVENTS;
+      }
+      await writeStore(store);
+      return res.json({ ok: true, recorded: true });
+    } catch {
+      return res.status(500).json({ ok: false, error: 'Erro ao registrar evento UTM.' });
+    }
+  });
+
+  app.get('/api/multichannel/attribution/summary', options.requireBroadcastUser, async (req, res) => {
+    const rawPeriod = typeof req.query.period === 'string' ? req.query.period.trim() : '30d';
+    const period: AttributionPeriod =
+      rawPeriod === '7d' || rawPeriod === 'all' ? rawPeriod : '30d';
+    try {
+      const store = await readStore();
+      return res.json({
+        ok: true,
+        summary: aggregateChannelAttribution(store.channelEvents, period),
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        ok: false,
+        error: err?.message || 'Erro ao calcular rastreamento por canal.',
+      });
+    }
   });
 }

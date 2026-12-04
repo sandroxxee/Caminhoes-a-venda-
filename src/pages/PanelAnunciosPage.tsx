@@ -90,13 +90,6 @@ export const PanelAnunciosPage: React.FC = () => {
     <div className="site-container py-8 space-y-8">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-[#0b162f] p-6 rounded-3xl shadow-sm border border-slate-200 dark:border-blue-500/25">
         <div>
-          <button
-            type="button"
-            onClick={() => navigate('/painel')}
-            className="text-xs font-bold text-[#1877f2] dark:text-[#38bdf8] hover:underline flex items-center gap-1 mb-1 cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" /> Voltar ao Painel
-          </button>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">Meus Anúncios</h1>
           <p className="text-xs text-slate-600 dark:text-slate-300">
             Gerencie seus veículos, baixe Fichas Técnicas em PDF personalizáveis, emita recibos/contratos e simule financiamentos

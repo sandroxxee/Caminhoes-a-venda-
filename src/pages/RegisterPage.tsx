@@ -130,15 +130,7 @@ export const RegisterPage: React.FC = () => {
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-4 py-8 sm:py-10 space-y-6">
-      <button
-        type="button"
-        onClick={() => navigate('/')}
-        className="text-xs font-bold text-[#1d4ed8] dark:text-[#38bdf8] hover:text-slate-900 dark:hover:text-white flex items-center gap-1.5 cursor-pointer"
-      >
-        <ArrowLeft className="w-3.5 h-3.5" /> Voltar ao Início
-      </button>
-
+    <div className="max-w-4xl mx-auto px-4 py-6 sm:py-8 space-y-6">
       <div className="bg-white dark:bg-[#09132b] p-6 sm:p-8 rounded-3xl shadow-xl dark:shadow-2xl border border-slate-200 dark:border-blue-500/30 space-y-6">
         <div className="text-center space-y-2">
           <div className="w-12 h-12 bg-gradient-to-b from-[#25d366] to-[#15803d] text-white rounded-2xl flex items-center justify-center mx-auto shadow-lg">
