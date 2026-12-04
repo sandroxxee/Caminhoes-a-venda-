@@ -374,13 +374,6 @@ export const SupabaseProfileImporter: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => navigate('/animar-video')}
-              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Film className="w-3.5 h-3.5" /> Testar Vídeo IA
-            </button>
-            <button
-              type="button"
               onClick={() => {
                 clearSupabaseTestImport();
                 setLastPulledTrucks([]);

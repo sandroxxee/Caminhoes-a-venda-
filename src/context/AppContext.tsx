@@ -32,6 +32,19 @@ import {
 import { createIdleStorageWriter, IdleStorageWriter } from '../utils/performanceUtils';
 import { prefetchRoute, recordRouteClick } from '../utils/routePrefetch';
 import {
+  createInitialHistory,
+  getBackDestination,
+  getForwardDestination,
+  getRouteMeta,
+  normalizeRoute,
+  pushHistoryRoute,
+  syncPopStateRoute,
+  type BackDestination,
+  type ForwardDestination,
+  type NavigationHistoryState,
+  type RouteBreadcrumb,
+} from '../utils/navigationHistory';
+import {
   getAccessMode,
   getRolePermissions,
   validateProfileUpdatePayload,
@@ -44,9 +57,20 @@ import {
   loginAccountApi,
   logoutAccountApi,
   registerAccountApi,
+  requestDevSessionApi,
   setServerAuthToken,
   updateMyProfileApi,
 } from '../services/authService';
+import {
+  mergeWithDefaultSiteSettings,
+  type SiteSettings,
+} from '../utils/siteAppearance';
+import {
+  fetchSiteSettingsApi,
+  persistSiteSettingsApi,
+  type SiteSettingsPersistResult,
+} from '../services/siteAppearanceService';
+import { IconPackContext } from './IconPackContext';
 import {
   resolveInitialTheme,
   THEME_STORAGE_KEY,
@@ -72,7 +96,14 @@ import {
   getUnreadPriceAlertsCount,
 } from '../utils/priceAlerts';
 import {
+  clearConversationMessages,
+  deleteChatMessageById,
+  deleteChatMessagesByIds,
+  markAllMessagesReadForUser,
+} from '../utils/savedSearchAndChat';
+import {
   fetchBroadcastState,
+  fetchPublicGlobalBanner,
   persistCampaignApi,
   deleteCampaignApi,
   persistGlobalBannerApi,
@@ -95,12 +126,13 @@ export interface Toast {
   type: 'success' | 'error' | 'info' | 'warning';
 }
 
-export interface SiteSettings {
-  phone: string;
-  email: string;
-  tagline: string;
-  brandSubtitle: string;
-  heroSubtitle: string;
+export type { SiteSettings };
+
+export interface SiteAppearanceMeta {
+  source: 'supabase' | 'server-store' | 'default';
+  supabaseConfigured: boolean;
+  supabaseTableReady: boolean;
+  supabaseBucketReady: boolean;
 }
 
 export interface SupabaseTestSession {
@@ -158,18 +190,10 @@ function ensurePreconnect(host?: string): void {
   }
 }
 
-const DEFAULT_SITE_SETTINGS: SiteSettings = {
-  phone: '(11) 4002-8922',
-  email: 'contato@caminhoesavenda.com',
-  tagline: 'O maior portal de caminhões do Brasil!',
-  brandSubtitle: 'Marketplace • Nº1 de Veículos Pesados do Brasil',
-  heroSubtitle: 'Compre, venda e negocie com segurança no maior portal de caminhões do Brasil.',
-};
-
 const DEFAULT_GLOBAL_BANNER: GlobalBannerConfig = {
   ativo: false,
-  titulo: 'Feirão Nacional de Pesados: ofertas verificadas com negociação direta em todo o Brasil.',
-  ctaTexto: 'Ver Ofertas',
+  titulo: 'Feirão Nacional de Pesados: anúncios publicados por parceiros com negociação direta em todo o Brasil.',
+  ctaTexto: 'Ver Anúncios',
   ctaRota: '/caminhoes',
   tema: 'azul',
 };
@@ -183,7 +207,7 @@ const INITIAL_CAMPAIGNS: BroadcastCampaign[] = [
     destinatarios_count: 18,
     veiculos_count: 4,
     veiculo_ids: ['truck-1', 'truck-2', 'truck-3', 'truck-4'],
-    mensagem: 'FEIRÃO DE PESADOS — 4 ofertas verificadas com entrega imediata e documentação pronta.',
+    mensagem: 'FEIRÃO DE PESADOS — 4 anúncios selecionados com negociação direta com os anunciantes.',
     status: 'enviada',
     created_at: new Date(Date.now() - 86400000 * 3).toISOString(),
   },
@@ -195,7 +219,7 @@ const INITIAL_CAMPAIGNS: BroadcastCampaign[] = [
     destinatarios_count: 42,
     veiculos_count: 3,
     veiculo_ids: ['truck-1', 'truck-3', 'truck-5'],
-    mensagem: 'Confira os caminhões abaixo da FIPE selecionados pela curadoria Caminhões à Venda.',
+    mensagem: 'Confira os caminhões anunciados abaixo da tabela FIPE por parceiros no portal Caminhões à Venda.',
     status: 'enviada',
     created_at: new Date(Date.now() - 86400000).toISOString(),
   },
@@ -209,8 +233,15 @@ interface ToastContextType {
   removeToast: (id: string) => void;
 }
 
+interface NavigateOptions {
+  skipClickTracking?: boolean;
+  replace?: boolean;
+}
+
 interface NavigateActionsContextType {
-  navigate: (route: string, options?: { skipClickTracking?: boolean }) => void;
+  navigate: (route: string, options?: NavigateOptions) => void;
+  goBack: (fallbackRoute?: string) => void;
+  goForward: () => void;
   prefetch: (route: string) => void;
 }
 
@@ -226,7 +257,7 @@ interface AppContextType {
   userRole: UserRole;
   accessMode: AccessMode;
   permissions: RolePermissions;
-  switchRole: (role: AccessMode) => void;
+  switchRole: (role: AccessMode) => Promise<void> | void;
   logout: () => void;
   registerAccount: (
     payload: RegistrationPayloadInput
@@ -262,6 +293,10 @@ interface AppContextType {
   chatMessages: ChatMessage[];
   sendChatMessage: (truckId: string, receiverId: string, mensagem: string) => void;
   markConversationRead: (truckId: string) => void;
+  markAllConversationsRead: () => void;
+  deleteChatMessage: (messageId: string) => boolean;
+  deleteChatMessages: (messageIds: string[]) => number;
+  clearConversation: (truckId: string) => number;
   addTruck: (truck: Omit<TruckItem, 'id' | 'created_at' | 'updated_at' | 'views' | 'visualizacoes' | 'cliques_whatsapp'>) => void;
   updateTruck: (id: string, updates: Partial<TruckItem>) => void;
   bulkUpdateTrucks: (ids: string[], updates: Partial<TruckItem>, actionLabel?: string) => void;
@@ -274,7 +309,9 @@ interface AppContextType {
   trackWhatsApp: (id: string) => void;
   auditLogs: AuditLog[];
   siteSettings: SiteSettings;
-  updateSiteSettings: (updates: Partial<SiteSettings>) => void;
+  siteAppearanceMeta: SiteAppearanceMeta;
+  updateSiteSettings: (updates: Partial<SiteSettings>) => Promise<SiteSettingsPersistResult>;
+  refreshSiteSettings: () => Promise<void>;
   campaigns: BroadcastCampaign[];
   addCampaign: (campaign: Omit<BroadcastCampaign, 'id' | 'created_at'>, silent?: boolean) => void;
   deleteCampaign: (id: string) => void;
@@ -307,7 +344,16 @@ interface AppContextType {
   showToast: (message: string, type?: 'success' | 'error' | 'info' | 'warning') => void;
   removeToast: (id: string) => void;
   activeRoute: string;
-  navigate: (route: string, options?: { skipClickTracking?: boolean }) => void;
+  navigate: (route: string, options?: NavigateOptions) => void;
+  goBack: (fallbackRoute?: string) => void;
+  goForward: () => void;
+  syncFromPopState: (route: string, historyState?: unknown) => void;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  backDestination: BackDestination | null;
+  forwardDestination: ForwardDestination | null;
+  routeBreadcrumbs: RouteBreadcrumb[];
+  currentRouteLabel: string;
   prefetch: (route: string) => void;
   darkMode: boolean;
   setDarkMode: (val: boolean) => void;
@@ -416,10 +462,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       STORAGE_LIMITS.auditLogs
     )
   );
-  const [siteSettings, setSiteSettings] = useState<SiteSettings>(() => ({
-    ...DEFAULT_SITE_SETTINGS,
-    ...safeStorageRead<Partial<SiteSettings>>(storage, 'cv_site_settings', {}),
-  }));
+  const [siteSettings, setSiteSettings] = useState<SiteSettings>(() =>
+    mergeWithDefaultSiteSettings(
+      safeStorageRead<Partial<SiteSettings>>(storage, 'cv_site_settings', {})
+    )
+  );
+  const [siteAppearanceMeta, setSiteAppearanceMeta] = useState<SiteAppearanceMeta>({
+    source: 'default',
+    supabaseConfigured: false,
+    supabaseTableReady: false,
+    supabaseBucketReady: false,
+  });
+  const siteSettingsRef = useRef<SiteSettings>(siteSettings);
+  siteSettingsRef.current = siteSettings;
   const [campaigns, setCampaigns] = useState<BroadcastCampaign[]>(() =>
     pruneBoundedList(safeStorageRead(storage, 'cv_campaigns_v1', INITIAL_CAMPAIGNS), STORAGE_LIMITS.campaigns)
   );
@@ -495,9 +550,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     role: UserRole;
     trucks: TruckItem[];
   } | null>(null);
-  const [activeRoute, setActiveRoute] = useState<string>(
-    typeof window !== 'undefined' ? window.location.pathname + window.location.search : '/'
+  const initialRoute =
+    typeof window !== 'undefined'
+      ? normalizeRoute(window.location.pathname + window.location.search)
+      : '/';
+  const [activeRoute, setActiveRoute] = useState<string>(initialRoute);
+  const [navHistory, setNavHistory] = useState<NavigationHistoryState>(() =>
+    createInitialHistory(initialRoute)
   );
+  const navHistoryRef = useRef<NavigationHistoryState>(navHistory);
+  navHistoryRef.current = navHistory;
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const state = window.history.state as { cvNavIndex?: number } | null;
+    if (typeof state?.cvNavIndex !== 'number') {
+      window.history.replaceState(
+        { ...(state && typeof state === 'object' ? state : {}), cvNavIndex: 0 },
+        '',
+        window.location.pathname + window.location.search
+      );
+    }
+  }, []);
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
       return resolveInitialTheme(storage?.getItem(THEME_STORAGE_KEY)) === 'dark';
@@ -556,6 +630,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       storageWriterRef.current?.dispose();
       toastTimersRef.current.forEach((timer) => clearTimeout(timer));
       toastTimersRef.current.clear();
+    };
+  }, []);
+
+  // Hydrate public site-wide banner for all visitors (including anonymous buyers)
+  useEffect(() => {
+    let active = true;
+    void fetchPublicGlobalBanner().then((remoteBanner) => {
+      if (!active || !remoteBanner) return;
+      startTransition(() => {
+        setGlobalBanner(remoteBanner);
+      });
+    });
+    return () => {
+      active = false;
     };
   }, []);
 
@@ -787,21 +875,104 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const navigate = useCallback(
-    (route: string, options?: { skipClickTracking?: boolean }) => {
-      prefetchRoute(route);
+    (route: string, options?: NavigateOptions) => {
+      const normalized = normalizeRoute(route);
+      prefetchRoute(normalized);
       if (!options?.skipClickTracking) {
-        recordRouteClick(route);
+        recordRouteClick(normalized);
       }
-      if (window.location.pathname + window.location.search !== route) {
-        window.history.pushState({}, '', route);
-      }
-      startTransition(() => {
-        setActiveRoute(route);
+
+      const currentScrollY = typeof window !== 'undefined' ? window.scrollY : 0;
+      const nextHistory = pushHistoryRoute(navHistoryRef.current, normalized, currentScrollY, {
+        replace: options?.replace,
       });
-      window.scrollTo(0, 0);
+      navHistoryRef.current = nextHistory;
+      setNavHistory(nextHistory);
+
+      if (typeof window !== 'undefined') {
+        const currentBrowserRoute = normalizeRoute(
+          window.location.pathname + window.location.search
+        );
+        const browserState = window.history.state as { cvMobileMenu?: boolean } | null;
+        const shouldReplaceBrowserEntry = Boolean(options?.replace || browserState?.cvMobileMenu);
+
+        if (shouldReplaceBrowserEntry) {
+          window.history.replaceState({ cvNavIndex: nextHistory.index }, '', normalized);
+        } else if (currentBrowserRoute !== normalized) {
+          window.history.pushState({ cvNavIndex: nextHistory.index }, '', normalized);
+        }
+      }
+
+      startTransition(() => {
+        setActiveRoute(normalized);
+      });
+      if (typeof window !== 'undefined') {
+        window.scrollTo(0, 0);
+      }
     },
     []
   );
+
+  const syncFromPopState = useCallback((route: string, historyState?: unknown) => {
+    const normalized = normalizeRoute(route);
+    const current = navHistoryRef.current.entries[navHistoryRef.current.index];
+    if (current && current.route === normalized) {
+      return;
+    }
+
+    const browserIndex =
+      historyState &&
+      typeof historyState === 'object' &&
+      typeof (historyState as { cvNavIndex?: unknown }).cvNavIndex === 'number'
+        ? (historyState as { cvNavIndex: number }).cvNavIndex
+        : null;
+
+    const currentScrollY = typeof window !== 'undefined' ? window.scrollY : 0;
+    const { state: nextHistory, restoreScrollY } = syncPopStateRoute(
+      navHistoryRef.current,
+      normalized,
+      currentScrollY,
+      browserIndex
+    );
+    navHistoryRef.current = nextHistory;
+    setNavHistory(nextHistory);
+    prefetchRoute(normalized);
+
+    startTransition(() => {
+      setActiveRoute(normalized);
+    });
+
+    if (typeof window !== 'undefined') {
+      requestAnimationFrame(() => {
+        window.scrollTo(0, restoreScrollY);
+      });
+    }
+  }, []);
+
+  const goBack = useCallback(
+    (fallbackRoute?: string) => {
+      const dest = getBackDestination(navHistoryRef.current);
+      if (dest?.isHistoryBack && typeof window !== 'undefined') {
+        window.history.back();
+        return;
+      }
+      const target = fallbackRoute || dest?.route || '/';
+      navigate(target, { skipClickTracking: true });
+    },
+    [navigate]
+  );
+
+  const goForward = useCallback(() => {
+    if (navHistoryRef.current.index + 1 < navHistoryRef.current.entries.length && typeof window !== 'undefined') {
+      window.history.forward();
+    }
+  }, []);
+
+  const backDestination = useMemo(() => getBackDestination(navHistory), [navHistory]);
+  const forwardDestination = useMemo(() => getForwardDestination(navHistory), [navHistory]);
+  const currentRouteMeta = useMemo(() => getRouteMeta(activeRoute), [activeRoute]);
+  const canGoBack = Boolean(backDestination);
+  const canGoForward = Boolean(forwardDestination);
 
   const logout = useCallback(() => {
     const prevName = currentUserRef.current?.nome;
@@ -824,7 +995,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [navigate, recordAudit, showToast]);
 
   const switchRole = useCallback(
-    (mode: AccessMode) => {
+    async (mode: AccessMode) => {
       if (!import.meta.env.DEV) return;
       if (mode === 'visitante') {
         logout();
@@ -843,6 +1014,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           nome: `Usuário (${mode})`,
         };
       setCurrentUser(matched);
+
+      const devSession = await requestDevSessionApi(mode);
+      if (devSession.token) {
+        authTokenRef.current = devSession.token;
+        setServerAuthToken(devSession.token);
+        if (devSession.user) {
+          setCurrentUser(devSession.user);
+        }
+      }
+
       recordAudit('TROCA_PERFIL', `Perfil alterado para ${mode.toUpperCase()}`);
       showToast(`Perfil ativo: ${mode.toUpperCase()}`, 'info');
     },
@@ -904,18 +1085,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { ok: true, user: apiResp.user };
       }
 
-      // Allow signing into built-in demo profiles for testing roles effortlessly
+      // Allow signing into built-in demo profiles in DEV with a real server-issued dev token
       const demoMatch = usersRef.current.find(
         (u) => u.email.toLowerCase() === normalizedEmail && u.ativo
       );
       if (import.meta.env.DEV && demoMatch && senha.trim().length >= 4) {
-        authTokenRef.current = null;
-        setServerAuthToken(null);
-        setCurrentUser(demoMatch);
-        setUserRole(demoMatch.role);
-        recordAudit('LOGIN_DEMO', `Acesso ao perfil de demonstração: ${demoMatch.email} (${demoMatch.role})`);
-        showToast(`Bem-vindo, ${demoMatch.nome}!`, 'success');
-        return { ok: true, user: demoMatch };
+        const devSession = await requestDevSessionApi(demoMatch.role);
+        authTokenRef.current = devSession.token || null;
+        setServerAuthToken(devSession.token || null);
+        const activeUser = devSession.user || demoMatch;
+        setCurrentUser(activeUser);
+        setUserRole(activeUser.role);
+        recordAudit('LOGIN_DEMO', `Acesso ao perfil de demonstração: ${activeUser.email} (${activeUser.role})`);
+        showToast(`Bem-vindo, ${activeUser.nome}!`, 'success');
+        return { ok: true, user: activeUser };
       }
 
       return {
@@ -1014,11 +1197,78 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [recordAudit, showToast]
   );
 
+  const refreshSiteSettings = useCallback(async () => {
+    const res = await fetchSiteSettingsApi();
+    if (!res.ok) return;
+    if (res.siteSettings) {
+      setSiteSettings(mergeWithDefaultSiteSettings(res.siteSettings));
+    }
+    setSiteAppearanceMeta({
+      source: res.source || 'default',
+      supabaseConfigured: Boolean(res.supabaseConfigured),
+      supabaseTableReady: Boolean(res.supabaseTableReady),
+      supabaseBucketReady: Boolean(res.supabaseBucketReady),
+    });
+  }, []);
+
+  useEffect(() => {
+    void refreshSiteSettings();
+  }, [refreshSiteSettings]);
+
   const updateSiteSettings = useCallback(
-    (updates: Partial<SiteSettings>) => {
-      setSiteSettings((prev) => ({ ...prev, ...updates }));
-      recordAudit('EDICAO_APARENCIA', 'Configurações visuais e institucionais atualizadas');
-      showToast('Aparência do site salva com sucesso!', 'success');
+    async (updates: Partial<SiteSettings>): Promise<SiteSettingsPersistResult> => {
+      const merged = mergeWithDefaultSiteSettings({ ...siteSettingsRef.current, ...updates });
+      setSiteSettings(merged);
+
+      let serverRes = await persistSiteSettingsApi(merged);
+      if (
+        !serverRes.ok &&
+        serverRes.status === 401 &&
+        import.meta.env.DEV &&
+        currentUserRef.current?.role === 'admin'
+      ) {
+        const refreshed = await requestDevSessionApi('admin');
+        if (refreshed.token) {
+          authTokenRef.current = refreshed.token;
+          setServerAuthToken(refreshed.token);
+          serverRes = await persistSiteSettingsApi(merged);
+        }
+      }
+
+      if (serverRes.ok && serverRes.siteSettings) {
+        setSiteSettings(mergeWithDefaultSiteSettings(serverRes.siteSettings));
+        setSiteAppearanceMeta((prev) => ({
+          ...prev,
+          source: serverRes.syncedToSupabase ? 'supabase' : 'server-store',
+          supabaseConfigured: Boolean(serverRes.supabaseConfigured),
+          supabaseTableReady: serverRes.syncedToSupabase ? true : prev.supabaseTableReady,
+        }));
+        recordAudit(
+          'EDICAO_APARENCIA',
+          serverRes.syncedToSupabase
+            ? 'Aparência, capa e pacote de ícones sincronizados no servidor e Supabase'
+            : 'Aparência, capa e pacote de ícones salvos no servidor'
+        );
+        showToast(
+          serverRes.syncedToSupabase
+            ? 'Aparência salva no servidor e sincronizada com o Supabase!'
+            : 'Aparência salva no servidor com sucesso!',
+          'success'
+        );
+        return serverRes;
+      }
+
+      recordAudit(
+        'EDICAO_APARENCIA',
+        'Aparência atualizada localmente (pendente sincronização administrativa no servidor)'
+      );
+      showToast(
+        serverRes.error
+          ? `Aplicado neste navegador (${serverRes.error})`
+          : 'Aparência aplicada localmente neste navegador.',
+        'warning'
+      );
+      return serverRes;
     },
     [recordAudit, showToast]
   );
@@ -1175,6 +1425,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [navigate, showToast]
   );
 
+  const chatMessagesRef = useRef<ChatMessage[]>(chatMessages);
+  chatMessagesRef.current = chatMessages;
+
   const markConversationRead = useCallback((truckId: string) => {
     const user = currentUserRef.current;
     if (!user || !truckId) return;
@@ -1190,6 +1443,61 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return changed ? next : prev;
     });
   }, []);
+
+  const markAllConversationsRead = useCallback(() => {
+    const user = currentUserRef.current;
+    if (!user) return;
+    const preview = markAllMessagesReadForUser(chatMessagesRef.current, user.id);
+    if (preview.markedCount === 0) return;
+    setChatMessages((prev) => markAllMessagesReadForUser(prev, user.id).next);
+    showToast(`${preview.markedCount} mensagem(ns) marcada(s) como lida(s).`, 'info');
+  }, [showToast]);
+
+  const deleteChatMessage = useCallback(
+    (messageId: string): boolean => {
+      const user = currentUserRef.current;
+      if (!user) {
+        showToast('Faça login para gerenciar suas mensagens.', 'warning');
+        return false;
+      }
+      const preview = deleteChatMessageById(chatMessagesRef.current, messageId, user);
+      if (!preview.removed) return false;
+      setChatMessages((prev) => deleteChatMessageById(prev, messageId, user).next);
+      recordAudit('EXCLUSAO_MENSAGEM', `Mensagem ${messageId} apagada do chat interno`);
+      showToast('Mensagem apagada.', 'info');
+      return true;
+    },
+    [recordAudit, showToast]
+  );
+
+  const deleteChatMessages = useCallback(
+    (messageIds: string[]): number => {
+      const user = currentUserRef.current;
+      if (!user || messageIds.length === 0) return 0;
+      const idSet = new Set(messageIds);
+      const preview = deleteChatMessagesByIds(chatMessagesRef.current, idSet, user);
+      if (preview.removedCount === 0) return 0;
+      setChatMessages((prev) => deleteChatMessagesByIds(prev, idSet, user).next);
+      recordAudit('EXCLUSAO_MENSAGEM', `${preview.removedCount} mensagem(ns) apagada(s) em lote no chat interno`);
+      showToast(`${preview.removedCount} mensagem(ns) apagada(s).`, 'info');
+      return preview.removedCount;
+    },
+    [recordAudit, showToast]
+  );
+
+  const clearConversation = useCallback(
+    (truckId: string): number => {
+      const user = currentUserRef.current;
+      if (!user || !truckId) return 0;
+      const preview = clearConversationMessages(chatMessagesRef.current, truckId, user);
+      if (preview.removedCount === 0) return 0;
+      setChatMessages((prev) => clearConversationMessages(prev, truckId, user).next);
+      recordAudit('LIMPAR_CONVERSA', `${preview.removedCount} mensagem(ns) removida(s) da conversa ${truckId}`);
+      showToast(`Conversa limpa (${preview.removedCount} mensagem(ns) removida(s)).`, 'info');
+      return preview.removedCount;
+    },
+    [recordAudit, showToast]
+  );
 
   const addTruck = useCallback(
     (
@@ -1267,27 +1575,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     (campaignData: Omit<BroadcastCampaign, 'id' | 'created_at'>, silent = false) => {
       const newCampaign: BroadcastCampaign = {
         ...campaignData,
+        ...(currentUser?.id && !campaignData.owner_user_id ? { owner_user_id: currentUser.id } : {}),
         id: 'camp-' + Math.random().toString(36).substring(2, 9),
         created_at: new Date().toISOString(),
       };
       setCampaigns((prev) => pruneBoundedList([newCampaign, ...prev], STORAGE_LIMITS.campaigns));
-      void persistCampaignApi(newCampaign);
+      void persistCampaignApi(newCampaign).then((res) => {
+        if (!res.ok && res.error && !silent) {
+          showToast(`Registro local salvo, mas o servidor recusou: ${res.error}`, 'warning');
+        }
+      });
       recordAudit(
         'CAMPANHA_DIVULGACAO',
         `Campanha "${newCampaign.nome}" (${newCampaign.canal}) — ${newCampaign.veiculos_count} veículo(s), ${newCampaign.destinatarios_count} destinatário(s)`
       );
       if (!silent) {
-        showToast(`Campanha "${newCampaign.nome}" registrada e salva!`, 'success');
+        showToast(`Campanha "${newCampaign.nome}" registrada no histórico.`, 'success');
       }
     },
-    [recordAudit, showToast]
+    [currentUser?.id, recordAudit, showToast]
   );
 
   const deleteCampaign = useCallback(
     (id: string) => {
       const target = campaignsRef.current.find((c) => c.id === id);
       setCampaigns((prev) => prev.filter((c) => c.id !== id));
-      void deleteCampaignApi(id);
+      void deleteCampaignApi(id).then((res) => {
+        if (!res.ok && res.error) {
+          showToast(res.error, 'warning');
+        }
+      });
       recordAudit('EXCLUSAO_CAMPANHA', `Campanha removida: ${target?.nome || id}`);
       showToast('Campanha removida do histórico.', 'info');
     },
@@ -1298,7 +1615,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     (updates: Partial<GlobalBannerConfig>) => {
       setGlobalBanner((prev) => {
         const next = { ...prev, ...updates, updated_at: new Date().toISOString() };
-        void persistGlobalBannerApi(next);
+        void persistGlobalBannerApi(next).then((res) => {
+          if (!res.ok) {
+            showToast(
+              res.error || 'Alteração aplicada localmente, mas não foi possível salvar no servidor.',
+              'warning'
+            );
+          } else if (res.syncedToSupabase) {
+            showToast('Faixa global sincronizada no servidor e no Supabase.', 'info');
+          }
+        });
         recordAudit(
           'AVISO_GLOBAL',
           next.ativo ? `Banner global ativado: "${next.titulo}"` : 'Banner global desativado'
@@ -1797,8 +2123,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const navigateActionsValue = useMemo<NavigateActionsContextType>(
-    () => ({ navigate, prefetch: prefetchRoute }),
-    [navigate]
+    () => ({ navigate, goBack, goForward, prefetch: prefetchRoute }),
+    [navigate, goBack, goForward]
   );
 
   const favoritesContextValue = useMemo<FavoritesContextType>(
@@ -1885,6 +2211,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       chatMessages,
       sendChatMessage,
       markConversationRead,
+      markAllConversationsRead,
+      deleteChatMessage,
+      deleteChatMessages,
+      clearConversation,
       addTruck,
       updateTruck,
       bulkUpdateTrucks,
@@ -1897,7 +2227,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       trackWhatsApp,
       auditLogs,
       siteSettings,
+      siteAppearanceMeta,
       updateSiteSettings,
+      refreshSiteSettings,
       campaigns,
       addCampaign,
       deleteCampaign,
@@ -1919,6 +2251,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       removeToast,
       activeRoute,
       navigate,
+      goBack,
+      goForward,
+      syncFromPopState,
+      canGoBack,
+      canGoForward,
+      backDestination,
+      forwardDestination,
+      routeBreadcrumbs: currentRouteMeta.breadcrumbs,
+      currentRouteLabel: currentRouteMeta.label,
       prefetch: prefetchRoute,
       darkMode,
       setDarkMode,
@@ -1960,6 +2301,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       chatMessages,
       sendChatMessage,
       markConversationRead,
+      markAllConversationsRead,
+      deleteChatMessage,
+      deleteChatMessages,
+      clearConversation,
       addTruck,
       updateTruck,
       bulkUpdateTrucks,
@@ -1972,7 +2317,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       trackWhatsApp,
       auditLogs,
       siteSettings,
+      siteAppearanceMeta,
       updateSiteSettings,
+      refreshSiteSettings,
       campaigns,
       addCampaign,
       deleteCampaign,
@@ -1993,6 +2340,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       removeToast,
       activeRoute,
       navigate,
+      goBack,
+      goForward,
+      syncFromPopState,
+      canGoBack,
+      canGoForward,
+      backDestination,
+      forwardDestination,
+      currentRouteMeta,
       darkMode,
       themeMode,
       toggleTheme,
@@ -2003,11 +2358,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     <NavigateActionsContext.Provider value={navigateActionsValue}>
       <ToastContext.Provider value={toastContextValue}>
         <FavoritesContext.Provider value={favoritesContextValue}>
-          <AppContext.Provider value={contextValue}>
-            <div className={darkMode ? 'dark bg-[#040a18] text-slate-100 min-h-screen' : 'bg-white text-[#0f172a] min-h-screen'}>
-              {children}
-            </div>
-          </AppContext.Provider>
+          <IconPackContext.Provider value={siteSettings}>
+            <AppContext.Provider value={contextValue}>
+              <div className={darkMode ? 'dark bg-[#040a18] text-slate-100 min-h-screen' : 'bg-white text-[#0f172a] min-h-screen'}>
+                {children}
+              </div>
+            </AppContext.Provider>
+          </IconPackContext.Provider>
         </FavoritesContext.Provider>
       </ToastContext.Provider>
     </NavigateActionsContext.Provider>

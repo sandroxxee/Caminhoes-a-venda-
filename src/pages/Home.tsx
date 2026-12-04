@@ -2,6 +2,7 @@ import React, { useState, useMemo, memo } from 'react';
 import { useApp } from '../context/AppContext';
 import { TruckCard } from '../components/TruckCard';
 import { CategoryRow } from '../components/CategoryRow';
+import { HeroCoverComposition } from '../components/HeroCoverComposition';
 import { OptimizedImage } from '../components/OptimizedImage';
 import {
   Icon3DTrustShield,
@@ -38,57 +39,10 @@ export const Home: React.FC = memo(() => {
 
   return (
     <div className="bg-white text-slate-900 dark:bg-[#040a18] dark:text-white pb-12 transition-colors duration-150">
-      {/* HERO SECTION - Frameless Full-Bleed Edge-to-Edge */}
-      <section className="relative min-h-[420px] sm:min-h-[470px] flex flex-col justify-between overflow-hidden">
-        {/* Full-bleed Hero Background Image */}
-        <div className="absolute inset-0 z-0">
-          <OptimizedImage
-            src="/src/assets/images/hero_actros_highway_1794670548233.jpg"
-            alt="Mercedes-Benz Actros na Rodovia"
-            variant="hero"
-            priority
-            wrapperClassName="w-full h-full"
-            className="w-full h-full object-cover object-right sm:object-center"
-          />
-          {/* Left-to-right gradient scrim so typography pops while truck on the right stays bright */}
-          <div className="absolute inset-0 bg-gradient-to-r from-[#03091a]/92 via-[#040d24]/70 to-transparent" />
-          <div className="hidden dark:block absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#040a18] via-[#040a18]/80 to-transparent" />
-          <div className="dark:hidden absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/45 to-transparent" />
-        </div>
-
-        {/* Main Hero Content */}
-        <div className="site-container pt-8 sm:pt-12 pb-10 relative z-10">
-          <div className="max-w-2xl space-y-4">
-            <h1 className="font-display italic font-black tracking-tight leading-[0.95] text-4xl sm:text-6xl text-white drop-shadow-[0_4px_18px_rgba(0,0,0,0.85)]">
-              Seu próximo <br />
-              <span className="text-[#facc15] text-5xl sm:text-7xl block my-0.5 drop-shadow-[0_4px_20px_rgba(250,204,21,0.35)]">
-                caminhão
-              </span>
-              está aqui!
-            </h1>
-
-            <p className="text-[15px] sm:text-[18px] text-white font-bold max-w-lg leading-snug text-crisp-hero">
-              {siteSettings.heroSubtitle}
-            </p>
-
-            {/* 3 Gold Checkmarks */}
-            <div className="space-y-2 pt-1">
-              <div className="flex items-center gap-2.5 text-[13px] sm:text-[15px] font-bold text-white text-crisp-hero">
-                <Check className="w-4.5 h-4.5 text-[#facc15] stroke-[3.5]" />
-                <span>Anúncios verificados</span>
-              </div>
-              <div className="flex items-center gap-2.5 text-[13px] sm:text-[15px] font-bold text-white text-crisp-hero">
-                <Check className="w-4.5 h-4.5 text-[#facc15] stroke-[3.5]" />
-                <span>Negociação direta</span>
-              </div>
-              <div className="flex items-center gap-2.5 text-[13px] sm:text-[15px] font-bold text-white text-crisp-hero">
-                <Check className="w-4.5 h-4.5 text-[#facc15] stroke-[3.5]" />
-                <span>Suporte especializado</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Wide Floating Search Bar */}
+      {/* HERO SECTION - Frameless Full-Bleed with Dynamic Cover, Fonts, Callout & Custom Text Layers */}
+      <HeroCoverComposition
+        settings={siteSettings}
+        bottomSlot={
           <div className="mt-8 sm:mt-10 max-w-4xl mx-auto">
             <form
               onSubmit={handleSearchSubmit}
@@ -113,8 +67,28 @@ export const Home: React.FC = memo(() => {
               </button>
             </form>
           </div>
+        }
+      >
+        <p className="text-[15px] sm:text-[18px] text-white font-bold max-w-lg leading-snug text-crisp-hero">
+          {siteSettings.heroSubtitle}
+        </p>
+
+        {/* 3 Gold Checkmarks */}
+        <div className="space-y-2 pt-1">
+          <div className="flex items-center gap-2.5 text-[13px] sm:text-[15px] font-bold text-white text-crisp-hero">
+            <Check className="w-4.5 h-4.5 text-[#facc15] stroke-[3.5]" />
+            <span>Anúncios publicados por terceiros e parceiros</span>
+          </div>
+          <div className="flex items-center gap-2.5 text-[13px] sm:text-[15px] font-bold text-white text-crisp-hero">
+            <Check className="w-4.5 h-4.5 text-[#facc15] stroke-[3.5]" />
+            <span>Negociação direta com o anunciante</span>
+          </div>
+          <div className="flex items-center gap-2.5 text-[13px] sm:text-[15px] font-bold text-white text-crisp-hero">
+            <Check className="w-4.5 h-4.5 text-[#facc15] stroke-[3.5]" />
+            <span>Atendimento da plataforma em todo o Brasil</span>
+          </div>
         </div>
-      </section>
+      </HeroCoverComposition>
 
       {/* 8-CATEGORY BAR WITH METALLIC SVG ICONS */}
       <section className="cv-auto-categories">
@@ -169,33 +143,33 @@ export const Home: React.FC = memo(() => {
         <div className="bg-slate-50 border border-slate-200/90 shadow-sm dark:border-transparent dark:bg-gradient-to-r dark:from-[#071128] dark:via-[#0a1836] dark:to-[#08132c] rounded-2xl dark:shadow-[0_10px_35px_rgba(0,0,0,0.55)] overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
           {/* Left 4 Trust Columns (7 cols on desktop) */}
           <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 py-4 px-2">
-            {/* 1. Compra Segura e Transparente */}
+            {/* 1. Divulgação Clara e Transparente */}
             <div className="flex flex-col items-center justify-center text-center px-3 py-2 group">
               <div className="icon-3d-stage w-13 h-13 mb-2.5">
                 <Icon3DTrustShield className="w-9 h-9" />
               </div>
               <span className="text-[13px] font-bold text-slate-800 dark:text-white leading-tight text-crisp">
-                Compra Segura <br /> e Transparente
+                Divulgação Clara <br /> e Transparente
               </span>
             </div>
 
-            {/* 2. Negociação Direta */}
+            {/* 2. Negociação Direta com o Anunciante */}
             <div className="flex flex-col items-center justify-center text-center px-3 py-2 group">
               <div className="icon-3d-stage w-13 h-13 mb-2.5">
                 <Icon3DTrustHandshake className="w-10 h-9" />
               </div>
               <span className="text-[13px] font-bold text-slate-800 dark:text-white leading-tight text-crisp">
-                Negociação <br /> Direta
+                Negociação Direta <br /> com o Anunciante
               </span>
             </div>
 
-            {/* 3. Suporte Especializado em Todo o Brasil */}
+            {/* 3. Atendimento da Plataforma em Todo o Brasil */}
             <div className="flex flex-col items-center justify-center text-center px-3 py-2 group">
               <div className="icon-3d-stage w-13 h-13 mb-2.5">
                 <Icon3DTrustSupport className="w-9 h-9" />
               </div>
               <span className="text-[13px] font-bold text-slate-800 dark:text-white leading-tight text-crisp">
-                Suporte Especializado <br /> em Todo o Brasil
+                Atendimento do Portal <br /> em Todo o Brasil
               </span>
             </div>
 
@@ -235,12 +209,16 @@ export const Home: React.FC = memo(() => {
                 alt="Anuncie Grátis seu Caminhão"
                 variant="card"
                 fit="cover"
+                sizes="(max-width: 639px) 160px, 192px"
                 wrapperClassName="w-full h-full rounded-lg shadow-md"
                 className="w-full h-full object-cover transform-gpu group-hover:scale-105 transition-transform duration-200"
               />
             </div>
           </div>
         </div>
+        <p className="mt-3 text-center text-[11px] text-slate-500 dark:text-slate-400">
+          Veículos anunciados na plataforma por terceiros e parceiros independentes. Informações, valores e disponibilidade sujeitos à confirmação direta com o anunciante.
+        </p>
       </section>
     </div>
   );

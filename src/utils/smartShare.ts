@@ -4,7 +4,43 @@ import { inferImplementFromTruckText } from './truckSpecIcons';
 export type ShareChannel = 'whatsapp' | 'facebook' | 'instagram';
 export type ShareTone = 'direto' | 'oferta' | 'curto-foto' | 'premium';
 export type ShareCardAspect = '1:1' | '4:5' | '9:16';
-export type ShareCardStyle = 'concessionaria' | 'editorial' | 'faixa' | 'limpo';
+export type ShareCardStyle = 'oportunidade' | 'teste1' | 'essencial' | 'limpo';
+
+export interface CustomSpecColumnPreset {
+  id: string;
+  buttonLabel: string;
+  label: string;
+  value: string;
+}
+
+export const EXTRA_SPEC_COLUMN_PRESETS: readonly CustomSpecColumnPreset[] = [
+  { id: 'pneus', buttonLabel: '+ Pneus Seminovos', label: 'CONDIÇÃO DOS PNEUS', value: 'Seminovos' },
+  { id: 'interior', buttonLabel: '+ Interior Ok', label: 'INTERIOR', value: 'Ok' },
+  { id: 'disponivel', buttonLabel: '+ Disponível à Venda', label: 'DISPONIBILIDADE', value: 'Disponível à venda' },
+  { id: 'doc', buttonLabel: '+ Doc. em Dia', label: 'DOCUMENTAÇÃO', value: 'Em dia / Pronto' },
+  { id: 'revisado', buttonLabel: '+ Revisado', label: 'MECÂNICA / REVISÃO', value: 'Revisado' },
+  { id: 'unico-dono', buttonLabel: '+ Único Dono', label: 'PROCEDÊNCIA', value: 'Único dono' },
+] as const;
+
+export const SHARE_CALL_PHRASE_PRESETS: readonly string[] = [
+  'Um parceiro de trabalho para quem precisa seguir produzindo.',
+  'Disponível à venda · Consulte condições e agende uma visita.',
+  'Pronto para trabalhar e gerar resultado na sua operação.',
+  'Veículo revisado e pronto para pegar a estrada.',
+  'Oportunidade abaixo da FIPE para renovar sua frota.',
+] as const;
+
+export function buildDefaultCallPhrase(
+  truck: Pick<TruckItem, 'abaixo_fipe' | 'verificado' | 'destaque' | 'quilometragem'>
+): string {
+  if (truck.abaixo_fipe) {
+    return 'Oportunidade abaixo da FIPE para quem busca resultado imediato.';
+  }
+  if (truck.quilometragem > 0 && truck.quilometragem <= 120000) {
+    return 'Baixa quilometragem e pronto para produzir na sua operação.';
+  }
+  return 'Um parceiro de trabalho para quem precisa seguir produzindo.';
+}
 
 export interface SmartSocialCopyOptions {
   channel: ShareChannel;
@@ -56,7 +92,7 @@ export const SHARE_TONE_LABELS: Record<ShareTone, { label: string; desc: string 
   direto: { label: 'Direto & Técnico', desc: 'Ficha técnica clara e preço objetivo' },
   oferta: { label: 'Oferta / Urgência', desc: 'Destaca oportunidade e condição comercial' },
   'curto-foto': { label: 'Descrição Rápida p/ Foto', desc: '2 a 3 linhas para WhatsApp e Stories' },
-  premium: { label: 'Revenda / Procedência', desc: 'Tom consultivo com foco em revisão e garantia' },
+  premium: { label: 'Revenda / Apresentação', desc: 'Tom consultivo com foco em clareza e transparência' },
 };
 
 const brlFormatter = new Intl.NumberFormat('pt-BR', {
@@ -76,34 +112,121 @@ export function formatShareKm(km: number): string {
 }
 
 /**
- * Builds crisp, dealership-ready spec badges for the horizontal icon bar in share posters,
- * prioritizing Body/Implement, Fuel/Engine, KM/Transmission/Drivetrain, and City/UF.
+ * Normalizes text for overlap/duplication comparison (lowercase, no accents, alphanumeric tokens).
+ */
+export function normalizeForSpecComparison(text: string): string {
+  return (text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9/]+/g, ' ')
+    .trim();
+}
+
+/**
+ * Checks whether a candidate specification token is already redundantly present in the vehicle title.
+ * Example: if title is "Volvo FH 540 6x4 Cavalo Mecânico 2023", then "6x4" or "Cavalo Mecânico" or "540 cv"
+ * is detected as redundant with the title so the spec bar can prioritize non-repeating attributes.
+ */
+export function isSpecRedundantWithTitle(specValue: string, title: string): boolean {
+  const normSpec = normalizeForSpecComparison(specValue);
+  const normTitle = normalizeForSpecComparison(title);
+  if (!normSpec || !normTitle) return false;
+
+  // Never treat km or City/UF as redundant with title unless exact substring match
+  if (/\bkm\b/.test(normSpec)) {
+    return normTitle.includes(normSpec);
+  }
+
+  // Dual year format "2023/2024": only redundant if the exact pair "2023/2024" is in the title
+  if (/^\d{4}\/\d{4}$/.test(normSpec)) {
+    const [y1, y2] = normSpec.split('/');
+    if (normTitle.includes(normSpec)) return true;
+    // If both years are identical (e.g. 2023/2023) and title already contains 2023, it's redundant
+    if (y1 === y2 && new RegExp(`\\b${y1}\\b`).test(normTitle)) return true;
+    return false;
+  }
+
+  // Direct phrase match inside title (e.g. "6x4", "cavalo mecanico", "bitruck", "automatico")
+  const paddedTitle = ` ${normTitle} `;
+  if (paddedTitle.includes(` ${normSpec} `)) {
+    return true;
+  }
+
+  // Engine horsepower match: e.g. spec "540 cv" when title already has "540"
+  const cvMatch = normSpec.match(/^(\d{3,4})\s*cv$/);
+  if (cvMatch && new RegExp(`\\b${cvMatch[1]}\\b`).test(normTitle)) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Builds crisp, dealership-ready spec badges for share posters, filtering out
+ * attributes that merely repeat words already in `truck.titulo`.
  */
 export function buildShareCardSpecItems(truck: TruckItem): string[] {
+  const title = truck.titulo || '';
   const candidates: string[] = [];
+
   const implementText =
     truck.carroceria?.trim() ||
     inferImplementFromTruckText(`${truck.titulo || ''} ${truck.descricao || ''}`);
   if (implementText) {
     candidates.push(implementText);
   }
-  const fuelText = truck.combustivel?.trim() || 'Diesel';
-  candidates.push(fuelText);
+
   if (truck.cambio?.trim()) {
     candidates.push(truck.cambio.trim());
-  } else if (Number.isFinite(truck.quilometragem) && truck.quilometragem > 0) {
+  }
+
+  if (Number.isFinite(truck.quilometragem) && truck.quilometragem > 0) {
     candidates.push(formatShareKm(truck.quilometragem));
   }
+
+  if (truck.motor?.trim()) {
+    candidates.push(truck.motor.trim());
+  }
+
+  const fuelText = truck.combustivel?.trim() || 'Diesel';
+  candidates.push(fuelText);
+
   if (truck.tracao?.trim()) {
     candidates.push(truck.tracao.trim());
   }
-  if (truck.motor?.trim() && !candidates.includes(truck.motor.trim())) {
-    candidates.push(truck.motor.trim());
+
+  if (truck.cor?.trim()) {
+    candidates.push(`Cor ${truck.cor.trim()}`);
   }
+
   if (truck.cidade?.trim() && truck.estado?.trim()) {
     candidates.push(`${truck.cidade.trim()}/${truck.estado.trim().toUpperCase()}`);
   }
-  return Array.from(new Set(candidates)).slice(0, 6);
+
+  const seenNorm = new Set<string>();
+  const nonRedundant: string[] = [];
+
+  for (const item of candidates) {
+    const clean = item.trim();
+    if (!clean) continue;
+    const norm = normalizeForSpecComparison(clean);
+    if (!norm || seenNorm.has(norm)) continue;
+    if (isSpecRedundantWithTitle(clean, title)) continue;
+    seenNorm.add(norm);
+    nonRedundant.push(clean);
+  }
+
+  // Always preserve City/UF inside the 6-item cap when present
+  const cityUf =
+    truck.cidade?.trim() && truck.estado?.trim()
+      ? `${truck.cidade.trim()}/${truck.estado.trim().toUpperCase()}`
+      : '';
+  const topSix = nonRedundant.slice(0, 6);
+  if (cityUf && !topSix.includes(cityUf)) {
+    return [...topSix.slice(0, 5), cityUf];
+  }
+  return topSix;
 }
 
 export function normalizeSlugToken(value: string): string {
@@ -112,6 +235,105 @@ export function normalizeSlugToken(value: string): string {
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-zA-Z0-9]+/g, '')
     .trim();
+}
+
+/**
+ * Generates a clean, concatenated truck slug without hyphens or trailing numeric IDs:
+ * e.g. "Ford Cargo 1119" in "SC" -> "fordcargo1119avendasc"
+ */
+export function buildTruckCleanSlug(
+  truck: Pick<TruckItem, 'titulo' | 'marca' | 'modelo' | 'estado'> & { id?: string }
+): string {
+  const rawTitle = (truck.titulo || `${truck.marca || ''} ${truck.modelo || ''}`).trim();
+
+  // Strip long random numeric IDs/timestamps (6+ digits) while keeping model numbers (1119, 540, 2024)
+  const withoutLongIds = rawTitle.replace(/\b\d{6,}\b/g, '');
+
+  const normalizedUF = (truck.estado || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z]/g, '');
+
+  let base = withoutLongIds
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+
+  // Avoid duplicating "avenda" or trailing UF if already typed inside the title
+  if (normalizedUF && base.endsWith(`avenda${normalizedUF}`)) {
+    base = base.slice(0, -`avenda${normalizedUF}`.length);
+  } else if (base.endsWith('avenda')) {
+    base = base.slice(0, -'avenda'.length);
+  }
+
+  if (!base) {
+    base = 'caminhao';
+  }
+
+  return `${base}avenda${normalizedUF}`;
+}
+
+export function buildTruckListingPath(
+  truck: Pick<TruckItem, 'titulo' | 'marca' | 'modelo' | 'estado'> & { id?: string }
+): string {
+  return `/caminhoes/${buildTruckCleanSlug(truck)}`;
+}
+
+export function buildTruckListingUrl(
+  truck: Pick<TruckItem, 'titulo' | 'marca' | 'modelo' | 'estado'> & { id?: string },
+  baseUrl = 'https://caminhoesavenda.com'
+): string {
+  const cleanRoot = (baseUrl || 'https://caminhoesavenda.com').trim().replace(/\/+$/, '') || 'https://caminhoesavenda.com';
+  return `${cleanRoot}${buildTruckListingPath(truck)}`;
+}
+
+/**
+ * Resolves a truck from `/caminhoes/:slugOrId` supporting both the clean concatenated slug
+ * (e.g. `fordcargo1119avendasc`) and legacy `truck.id` values.
+ */
+export function findTruckBySlugOrId<
+  T extends Pick<TruckItem, 'id' | 'titulo' | 'marca' | 'modelo' | 'estado'>
+>(trucks: readonly T[], rawSlugOrId: string | null | undefined): T | undefined {
+  if (!rawSlugOrId || !Array.isArray(trucks) || trucks.length === 0) return undefined;
+
+  let decoded = String(rawSlugOrId).trim();
+  try {
+    decoded = decodeURIComponent(decoded).trim();
+  } catch {
+    // ignore malformed URI sequence
+  }
+  if (!decoded) return undefined;
+
+  // 1. Direct ID match (legacy links, internal bookmarks, notifications)
+  const byExactId = trucks.find((t) => t.id === decoded);
+  if (byExactId) return byExactId;
+
+  // 2. Exact clean concatenated slug match (e.g. "fordcargo1119avendasc")
+  const normParam = decoded
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+
+  if (!normParam) return undefined;
+
+  const byExactCleanSlug = trucks.find((t) => buildTruckCleanSlug(t) === normParam);
+  if (byExactCleanSlug) return byExactCleanSlug;
+
+  // 3. Fallback match without UF or prefix match
+  const normWithoutAvenda = normParam.replace(/avenda[a-z]{0,2}$/, '');
+  if (normWithoutAvenda.length >= 4) {
+    const byModelSlug = trucks.find((t) => {
+      const slug = buildTruckCleanSlug(t);
+      const baseOnly = slug.replace(/avenda[a-z]{0,2}$/, '');
+      return baseOnly === normWithoutAvenda || slug.startsWith(normParam) || normParam.startsWith(baseOnly);
+    });
+    if (byModelSlug) return byModelSlug;
+  }
+
+  return undefined;
 }
 
 export function buildSmartHashtags(truck: TruckItem, channel: ShareChannel): string[] {
@@ -150,7 +372,7 @@ export function buildQuickPhotoCaption(truck: TruckItem, customHighlight?: strin
     : truck.abaixo_fipe
       ? ' — Abaixo da FIPE'
       : truck.verificado
-        ? ' — Revisado e pronto para trabalhar'
+        ? ' — Cadastro conferido'
         : '';
 
   return `${truck.titulo} (${year}) · ${km}${specs ? ` · ${specs}` : ''} · ${price} em ${truck.cidade}/${truck.estado}${highlight}.`;
@@ -177,9 +399,9 @@ export function buildSmartSocialCopy(
   if (tone === 'oferta') {
     hook = truck.abaixo_fipe
       ? `OPORTUNIDADE ABAIXO DA FIPE: ${truck.titulo} por ${price}`
-      : `OFERTA DISPONÍVEL: ${truck.titulo} — ${price}`;
+      : `OFERTA ANUNCIADA: ${truck.titulo} — ${price}`;
   } else if (tone === 'premium') {
-    hook = `Seleção verificada: ${truck.titulo} (${year}) pronto para operação`;
+    hook = `Anúncio em destaque: ${truck.titulo} (${year})`;
   } else if (tone === 'curto-foto') {
     hook = `${truck.titulo} ${year} · ${price}`;
   }
@@ -245,8 +467,8 @@ export function buildSmartSocialCopy(
         '',
         extraNote ||
           (tone === 'premium'
-            ? 'Veículo com procedência verificada, documentação em dia e pronto para entrar na operação imediatamente.'
-            : 'Caminhão disponível para vistoria e negociação direta. Confira os detalhes abaixo:'),
+            ? 'Veículo anunciado na plataforma com informações fornecidas pelo anunciante. Consulte disponibilidade e agende visita presencial.'
+            : 'Veículo anunciado para consulta e negociação direta com o anunciante. Confira os detalhes abaixo:'),
         '',
         specsList,
         '',
@@ -268,8 +490,8 @@ export function buildSmartSocialCopy(
         '',
         extraNote ||
           (tone === 'oferta'
-            ? 'Condição especial para fechar negócio rápido — veículo revisado e pronto para pegar estrada.'
-            : 'Qualidade, procedência e negociação transparente para sua frota.'),
+            ? 'Confira os detalhes informados pelo anunciante e negocie diretamente.'
+            : 'Informações fornecidas pelo anunciante — consulte disponibilidade e condições diretamente.'),
         '',
         `Ano ${year} · ${km}`,
         [truck.motor, truck.tracao, truck.cambio, truck.carroceria].filter(Boolean).join(' · '),

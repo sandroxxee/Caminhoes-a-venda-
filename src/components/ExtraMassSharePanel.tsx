@@ -21,6 +21,7 @@ import {
 import { TruckOpenGraphCardGenerator } from './TruckOpenGraphCardGenerator';
 import { AudienceSegment, BroadcastChannel, TruckItem } from '../types';
 import { BroadcastRecipient, formatBRL } from '../utils/massBroadcast';
+import { buildTruckListingPath } from '../utils/smartShare';
 import {
   ExtraShareChannelId,
   ExternalPortalFormat,
@@ -55,6 +56,7 @@ interface ExtraMassSharePanelProps {
     mensagem: string;
   }) => void;
   onOpenShowcaseRoute: (route: string) => void;
+  embedded?: boolean;
 }
 
 type ExtraPanelTabId = ExtraShareChannelId | 'cartao_og';
@@ -130,6 +132,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
   onNotify,
   onRegisterCampaign,
   onOpenShowcaseRoute,
+  embedded = false,
 }) => {
   const [activeTab, setActiveTab] = useState<ExtraPanelTabId>('cartao_og');
   const [portalFormat, setPortalFormat] = useState<ExternalPortalFormat>('olx');
@@ -160,7 +163,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
 
   const showcaseRelativeRoute = useMemo(() => {
     if (selectedTrucks.length === 0) return '/caminhoes';
-    if (selectedTrucks.length === 1) return `/caminhoes/${encodeURIComponent(selectedTrucks[0].id)}`;
+    if (selectedTrucks.length === 1) return buildTruckListingPath(selectedTrucks[0]);
     return `/caminhoes?ids=${selectedTrucks
       .slice(0, 25)
       .map((t) => encodeURIComponent(t.id))
@@ -381,7 +384,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
     canal: ExtraShareChannelId,
     defaultLabel: string,
     message: string,
-    reachFallback: number
+    recipientCount: number
   ) => {
     if (selectedTrucks.length === 0) {
       onNotify('Selecione ao menos 1 veículo no catálogo antes de registrar.', 'warning');
@@ -392,7 +395,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
         ? `${campaignName.trim()} (${defaultLabel})`
         : `${defaultLabel} (${selectedTrucks.length} veículos)`,
       canal,
-      destinatarios_count: Math.max(reachFallback, recipients.length),
+      destinatarios_count: Math.max(0, recipientCount),
       mensagem: message,
     });
   };
@@ -404,31 +407,37 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
     <section
       id="outras-opcoes-compartilhamento"
       data-testid="extra-mass-share-section"
-      aria-label="Outras opções de compartilhamento em massa"
-      className="bg-white dark:bg-[#0b162f] rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm dark:shadow-none p-5 sm:p-6 space-y-5"
+      aria-label="Outras opções de compartilhamento multicanal"
+      className={
+        embedded
+          ? 'space-y-4'
+          : 'bg-white dark:bg-[#0b162f] rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm dark:shadow-none p-5 sm:p-6 space-y-5'
+      }
     >
       {/* Section Header */}
-      <div className="space-y-3.5 pb-4 border-b border-slate-200 dark:border-blue-900/60">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <div>
-            <h2 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
-              3. Outras Opções de Compartilhamento
-            </h2>
-            <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-              Canais extras separados do envio principal, sincronizados com os{' '}
-              <span className="font-bold text-amber-600 dark:text-[#facc15] tabular-nums">
-                {selectedTrucks.length}
-              </span>{' '}
-              anúncios selecionados acima · Valor do lote:{' '}
-              <span className="font-bold text-emerald-700 dark:text-[#4ade80] tabular-nums">
-                {formatBRL(totalBatchValue)}
-              </span>
-            </p>
+      <div className="space-y-3 pb-3 border-b border-slate-200 dark:border-blue-900/60">
+        {!embedded && (
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <h2 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
+                Outras Opções de Compartilhamento
+              </h2>
+              <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                Canais extras sincronizados com os{' '}
+                <span className="font-bold text-amber-600 dark:text-[#facc15] tabular-nums">
+                  {selectedTrucks.length}
+                </span>{' '}
+                anúncios selecionados · Valor do lote:{' '}
+                <span className="font-bold text-emerald-700 dark:text-[#4ade80] tabular-nums">
+                  {formatBRL(totalBatchValue)}
+                </span>
+              </p>
+            </div>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+              {selectedTrucks.length} veículo(s) · {recipients.length} contato(s) na base
+            </span>
           </div>
-          <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-            {selectedTrucks.length} veículo(s) · {recipients.length} contato(s) na base
-          </span>
-        </div>
+        )}
 
         {/* Separated Single-Row Channel Selector */}
         <div
@@ -485,7 +494,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
                 ? `${campaignName.trim()} (Cartão Open Graph)`
                 : `Cartões Open Graph (${count} veículos)`,
               canal: 'cartao_og',
-              destinatarios_count: Math.max(recipients.length, count * 90),
+              destinatarios_count: 0,
               mensagem: message,
             })
           }
@@ -546,7 +555,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
                   'telegram',
                   'Telegram',
                   telegramText,
-                  Math.max(recipients.length, selectedTrucks.length * 80)
+                  0
                 )
               }
               className="bg-white dark:bg-[#060f24] hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/35 text-slate-700 dark:text-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
@@ -612,7 +621,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
                   'linkedin',
                   'LinkedIn B2B',
                   linkedInText,
-                  Math.max(recipients.length, selectedTrucks.length * 95)
+                  0
                 )
               }
               className="bg-white dark:bg-[#060f24] hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/35 text-slate-700 dark:text-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
@@ -709,7 +718,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
                   'twitter_x',
                   'X / Twitter',
                   twitterThread.firstTweet,
-                  Math.max(recipients.length, selectedTrucks.length * 60)
+                  0
                 )
               }
               className="bg-white dark:bg-[#060f24] hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/35 text-slate-700 dark:text-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
@@ -886,7 +895,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
                     'vitrine_qr',
                     'Vitrine & QR Code',
                     `Vitrine pública do lote: ${showcaseUrl}`,
-                    Math.max(recipients.length, selectedTrucks.length * 50)
+                    0
                   )
                 }
                 className="bg-white dark:bg-[#060f24] hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/35 text-slate-700 dark:text-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
@@ -979,7 +988,7 @@ export const ExtraMassSharePanel: React.FC<ExtraMassSharePanelProps> = ({
                   'portais_externos',
                   `Portais (${portalFormat.toUpperCase()})`,
                   classifiedsText,
-                  Math.max(recipients.length, selectedTrucks.length * 100)
+                  0
                 )
               }
               className="bg-white dark:bg-[#060f24] hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/35 text-slate-700 dark:text-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"

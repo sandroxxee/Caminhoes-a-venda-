@@ -31,6 +31,7 @@ import {
   CAMBIO_OPTIONS,
   TRACAO_OPTIONS,
 } from '../utils/listingDescriptionParser';
+import { VEHICLE_CATEGORIES } from '../data/vehicleCatalog';
 import { MAX_COMPARE_TRUCKS, toggleCompareIds } from '../utils/truckComparison';
 import {
   buildListingsRouteFromSavedSearch,
@@ -101,6 +102,7 @@ export const ListingsPage: React.FC<{ isLoading?: boolean }> = ({ isLoading = fa
     const fipe = params.get('abaixo_fipe');
     const verif = params.get('verificado');
     const idsParam = params.get('ids');
+    const sortParam = params.get('sort');
 
     setSearchTerm(q || '');
     setSelectedCategory(cat || 'todos');
@@ -115,6 +117,17 @@ export const ListingsPage: React.FC<{ isLoading?: boolean }> = ({ isLoading = fa
     setMaxYear(maxY || '');
     setAbaixoFipeOnly(fipe === 'true');
     setVerificadoOnly(verif === 'true');
+    if (
+      sortParam === 'relevancia' ||
+      sortParam === 'recente' ||
+      sortParam === 'menor-preco' ||
+      sortParam === 'maior-preco' ||
+      sortParam === 'mais-vistos'
+    ) {
+      setSortBy(sortParam);
+    } else if (!sortParam) {
+      setSortBy('relevancia');
+    }
     setShowcaseIds(
       idsParam
         ? idsParam
@@ -349,10 +362,10 @@ export const ListingsPage: React.FC<{ isLoading?: boolean }> = ({ isLoading = fa
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white dark:bg-[#09132b] p-5 sm:p-6 rounded-3xl shadow-sm dark:shadow-lg border border-slate-200 dark:border-blue-500/30">
         <div>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
-            Listagem de Veículos Pesados
+            Veículos Anunciados na Plataforma
           </h1>
           <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-            {sortedTrucks.length} veículos encontrados com base nos filtros selecionados
+            {sortedTrucks.length} anúncio(s) publicado(s) por terceiros e parceiros. Informações, preços e disponibilidade sujeitos à confirmação direta com o anunciante.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
@@ -405,7 +418,7 @@ export const ListingsPage: React.FC<{ isLoading?: boolean }> = ({ isLoading = fa
           <div className="flex items-center gap-2 text-slate-900 dark:text-white font-bold">
             <Store className="w-4 h-4 text-blue-600 dark:text-[#38bdf8]" />
             <span>
-              Exibindo estoque da loja:{' '}
+              Exibindo estoque anunciado pela loja:{' '}
               <strong className="text-blue-700 dark:text-[#fde047]">
                 {selectedPartnerStore?.nome || selectedRevendaId}
               </strong>
@@ -560,11 +573,11 @@ export const ListingsPage: React.FC<{ isLoading?: boolean }> = ({ isLoading = fa
                 className="w-full bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white cursor-pointer"
               >
                 <option value="todos">Todas</option>
-                <option value="caminhoes">Caminhões</option>
-                <option value="carretas">Carretas</option>
-                <option value="implementos">Implementos</option>
-                <option value="maquinas">Máquinas</option>
-                <option value="pecas">Peças</option>
+                {VEHICLE_CATEGORIES.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.label}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -711,14 +724,17 @@ export const ListingsPage: React.FC<{ isLoading?: boolean }> = ({ isLoading = fa
                 />
                 Apenas Abaixo da FIPE
               </label>
-              <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700 dark:text-slate-200">
+              <label
+                title="Filtra anúncios com conferência cadastral/editorial na plataforma (não substitui vistoria presencial)."
+                className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700 dark:text-slate-200"
+              >
                 <input
                   type="checkbox"
                   checked={verificadoOnly}
                   onChange={(e) => setVerificadoOnly(e.target.checked)}
                   className="rounded text-[#1877f2] focus:ring-[#1877f2] w-4 h-4"
                 />
-                Apenas Verificados
+                Apenas Cadastros Conferidos
               </label>
             </div>
           </div>

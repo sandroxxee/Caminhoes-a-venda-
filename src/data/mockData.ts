@@ -148,7 +148,7 @@ export const INITIAL_PLANOS: PlanItem[] = [
     recursos: [
       'Até 5 Anúncios em Destaque VIP',
       'Página do anúncio 100% sem banners concorrentes',
-      'Selo Verificado Prioritário',
+      'Selo de Cadastro Conferido Prioritário',
       'Exibição no topo das buscas',
       'Estatísticas avançadas e exportação social',
     ],
@@ -165,7 +165,7 @@ export const INITIAL_PLANOS: PlanItem[] = [
       'Até 50 Anúncios Simultâneos',
       'Vitrine e anúncios 100% sem banners concorrentes',
       'Vitrine Exclusiva com Logo e Banner',
-      'Gestão de múltiplos vendedores e estoque',
+      'Gestão de múltiplos vendedores e anúncios',
       'Atendimento dedicado via WhatsApp',
     ],
     ativo: true

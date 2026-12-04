@@ -1,5 +1,6 @@
-import type { StatusNegociacao, TruckItem, UserProfile, UserRole } from '../types';
+import type { CategoriaVeiculo, StatusNegociacao, TruckImage, TruckItem, UserProfile, UserRole } from '../types';
 import { BRAZILIAN_UFS, normalizeWhatsappNumber } from './accessControl';
+import { VALID_VEHICLE_CATEGORIES } from '../data/vehicleCatalog';
 
 export const ALLOWED_NEGOTIATION_STATUSES: readonly StatusNegociacao[] = [
   'disponivel',
@@ -10,9 +11,21 @@ export const ALLOWED_NEGOTIATION_STATUSES: readonly StatusNegociacao[] = [
 
 export interface TruckEditFormInput {
   titulo: string;
+  marca?: string;
+  modelo?: string;
+  perfil?: CategoriaVeiculo;
+  ano_fabricacao?: number | string;
+  ano_modelo?: number | string;
+  tracao?: string;
+  cambio?: string;
+  motor?: string;
+  carroceria?: string;
+  combustivel?: string;
+  cor?: string;
   preco: number | string;
   preco_fipe?: number | string | null;
-  quilometragem: number | string;
+  quilometragem?: number | string | null;
+  mostrar_quilometragem?: boolean;
   cidade: string;
   estado: string;
   descricao: string;
@@ -21,6 +34,85 @@ export interface TruckEditFormInput {
   abaixo_fipe: boolean;
   destaque?: boolean;
   verificado?: boolean;
+  imagens?: Array<TruckImage | string>;
+}
+
+export interface MissingTruckSpecItem {
+  key:
+    | 'fotos'
+    | 'marca'
+    | 'modelo'
+    | 'perfil'
+    | 'carroceria'
+    | 'tracao'
+    | 'cambio'
+    | 'motor'
+    | 'cor'
+    | 'quilometragem';
+  label: string;
+}
+
+/**
+ * Checks whether a specification value is empty or uses a generic placeholder
+ * like "Não informado", "Não informada", "Novo / Zero", or "-".
+ */
+export function isBlankOrPlaceholderSpec(value?: string | null): boolean {
+  if (typeof value !== 'string') return true;
+  const trimmed = value.trim();
+  if (!trimmed) return true;
+  return /^(n[aã]o\s+informad[oa]|sem\s+informa[cç][aã]o|novo\s*\/\s*zero|-|n\/a)$/i.test(trimmed);
+}
+
+/**
+ * Cleans a specification string so placeholders like "Não informado" are normalized to empty string.
+ */
+export function cleanSpecString(value?: string | null): string {
+  if (isBlankOrPlaceholderSpec(value)) return '';
+  return (value || '').trim();
+}
+
+/**
+ * Returns the list of blank or unconfigured technical fields on a truck listing
+ * so the platform can notify the advertiser to complete them via the Edit modal.
+ */
+export function getMissingTruckSpecs(
+  truck: Partial<TruckItem> | null | undefined
+): MissingTruckSpecItem[] {
+  if (!truck) return [];
+  const missing: MissingTruckSpecItem[] = [];
+
+  if (!Array.isArray(truck.imagens) || truck.imagens.length === 0) {
+    missing.push({ key: 'fotos', label: 'Fotos do anúncio' });
+  }
+  if (isBlankOrPlaceholderSpec(truck.marca)) {
+    missing.push({ key: 'marca', label: 'Marca' });
+  }
+  if (isBlankOrPlaceholderSpec(truck.modelo)) {
+    missing.push({ key: 'modelo', label: 'Modelo' });
+  }
+  if (isBlankOrPlaceholderSpec(truck.perfil)) {
+    missing.push({ key: 'perfil', label: 'Categoria' });
+  }
+  if (isBlankOrPlaceholderSpec(truck.carroceria)) {
+    missing.push({ key: 'carroceria', label: 'Carroceria' });
+  }
+  if (isBlankOrPlaceholderSpec(truck.tracao)) {
+    missing.push({ key: 'tracao', label: 'Tração' });
+  }
+  if (isBlankOrPlaceholderSpec(truck.cambio)) {
+    missing.push({ key: 'cambio', label: 'Transmissão / Câmbio' });
+  }
+  if (isBlankOrPlaceholderSpec(truck.motor)) {
+    missing.push({ key: 'motor', label: 'Potência' });
+  }
+  if (isBlankOrPlaceholderSpec(truck.cor)) {
+    missing.push({ key: 'cor', label: 'Cor' });
+  }
+  if (!Number.isFinite(truck.quilometragem) || (truck.quilometragem ?? 0) <= 0) {
+    missing.push({ key: 'quilometragem', label: 'Quilometragem' });
+  }
+
+  return missing;
 }
 
 export interface NegotiationBadgeInfo {
@@ -42,6 +134,43 @@ export function canUserEditTruck(
   if (!truck || !currentUser || !currentUser.ativo) return false;
   if (userRole === 'admin' && currentUser.role === 'admin') return true;
   return Boolean(truck.user_id && currentUser.id === truck.user_id);
+}
+
+/**
+ * Checks whether the active user is allowed to see and launch creative/marketing tools
+ * ("Criar Arte", "Criar Vídeo", "Artes & Reels IA", "Cartão OG", "Kit Redes Sociais")
+ * for a specific truck listing.
+ * Strictly requires the user to be the creator/owner of the listing (or an active admin).
+ */
+export function canUserManageTruckMedia(
+  truck: Pick<TruckItem, 'user_id'> | null | undefined,
+  currentUser: Pick<UserProfile, 'id' | 'ativo' | 'role'> | null | undefined,
+  userRole: UserRole | 'visitante'
+): boolean {
+  if (!canUserEditTruck(truck, currentUser, userRole)) return false;
+  if (userRole === 'admin' && currentUser?.role === 'admin') return true;
+  return userRole === 'vendedor' || userRole === 'revenda';
+}
+
+/**
+ * Filters a list of truck listings so that creative studios (Estúdio de Artes,
+ * Estúdio de Vídeo, Laboratório Visual IA) ONLY expose listings created by the
+ * authenticated account (or all listings when logged in as an active admin).
+ * Never falls back to other accounts' listings.
+ */
+export function filterOwnedOrAdminTrucks<T extends Pick<TruckItem, 'user_id'>>(
+  trucks: readonly T[],
+  currentUser: Pick<UserProfile, 'id' | 'ativo' | 'role'> | null | undefined,
+  userRole: UserRole | 'visitante'
+): T[] {
+  if (!currentUser || !currentUser.ativo) return [];
+  if (userRole === 'admin' && currentUser.role === 'admin') {
+    return [...trucks];
+  }
+  if (userRole !== 'vendedor' && userRole !== 'revenda') {
+    return [];
+  }
+  return trucks.filter((t) => Boolean(t.user_id && t.user_id === currentUser.id));
 }
 
 /**
@@ -186,12 +315,24 @@ export function validateAndNormalizeTruckEdit(
     precoFipe = Math.round(parsedFipe);
   }
 
-  const quilometragem = parseNumericInput(input.quilometragem);
-  if (quilometragem === null || quilometragem < 0 || quilometragem > 10_000_000) {
-    return {
-      ok: false,
-      error: 'Informe uma quilometragem válida (0 ou maior).',
-    };
+  // Quilometragem is optional: when mostrar_quilometragem is false or value is left blank, store 0 (hidden on public card)
+  let quilometragem = 0;
+  const rawKm = input.quilometragem;
+  const isKmBlank =
+    input.mostrar_quilometragem === false ||
+    rawKm === undefined ||
+    rawKm === null ||
+    (typeof rawKm === 'string' && rawKm.trim() === '');
+
+  if (!isKmBlank) {
+    const parsedKm = parseNumericInput(rawKm);
+    if (parsedKm === null || parsedKm < 0 || parsedKm > 10_000_000) {
+      return {
+        ok: false,
+        error: 'Informe uma quilometragem válida ou desmarque para ocultar no anúncio.',
+      };
+    }
+    quilometragem = Math.round(parsedKm);
   }
 
   const cidade = typeof input.cidade === 'string' ? input.cidade.trim() : '';
@@ -235,7 +376,7 @@ export function validateAndNormalizeTruckEdit(
     titulo,
     preco: Math.round(preco),
     preco_fipe: precoFipe,
-    quilometragem: Math.round(quilometragem),
+    quilometragem,
     cidade,
     estado,
     descricao,
@@ -243,6 +384,74 @@ export function validateAndNormalizeTruckEdit(
     abaixo_fipe: Boolean(input.abaixo_fipe),
     ...negotiationState,
   };
+
+  if (input.marca !== undefined) {
+    updates.marca = cleanSpecString(input.marca) || originalTruck.marca;
+  }
+  if (input.modelo !== undefined) {
+    updates.modelo = cleanSpecString(input.modelo) || originalTruck.modelo;
+  }
+  if (
+    input.perfil !== undefined &&
+    (VALID_VEHICLE_CATEGORIES as readonly string[]).includes(input.perfil)
+  ) {
+    updates.perfil = input.perfil;
+  }
+  if (input.ano_fabricacao !== undefined) {
+    const parsedAnoFab = parseNumericInput(input.ano_fabricacao);
+    if (parsedAnoFab !== null && parsedAnoFab >= 1950 && parsedAnoFab <= 2035) {
+      updates.ano_fabricacao = Math.round(parsedAnoFab);
+    }
+  }
+  if (input.ano_modelo !== undefined) {
+    const parsedAnoMod = parseNumericInput(input.ano_modelo);
+    if (parsedAnoMod !== null && parsedAnoMod >= 1950 && parsedAnoMod <= 2035) {
+      updates.ano_modelo = Math.round(parsedAnoMod);
+    }
+  }
+  if (input.tracao !== undefined) {
+    updates.tracao = cleanSpecString(input.tracao);
+  }
+  if (input.cambio !== undefined) {
+    updates.cambio = cleanSpecString(input.cambio);
+  }
+  if (input.motor !== undefined) {
+    updates.motor = cleanSpecString(input.motor);
+  }
+  if (input.carroceria !== undefined) {
+    updates.carroceria = cleanSpecString(input.carroceria);
+  }
+  if (input.combustivel !== undefined) {
+    updates.combustivel = cleanSpecString(input.combustivel);
+  }
+  if (input.cor !== undefined) {
+    updates.cor = cleanSpecString(input.cor);
+  }
+  if (Array.isArray(input.imagens)) {
+    const validImgs = input.imagens
+      .map((img, idx) => {
+        if (typeof img === 'string') {
+          const url = img.trim();
+          return url
+            ? { id: `img-${idx + 1}`, image_url: url, principal: idx === 0, ordem: idx + 1 }
+            : null;
+        }
+        if (img && typeof img.image_url === 'string' && img.image_url.trim().length > 0) {
+          return {
+            id: img.id || `img-${idx + 1}`,
+            image_url: img.image_url.trim(),
+            principal: Boolean(img.principal),
+            ordem: idx + 1,
+          };
+        }
+        return null;
+      })
+      .filter((img): img is NonNullable<typeof img> => img !== null);
+    if (validImgs.length > 0 && !validImgs.some((img) => img.principal)) {
+      validImgs[0].principal = true;
+    }
+    updates.imagens = validImgs;
+  }
 
   if (options?.allowAdminFlags) {
     updates.destaque =
@@ -253,3 +462,4 @@ export function validateAndNormalizeTruckEdit(
 
   return { ok: true, updates };
 }
+

@@ -281,7 +281,7 @@ export function buildFinancingWhatsAppSummary(
     `• ${installmentLine}`,
     `• Total final estimado: ${formatBRL(result.grandTotalCost)}`,
     '',
-    '_Simulação estimativa sujeita à análise de crédito e aprovação bancária._',
+    '_Simulação meramente estimativa. A plataforma Caminhões à Venda não concede crédito nem garante aprovação bancária; consulte diretamente instituições financeiras._',
     sitePhone ? `Atendimento: ${sitePhone}` : null,
   ]
     .filter((line): line is string => line !== null)

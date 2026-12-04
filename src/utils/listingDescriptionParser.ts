@@ -1,4 +1,11 @@
 import type { CategoriaVeiculo } from '../types';
+import {
+  ALL_CAMBIO_OPTIONS,
+  ALL_CARROCERIA_OPTIONS,
+  ALL_COMBUSTIVEL_OPTIONS,
+  ALL_TRACAO_OPTIONS,
+  VALID_VEHICLE_CATEGORIES,
+} from '../data/vehicleCatalog';
 
 export interface ParsedListingFields {
   perfil?: CategoriaVeiculo;
@@ -56,52 +63,13 @@ export const ALL_BRAZIL_UFS: ReadonlyArray<{ uf: string; name: string }> = [
 
 export const VALID_UF_SET = new Set(ALL_BRAZIL_UFS.map((item) => item.uf));
 
-export const CARROCERIA_OPTIONS: readonly string[] = [
-  'Cavalo Mecânico',
-  'Baú',
-  'Baú Frigorífico',
-  'Sider',
-  'Graneleiro',
-  'Caçamba Basculante',
-  'Prancha',
-  'Tanque',
-  'Carreta 3 Eixos',
-  'Bitrem',
-  'Rodotrem',
-  'Chassi',
-  'Carroceria Madeira',
-  'Guincho / Munck',
-  'Boiadeiro',
-  'Florestal',
-  'Máquina Pesada',
-  'Peça / Componente',
-];
+export const CARROCERIA_OPTIONS: readonly string[] = ALL_CARROCERIA_OPTIONS;
 
-export const TRACAO_OPTIONS: readonly string[] = [
-  '4x2',
-  '6x2',
-  '6x4',
-  '8x2',
-  '8x4',
-  '4x4',
-  'Não se aplica',
-];
+export const TRACAO_OPTIONS: readonly string[] = ALL_TRACAO_OPTIONS;
 
-export const CAMBIO_OPTIONS: readonly string[] = [
-  'Automático',
-  'Automatizado',
-  'Manual',
-  'Não se aplica',
-];
+export const CAMBIO_OPTIONS: readonly string[] = ALL_CAMBIO_OPTIONS;
 
-export const COMBUSTIVEL_OPTIONS: readonly string[] = [
-  'Diesel S10',
-  'Diesel',
-  'Elétrico',
-  'GNV / Biometano',
-  'Flex',
-  'Não se aplica',
-];
+export const COMBUSTIVEL_OPTIONS: readonly string[] = ALL_COMBUSTIVEL_OPTIONS;
 
 export const FIELD_LABELS_PT: Record<keyof ParsedListingFields, string> = {
   perfil: 'Categoria',
@@ -158,6 +126,19 @@ const BRAND_PATTERNS: BrandPattern[] = [
   { canonical: 'XCMG', regex: /\bxcmg\b/i, defaultPerfil: 'maquinas' },
   { canonical: 'Sany', regex: /\bsany\b/i, defaultPerfil: 'maquinas' },
   { canonical: 'Bobcat', regex: /\bbobcat\b/i, defaultPerfil: 'maquinas' },
+  { canonical: 'Marcopolo', regex: /\b(?:marcopolo|volare)\b/i, defaultPerfil: 'onibus' },
+  { canonical: 'Comil', regex: /\bcomil\b/i, defaultPerfil: 'onibus' },
+  { canonical: 'Caio', regex: /\bcaio\b/i, defaultPerfil: 'onibus' },
+  { canonical: 'Mascarello', regex: /\bmascarello\b/i, defaultPerfil: 'onibus' },
+  { canonical: 'Irizar', regex: /\birizar\b/i, defaultPerfil: 'onibus' },
+  { canonical: 'Renault', regex: /\brenault\b/i, defaultPerfil: 'utilitarios' },
+  { canonical: 'Fiat', regex: /\bfiat\b/i, defaultPerfil: 'utilitarios' },
+  { canonical: 'Kia', regex: /\bkia\b/i, defaultPerfil: 'utilitarios' },
+  { canonical: 'Massey Ferguson', regex: /\bmassey\s+ferguson\b/i, defaultPerfil: 'agricola' },
+  { canonical: 'Valtra', regex: /\bvaltra\b/i, defaultPerfil: 'agricola' },
+  { canonical: 'Case IH', regex: /\bcase\s+ih\b/i, defaultPerfil: 'agricola' },
+  { canonical: 'Jacto', regex: /\bjacto\b/i, defaultPerfil: 'agricola' },
+  { canonical: 'Stara', regex: /\bstara\b/i, defaultPerfil: 'agricola' },
 ];
 
 // Well-known Brazilian heavy-transport hubs -> automatic UF inference if UF is omitted
@@ -279,6 +260,27 @@ function extractPerfil(text: string, brandDefault?: CategoriaVeiculo): Categoria
     )
   ) {
     return 'implementos';
+  }
+  if (
+    /\b(onibus|micro[\s-]*onibus|rodoviario|double\s*decker|paradiso|viaggio|torino|volare)\b/.test(
+      lower
+    )
+  ) {
+    return 'onibus';
+  }
+  if (
+    /\b(colheitadeira|pulverizador|plantadeira|trator\s*agricola|uniport|massey\s*ferguson|valtra)\b/.test(
+      lower
+    )
+  ) {
+    return 'agricola';
+  }
+  if (
+    /\b(sprinter|ducato|master\s*furgao|transit|bongo|van\s*furgao|van\s*passageiros|utilitario)\b/.test(
+      lower
+    )
+  ) {
+    return 'utilitarios';
   }
   if (
     /\b(caminhao|cavalo\s*mecanico|trucado|bitruck|toco|3\/4|vuc|actros|atego|axor|accelo|constellation|delivery|meteor|fh\s*\d|fm\s*\d|vm\s*\d|r\s*\d{3}|s\s*\d{3}|g\s*\d{3}|p\s*\d{3}|hi[\s-]*way|s[\s-]*way|tector|stralis|cargo|xf\s*\d|cf\s*\d)\b/.test(
@@ -677,7 +679,7 @@ export function parseListingDescription(rawText: string): ListingParseResult {
 
 export function sanitizeExtractedListingFields(raw: Record<string, unknown>): ParsedListingFields {
   const fields: ParsedListingFields = {};
-  const validPerfis: CategoriaVeiculo[] = ['caminhoes', 'carretas', 'implementos', 'maquinas', 'pecas'];
+  const validPerfis: readonly CategoriaVeiculo[] = VALID_VEHICLE_CATEGORIES;
 
   if (typeof raw.perfil === 'string' && validPerfis.includes(raw.perfil as CategoriaVeiculo)) {
     fields.perfil = raw.perfil as CategoriaVeiculo;

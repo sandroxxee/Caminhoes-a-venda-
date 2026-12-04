@@ -135,7 +135,7 @@ Todas as rotas administrativas exigem perfil `admin`. O hub principal (`src/page
 | `/admin/pendentes` | `AdminPendentes` | Fila de moderação para aprovar ou reprovar anúncios com motivo. |
 | `/admin/anuncios` | `AdminToolsPages` (`AdminAnunciosPage`) | Gestão completa do catálogo: filtro por status/texto, **edição completa via `EditTruckModal`**, alternar **Reservado/Disponível**, Destaque, Verificado, Abaixo da FIPE, Aprovar, Reprovar, excluir, gerar Carta Bancária e exportar ficha PDF individual ou Catálogo PDF completo. |
 | `/admin/publicidade` | `AdminPublicidade` | **Central de Publicidade & AdSense**: Gestão integrada de monetização com **Google AdSense** (5 slots visuais configuráveis, modo produção/simulação, controle de publisher `ca-pub-*` e respeito a cookies LGPD), catálogo de veículos com atalhos criativos, **Inteligência de Tráfego Pago** (`PaidAdsIntelligencePanel.tsx`: Meta Ads, Google Ads, YouTube Ads, TikTok Ads com estimativa de CPC/CPM e gerador de UTMs) e inspetor em tempo real de blocos de anúncios (`SlotPreviewInspector.tsx`). |
-| `/admin/divulgacao` | `AdminDivulgacao` | **Divulgação em Massa**: seleção múltipla de veículos, geração de listas WhatsApp por segmento, geração de texto com IA, Newsletter HTML, exportação CSV de estoque e contatos, **Banner Promocional Global** no topo do portal, painel de canais extras (`ExtraMassSharePanel.tsx`: Telegram, LinkedIn, X, SMS, Vitrine QR Code, Portais Externos e Cartão OG) e histórico de campanhas. |
+| `/admin/divulgacao` | `AdminDivulgacao` | **Central de Divulgação Multicanal**: Seletor multicanal de posicionamentos (Facebook Feed/Stories/Reels/Marketplace, Instagram Feed/Stories/Reels, YouTube Vídeo/Shorts, Google Ads Pesquisa/Display/Demand Gen/PMax, Classificados Mercado Livre MLB1743/OLX/Webmotors, WhatsApp Comercial/Chat/Status, TikTok, Kwai, Telegram e E-mail), painel de inspeção de formato dinâmico, área segura, cópias de trabalho com fotos originais em 2x supersampling, fila independente de distribuição, campanhas pagas com autorização explícita e histórico auditável. |
 | `/admin/carta-avaliacao` | `AdminCartaAvaliacao` | **Carta de Avaliação Bancária & PDF** (`src/utils/bankValuation.ts`): emissão e histórico de laudos técnicos bancários (FIPE, valor de mercado, liquidação, vistoria, impressão A4 e PDF) + gerador de catálogo PDF, Recibo e Contrato. |
 | `/admin/usuarios` | `AdminToolsPages` (`AdminUsuariosPage`) | Gestão de contas: troca de perfil (`comprador`, `vendedor`, `revenda`, `admin`) e ativação/bloqueio de usuários. |
 | `/admin/revendas` | `PartnerDirectoryPage` | Visualização e acesso ao diretório de revendas parceiras. |
@@ -249,6 +249,20 @@ A **Central de Publicidade & AdSense** (`src/pages/AdminPublicidade.tsx`, `src/u
   - Montagem automática de links rastreados com `utm_source`, `utm_medium`, `utm_campaign`, `utm_term` e `utm_content` específicos para cada veículo anunciado.
 - **Gerador Multimodal de Textos e Roteiros por IA**:
   - Analisa os dados reais do caminhão (marca, modelo, tração, eixos, motor, FIPE, preço e localização) para produzir títulos de alto CTR, textos persuasivos de venda direta (*copywriting*), ganchos para os primeiros 3 segundos de vídeo e chamadas para ação (CTAs).
+
+### 3. Central Oficial de Divulgação Multicanal & Meta Suite (`/admin/divulgacao`)
+O sistema integra uma central de distribuição e contas conectadas de nível de produção (`src/components/MultichannelDistributionHub.tsx`, `src/utils/multichannelEngine.ts`, `src/utils/multichannelServerHandler.ts`, `src/utils/metaCrypto.ts`):
+- **Fonte Única de Dados**: Seleciona veículos aprovados do estoque e adapta automaticamente fotos, título, ficha técnica, preço e links sem redigitação de informações.
+- **14 Posicionamentos Independentes**: Módulos desacoplados para Meta Ads (Feed/Stories/Reels), Facebook Pages (Feed, Stories, Reels), Instagram Profissional (Feed, Stories, Reels), YouTube & YouTube Shorts, Google Ads (Search, Display, Demand Gen, Performance Max), Mercado Livre Veículos (Classificados MLB1743) e WhatsApp Comercial.
+- **Central Oficial de Integrações Meta**:
+  - **Facebook Pages API**: Publicação nativa de fotos, vídeos e posts de feed em Páginas gerenciadas (`/{page_id}/photos`, `/{page_id}/feed`), com seletor dinâmico de página ativa (`select_page`).
+  - **Instagram Graph API**: Publicação profissional em contêineres de mídia em 2 etapas (`POST /{ig_user_id}/media` -> `POST /{ig_user_id}/media_publish`).
+  - **WhatsApp Business Cloud API**: Envio de mensagens comerciais e notificações autorizadas via endpoint oficial `/{phone_number_id}/messages`.
+  - **Meta Ads (Marketing API v20.0)**: Gestão de campanhas patrocinadas com confirmação explícita do administrador.
+- **Segurança de Tokens no Backend (AES-256-GCM)**: Tokens de longa duração (60 dias) e credenciais são criptografados com chave derivada SHA-256 e IV de 12 bytes em repouso no arquivo `data/multichannel-store.json`. O navegador cliente nunca tem acesso a credenciais brutas.
+- **Validação e Renovação de Tokens**: Teste de conexão em tempo real (`test_connection`) com medição de latência na Graph API e renovação de tokens de 60 dias (`grant_type=fb_exchange_token`).
+- **Fila de Tarefas & 8 Status Obrigatórios**: Preparando, Aguardando aprovação, Pronto para publicar, Publicado, Em análise, Reprovado, Pausado e Erro de integração, com controle estrito de duplicidade e retentativas seguras (máx. 3).
+- **Publicação Manual Assistida**: Quando a conta oficial não possuir credenciais ou autorização externa ativa, a plataforma prepara o pacote completo (artes, títulos formatados, UTMs e JSON oficial) e registra confirmação do operador com identificador `ASSISTED-OPERADOR-...` sem simular chamadas de API inexistentes.
 
 ---
 

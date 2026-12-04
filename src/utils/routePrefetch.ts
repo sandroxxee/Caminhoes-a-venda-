@@ -65,7 +65,6 @@ export const routeLoaders = {
   listings: () => import('../pages/ListingsPage'),
   detail: () => import('../pages/DetailModalOrPage'),
   publish: () => import('../pages/PublishPage'),
-  'video-studio': () => import('../pages/VideoStudioPage'),
   planos: () => import('../pages/PlanosPage'),
   map: () => import('../pages/MapPage'),
   partners: () => import('../pages/PartnerDirectoryPage'),
@@ -73,7 +72,6 @@ export const routeLoaders = {
   register: () => import('../pages/RegisterPage'),
   panel: () => import('../pages/PanelPage'),
   'panel-anuncios': () => import('../pages/PanelAnunciosPage'),
-  'panel-artes': () => import('../pages/PanelCreativeStudioPage'),
   'panel-estudio-ia': () => import('../pages/PanelAiImageLabPage'),
   'panel-mensagens': () => import('../pages/PanelMensagensPage'),
   'panel-favoritos': () => import('../pages/PanelFavoritosPage'),
@@ -84,7 +82,6 @@ export const routeLoaders = {
   'admin-divulgacao': () => import('../pages/AdminDivulgacao'),
   'admin-publicidade': () => import('../pages/AdminPublicidade'),
   'admin-carta-avaliacao': () => import('../pages/AdminCartaAvaliacao'),
-  'admin-guia-video': () => import('../pages/AdminVideoGuide'),
   'admin-tools': () => import('../pages/AdminToolsPages'),
   institutional: () => import('../pages/InstitutionalPage'),
 } as const;
@@ -166,7 +163,7 @@ export function createEmptyRouteClickHistory(nowMs = Date.now()): RouteClickHist
 }
 
 function isValidRouteChunkKey(key: string): key is RouteChunkKey {
-  return Object.prototype.hasOwnProperty.call(routeLoaders, key);
+  return Object.prototype.hasOwnProperty.call(BASE_ROUTE_WEIGHTS, key);
 }
 
 /**
@@ -523,7 +520,7 @@ export function prefetchChunkByKey(
     injectBrowserPrefetchHint(href, priority);
   }
 
-  const loader = routeLoaders[key];
+  const loader = (routeLoaders as Partial<Record<RouteChunkKey, () => Promise<unknown>>>)[key];
   if (loader) {
     loader().catch(() => {
       // Allow retry if transient network error occurs
@@ -584,7 +581,7 @@ export function scheduleIdleRoutePrefetch(
       if (href) {
         injectBrowserPrefetchHint(href, priority);
       }
-      const loader = routeLoaders[key];
+      const loader = (routeLoaders as Partial<Record<RouteChunkKey, () => Promise<unknown>>>)[key];
       return loader
         ? loader().catch(() => {
             prefetchedChunks.delete(key);

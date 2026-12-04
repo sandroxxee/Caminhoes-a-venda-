@@ -139,3 +139,20 @@ test('buildLightweightCatalogSnapshot caps items, images per item, and long desc
   assert.equal(snapshot[0].descricao.length, 401);
   assert.ok(snapshot[0].descricao.endsWith('…'));
 });
+
+test('SwrCache bounds memory with maxEntries LRU eviction and pruneExpired', () => {
+  const cache = new SwrCache<string>({ freshTtlMs: 500, staleTtlMs: 1000, maxEntries: 2 });
+  cache.set('k1', 'v1', 1000);
+  cache.set('k2', 'v2', 1000);
+  // Touch k1 so k2 is evicted when k3 arrives
+  assert.equal(cache.getEntry('k1', 1100)?.value, 'v1');
+  cache.set('k3', 'v3', 1100);
+
+  assert.equal(cache.size, 2);
+  assert.equal(cache.getEntry('k2', 1100), null);
+  assert.equal(cache.getEntry('k1', 1100)?.value, 'v1');
+  assert.equal(cache.getEntry('k3', 1100)?.value, 'v3');
+
+  assert.equal(cache.pruneExpired(2500), 2);
+  assert.equal(cache.size, 0);
+});

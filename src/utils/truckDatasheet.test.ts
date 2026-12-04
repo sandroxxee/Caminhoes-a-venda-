@@ -2,13 +2,19 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { TruckItem } from '../types';
 import {
+  applyTitleCase,
   buildTruckDatasheetFilename,
   buildTruckDatasheetModel,
   buildTruckListingUrl,
+  buildWhatsappContactUrl,
   formatWhatsappDisplay,
   generateTruckQrCodeDataUrl,
   orderTruckPhotosForDatasheet,
+  resolveDatasheetTypography,
+  sanitizePdfText,
 } from './truckDatasheet';
+import { computePhotoShowcaseLayout } from './pdfDatasheetTheme';
+import { buildTruckListingPdfDoc } from './pdfDocuments';
 
 const sampleTruck: TruckItem = {
   id: 'truck-actros-2651',
@@ -72,7 +78,7 @@ test('orderTruckPhotosForDatasheet puts principal photo first and deduplicates U
   assert.deepEqual(subset, ['/img/cabin.jpg', '/img/front.jpg']);
 });
 
-test('buildTruckDatasheetModel computes specs, FIPE savings, photos and URLs accurately', () => {
+test('buildTruckDatasheetModel computes specs, icons, FIPE savings and editable fields accurately', () => {
   const model = buildTruckDatasheetModel(
     sampleTruck,
     { phone: '(11) 99999-0001', email: 'contato@caminhoesavenda.com' },
@@ -90,8 +96,114 @@ test('buildTruckDatasheetModel computes specs, FIPE savings, photos and URLs acc
   assert.equal(model.fipeDiscountPercent, 9);
   assert.equal(model.sellerDisplayName, 'Paraná Pesados Ltda');
   assert.equal(model.sellerDisplayPhone, '(41) 99988-7766');
+  assert.equal(model.whatsappContactUrl, 'https://wa.me/5541999887766');
+  assert.equal(model.headerTitle, 'Ficha Técnica do Veículo');
+  assert.equal(model.vehicleTitle, sampleTruck.titulo);
+  assert.equal(model.vehicleDescription, sampleTruck.descricao);
+  assert.deepEqual(model.typography, {
+    fontFamily: 'site',
+    fontScale: 'padrao',
+    titleCase: 'normal',
+    themeMode: 'claro',
+  });
   assert.equal(model.specRows.length, 6);
-  assert.ok(model.specRows.some((row) => row[2] === 'Motor / Potência' && row[3] === 'OM 460 510cv'));
+  assert.equal(model.specItems.length, 12);
+  assert.equal(model.quickHighlights.length, 4);
+  assert.ok(model.badgeItems.some((b) => b.icon === 'shieldCheck' && b.label === 'Cadastro Conferido'));
+  assert.ok(model.specItems.some((item) => item.icon === 'zap' && item.value === 'OM 460 510cv'));
+});
+
+test('buildTruckDatasheetModel applies custom typography, dark theme and editable PDF texts', () => {
+  const model = buildTruckDatasheetModel(
+    sampleTruck,
+    { phone: '(11) 99999-0001', email: 'contato@caminhoesavenda.com' },
+    {
+      customHeaderTitle: 'Proposta de Frota',
+      customTitle: 'Actros 2651 Pronto para Rodar',
+      customDescription: 'Manutenção preventiva em dia com laudo cautelar.',
+      fontFamily: 'times',
+      fontScale: 'grande',
+      titleCase: 'maiusculas',
+      themeMode: 'escuro',
+    }
+  );
+
+  assert.equal(model.headerTitle, 'PROPOSTA DE FROTA');
+  assert.equal(model.vehicleTitle, 'ACTROS 2651 PRONTO PARA RODAR');
+  assert.equal(model.vehicleDescription, 'Manutenção preventiva em dia com laudo cautelar.');
+  assert.deepEqual(model.typography, {
+    fontFamily: 'times',
+    fontScale: 'grande',
+    titleCase: 'maiusculas',
+    themeMode: 'escuro',
+  });
+  assert.equal(
+    model.filename,
+    'ficha-tecnica-actros-2651-pronto-para-rodar-truck-actros-2651.pdf'
+  );
+});
+
+test('sanitizePdfText strips emojis and normalizes punctuation while preserving Portuguese accents', () => {
+  const raw = '🚛 Caminhão “Actros” — revisão ok ✅ • ótimo estado… 🔥';
+  const clean = sanitizePdfText(raw);
+  assert.equal(clean, 'Caminhão "Actros" - revisão ok - ótimo estado...');
+});
+
+test('resolveDatasheetTypography and applyTitleCase handle defaults and uppercase pt-BR', () => {
+  assert.deepEqual(resolveDatasheetTypography(), {
+    fontFamily: 'site',
+    fontScale: 'padrao',
+    titleCase: 'normal',
+    themeMode: 'claro',
+  });
+  assert.deepEqual(
+    resolveDatasheetTypography({
+      fontFamily: 'courier',
+      fontScale: 'compacta',
+      titleCase: 'maiusculas',
+      themeMode: 'escuro',
+    }),
+    {
+      fontFamily: 'courier',
+      fontScale: 'compacta',
+      titleCase: 'maiusculas',
+      themeMode: 'escuro',
+    }
+  );
+  assert.equal(applyTitleCase('Especificações Técnicas', 'maiusculas'), 'ESPECIFICAÇÕES TÉCNICAS');
+  assert.equal(applyTitleCase('Especificações Técnicas', 'normal'), 'Especificações Técnicas');
+});
+
+test('computePhotoShowcaseLayout produces natural photographic bounds within content width for 1..5 photos', () => {
+  const margin = 14;
+  const contentW = 182;
+
+  for (let count = 1; count <= 5; count++) {
+    const layout = computePhotoShowcaseLayout(count, margin, 60, contentW, 70);
+    assert.equal(layout.slots.length, count);
+    assert.ok(layout.totalHeight > 50 && layout.totalHeight <= 76);
+
+    for (const slot of layout.slots) {
+      assert.ok(slot.x >= margin - 0.01);
+      assert.ok(slot.x + slot.w <= margin + contentW + 0.1);
+      assert.ok(slot.aspectRatio >= 0.95 && slot.aspectRatio <= 2.15);
+    }
+
+    if (count === 1) {
+      assert.ok(layout.highlightPanel !== null);
+    } else {
+      assert.equal(layout.highlightPanel, null);
+    }
+  }
+});
+
+test('buildWhatsappContactUrl creates WhatsApp-only contact link without listing URLs', () => {
+  const wa = buildWhatsappContactUrl('(41) 99988-7766');
+  assert.equal(wa, 'https://wa.me/5541999887766');
+  assert.ok(!wa?.includes('/caminhoes/'));
+  assert.equal(buildWhatsappContactUrl('5541999887766'), 'https://wa.me/5541999887766');
+  assert.equal(buildWhatsappContactUrl('123'), null);
+  assert.equal(buildWhatsappContactUrl(''), null);
 });
 
 test('buildTruckDatasheetFilename generates clean slugged PDF filename', () => {
@@ -106,10 +218,33 @@ test('formatWhatsappDisplay formats Brazilian phone numbers cleanly', () => {
   assert.equal(formatWhatsappDisplay('19988776655'), '(19) 98877-6655');
 });
 
-test('generateTruckQrCodeDataUrl produces valid base64 PNG QR code for listing URL', async () => {
-  const url = buildTruckListingUrl(sampleTruck.id, 'https://caminhoesavenda.com');
-  const qr = await generateTruckQrCodeDataUrl(url, 240);
+test('generateTruckQrCodeDataUrl produces valid base64 PNG QR code for WhatsApp contact URL', async () => {
+  const waUrl = buildWhatsappContactUrl(sampleTruck.whatsapp);
+  assert.ok(waUrl);
+  const qr = await generateTruckQrCodeDataUrl(waUrl, 200);
   assert.ok(qr);
   assert.ok(qr.startsWith('data:image/png;base64,'));
   assert.ok(qr.length > 200);
+});
+
+test('buildTruckListingPdfDoc embeds official site fonts, fits standard listing on 1 page and omits listing links', async () => {
+  const built = await buildTruckListingPdfDoc(
+    sampleTruck,
+    { phone: '(11) 99999-0001', email: 'contato@caminhoesavenda.com' },
+    {
+      sellerName: 'Paraná Pesados Ltda',
+      fontFamily: 'site',
+      themeMode: 'claro',
+      includeWhatsappQr: true,
+      customNotes: 'Aceita caminhão na troca mediante avaliação presencial.',
+    }
+  );
+
+  assert.equal(built.isSiteFontEmbedded, true);
+  assert.equal(built.pageCount, 1);
+
+  // Verify raw PDF bytes do NOT contain any direct listing URL or clickable URI link to /caminhoes/
+  const rawPdfText = Buffer.from(built.doc.output('arraybuffer')).toString('latin1');
+  assert.ok(!rawPdfText.includes('/caminhoes/truck-actros-2651'));
+  assert.ok(!rawPdfText.includes('caminhoesavenda.com/caminhoes'));
 });

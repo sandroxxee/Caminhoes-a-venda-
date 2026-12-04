@@ -102,7 +102,7 @@
 | `AdminCartaAvaliacao.tsx` | Laudos bancários, catálogo, recibos e contratos em PDF. |
 | `AdminDashboard.tsx` | Hub do admin com KPIs e 16 módulos. |
 | `AdminDesenvolvedor.tsx` | Checklist de produção, status de serviços e importador Supabase. |
-| `AdminDivulgacao.tsx` | Divulgação em massa, banner global, newsletter e canais extras. |
+| `AdminDivulgacao.tsx` | Central de Divulgação Multicanal, seletor de posicionamentos, banner global, newsletter e canais. |
 | `AdminPendentes.tsx` | Fila de moderação de anúncios. |
 | `AdminPublicidade.tsx` | AdSense, tráfego pago, UTMs e inspeção de slots. |
 | `AdminToolsPages.tsx` | Anúncios, usuários, métricas, aparência e segurança. |

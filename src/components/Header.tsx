@@ -1,7 +1,22 @@
-import React, { useState, memo } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo, memo } from 'react';
 import { useApp } from '../context/AppContext';
 import type { AccessMode } from '../types';
-import { Phone, Mail, Menu, X, LogOut, UserPlus, LogIn, ShieldCheck, Sun, Moon } from 'lucide-react';
+import {
+  Phone,
+  Mail,
+  Menu,
+  X,
+  LogOut,
+  UserPlus,
+  LogIn,
+  ShieldCheck,
+  Sun,
+  Moon,
+  ArrowLeft,
+  Bell,
+  Clock,
+  MessageSquare,
+} from 'lucide-react';
 import {
   Icon3DHome,
   Icon3DAnnounce,
@@ -14,8 +29,12 @@ import {
   Icon3DCreditCard,
   Icon3DMap,
   Icon3DSparklesAI,
+  Icon3DChat,
+  Icon3DClock,
 } from './Icons3D';
 import { PWAInstallButton } from './PWAInstallButton';
+import { countUnreadMessagesForUser } from '../utils/savedSearchAndChat';
+import { buildUserNotifications, countUnreadUserNotifications } from '../utils/userNotifications';
 
 export const BrandTruckGraphic: React.FC<{ className?: string }> = memo(
   ({ className = 'w-16 h-12' }) => {
@@ -38,13 +57,21 @@ export const BrandTruckGraphic: React.FC<{ className?: string }> = memo(
 export const Header: React.FC = memo(() => {
   const {
     currentUser,
+    users,
     accessMode,
     permissions,
     switchRole,
     logout,
     favorites,
+    trucks,
+    chatMessages,
+    priceAlerts,
     unreadPriceAlertsCount,
     navigate,
+    goBack,
+    canGoBack,
+    backDestination,
+    currentRouteLabel,
     prefetch,
     activeRoute,
     siteSettings,
@@ -52,20 +79,98 @@ export const Header: React.FC = memo(() => {
     toggleTheme,
   } = useApp();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const drawerTouchStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const unreadMessagesCount = useMemo(
+    () => countUnreadMessagesForUser(chatMessages, currentUser?.id),
+    [chatMessages, currentUser?.id]
+  );
+
+  const unreadNotificationsCount = useMemo(() => {
+    if (!currentUser) return 0;
+    const list = buildUserNotifications({
+      currentUser,
+      chatMessages,
+      priceAlerts,
+      trucks,
+      users,
+    });
+    return countUnreadUserNotifications(list);
+  }, [currentUser, chatMessages, priceAlerts, trucks, users]);
+
+  const openMobileMenu = useCallback(() => {
+    setMobileMenuOpen(true);
+    if (typeof window !== 'undefined') {
+      const currentState = window.history.state as { cvMobileMenu?: boolean } | null;
+      if (!currentState?.cvMobileMenu) {
+        window.history.pushState(
+          { ...(currentState && typeof currentState === 'object' ? currentState : {}), cvMobileMenu: true },
+          '',
+          window.location.pathname + window.location.search
+        );
+      }
+    }
+  }, []);
+
+  const closeMobileMenu = useCallback((options?: { skipHistoryPop?: boolean }) => {
+    setMobileMenuOpen(false);
+    if (!options?.skipHistoryPop && typeof window !== 'undefined') {
+      const currentState = window.history.state as { cvMobileMenu?: boolean } | null;
+      if (currentState?.cvMobileMenu) {
+        window.history.back();
+      }
+    }
+  }, []);
+
+  // Close mobile drawer when browser Back button is pressed or Escape is pressed
+  useEffect(() => {
+    if (!mobileMenuOpen || typeof window === 'undefined') return;
+
+    const handlePopState = () => {
+      setMobileMenuOpen(false);
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeMobileMenu();
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [mobileMenuOpen, closeMobileMenu]);
 
   const cleanRoute = activeRoute.split('?')[0];
+  const queryParams = useMemo(() => {
+    const queryStr = activeRoute.includes('?') ? activeRoute.split('?')[1] : '';
+    return new URLSearchParams(queryStr);
+  }, [activeRoute]);
+  const panelTabParam = queryParams.get('aba')?.toLowerCase() || '';
+
   const isHome = cleanRoute === '/';
   const isCatalog = cleanRoute === '/caminhoes';
   const isPartners = cleanRoute === '/parcerias/revendas';
   const isPublish = cleanRoute === '/anunciar';
   const isFavorites = cleanRoute === '/painel/favoritos';
+  const isMessages = cleanRoute === '/painel/mensagens';
+  const isNotifications = cleanRoute === '/painel' && panelTabParam === 'notificacoes';
+  const isRecentListings =
+    (cleanRoute === '/caminhoes' && queryParams.get('sort') === 'recente') ||
+    (cleanRoute === '/painel' && panelTabParam === 'ultimos');
   const isLogin = cleanRoute === '/login';
-  const isPanel = (cleanRoute.startsWith('/painel') && !isFavorites && cleanRoute !== '/painel/artes') || cleanRoute === '/animar-video';
-  const isCreativeStudio = cleanRoute === '/painel/artes';
+  const isPanel =
+    cleanRoute.startsWith('/painel') &&
+    !isFavorites &&
+    !isMessages &&
+    !isNotifications;
   const isAdmin = cleanRoute.startsWith('/admin');
 
   const navItemClass = (active: boolean, gold = false) =>
-    `btn-modern-nav ${gold ? 'btn-modern-nav-gold' : ''} relative flex flex-col items-center justify-center min-w-[74px] xl:min-w-[82px] h-[60px] px-3 rounded-xl text-[12px] font-bold tracking-wide cursor-pointer group shrink-0 ${
+    `btn-modern-nav ${gold ? 'btn-modern-nav-gold' : ''} relative flex flex-col items-center justify-center min-w-[68px] xl:min-w-[78px] h-[60px] px-2.5 xl:px-3 rounded-xl text-[11px] xl:text-[12px] font-bold tracking-wide cursor-pointer group shrink-0 ${
       active
         ? 'bg-blue-50 text-[#1d4ed8] dark:bg-gradient-to-b dark:from-[#1d4ed8]/90 dark:to-[#1e3a8a]/90 dark:text-white dark:shadow-[0_4px_18px_rgba(37,99,235,0.45)]'
         : gold
@@ -191,27 +296,54 @@ export const Header: React.FC = memo(() => {
       {/* Main Navigation Row */}
       <div className="site-container py-2.5">
         <div className="flex items-center justify-between gap-2 sm:gap-4">
-          {/* Brand Logo */}
-          <button
-            type="button"
-            onClick={() => navigate('/')}
-            className="flex items-center gap-2 sm:gap-3 text-left group min-w-0 shrink focus:outline-none cursor-pointer"
-          >
-            <div className="icon-3d-stage w-12 h-10 sm:w-20 sm:h-14 px-1 sm:px-1.5 shrink-0">
-              <BrandTruckGraphic className="w-10 h-8 sm:w-18 sm:h-13" />
-            </div>
-            <div className="min-w-0">
-              <div className="font-display italic font-black tracking-tight leading-[0.94] text-lg sm:text-[26px] text-slate-900 dark:text-white text-crisp whitespace-nowrap">
-                CAMINHÕES
+          {/* Mobile Sticky Back Button + Brand Logo */}
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink">
+            {!isHome && canGoBack && (
+              <button
+                type="button"
+                data-testid="header-mobile-back-btn"
+                onClick={() => {
+                  if (mobileMenuOpen) {
+                    closeMobileMenu();
+                  } else {
+                    goBack();
+                  }
+                }}
+                aria-label={
+                  mobileMenuOpen
+                    ? 'Fechar menu e voltar'
+                    : `Voltar para ${backDestination?.label || 'página anterior'}`
+                }
+                title={`Voltar para ${backDestination?.label || 'página anterior'}`}
+                className="lg:hidden btn-modern-icon inline-flex items-center justify-center min-w-[40px] min-h-[40px] rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-800 hover:text-[#1d4ed8] border border-slate-200 dark:border-blue-500/30 dark:bg-[#08152e] dark:text-white dark:hover:text-[#38bdf8] shrink-0 cursor-pointer"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                if (mobileMenuOpen) setMobileMenuOpen(false);
+                navigate('/');
+              }}
+              className="flex items-center gap-2 sm:gap-3 text-left group min-w-0 shrink focus:outline-none cursor-pointer"
+            >
+              <div className="icon-3d-stage w-11 h-9 sm:w-20 sm:h-14 px-0.5 sm:px-1.5 shrink-0">
+                <BrandTruckGraphic className="w-9 h-7 sm:w-18 sm:h-13" />
               </div>
-              <div className="font-display italic font-black tracking-tight leading-[0.95] text-lg sm:text-[26px] text-[#1d4ed8] dark:text-[#38bdf8] text-crisp whitespace-nowrap">
-                À VENDA
+              <div className="min-w-0">
+                <div className="font-display italic font-black tracking-tight leading-[0.94] text-base sm:text-[26px] text-slate-900 dark:text-white text-crisp whitespace-nowrap">
+                  CAMINHÕES
+                </div>
+                <div className="font-display italic font-black tracking-tight leading-[0.95] text-base sm:text-[26px] text-[#1d4ed8] dark:text-[#38bdf8] text-crisp whitespace-nowrap">
+                  À VENDA
+                </div>
+                <div className="hidden sm:block text-[11px] sm:text-xs text-slate-600 dark:text-slate-100 font-semibold tracking-wide mt-0.5 whitespace-nowrap text-crisp">
+                  {siteSettings.brandSubtitle}
+                </div>
               </div>
-              <div className="hidden sm:block text-[11px] sm:text-xs text-slate-600 dark:text-slate-100 font-semibold tracking-wide mt-0.5 whitespace-nowrap text-crisp">
-                {siteSettings.brandSubtitle}
-              </div>
-            </div>
-          </button>
+            </button>
+          </div>
 
           {/* Right Action Area: Role-Aware Glass Dock Nav + Primary CTA */}
           <div className="hidden lg:flex items-center gap-3 shrink-0">
@@ -220,142 +352,183 @@ export const Header: React.FC = memo(() => {
               data-testid="desktop-main-nav"
               className="nav-glass-dock flex items-center gap-1 p-1 rounded-2xl"
             >
-              {/* Sempre visível: Início */}
-              <button
-                type="button"
-                onClick={() => navigate('/')}
-                className={navItemClass(isHome)}
-              >
-                <Icon3DHome className="w-8 h-8 mb-0.5" />
-                <span className="text-crisp whitespace-nowrap">Início</span>
-              </button>
+              {/* Visitante: Início, Estoque, Revendas, Entrar | Logado: Últimos Anúncios, Mensagens, Notificações, Favoritos, Painel/Admin */}
+              {!permissions.isAuthenticated ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/')}
+                    className={navItemClass(isHome)}
+                  >
+                    <Icon3DHome className="w-8 h-8 mb-0.5" />
+                    <span className="text-crisp whitespace-nowrap">Início</span>
+                  </button>
 
-              {/* Estoque sempre acessível no menu principal */}
-              <button
-                type="button"
-                data-testid="nav-estoque"
-                onClick={() => navigate('/caminhoes')}
-                onPointerEnter={() => prefetch('/caminhoes')}
-                className={navItemClass(isCatalog)}
-              >
-                <Icon3DCaminhoes className="w-9 h-7 mb-1" />
-                <span className="text-crisp whitespace-nowrap">Estoque</span>
-              </button>
+                  <button
+                    type="button"
+                    data-testid="nav-estoque"
+                    onClick={() => navigate('/caminhoes')}
+                    onPointerEnter={() => prefetch('/caminhoes')}
+                    className={navItemClass(isCatalog)}
+                  >
+                    <Icon3DCaminhoes className="w-9 h-7 mb-1" />
+                    <span className="text-crisp whitespace-nowrap">Anúncios</span>
+                  </button>
 
-              {/* Visitante e Revenda veem Revendas no topo */}
-              {(!permissions.isAuthenticated || permissions.mode === 'revenda') && (
-                <button
-                  type="button"
-                  data-testid="nav-revendas"
-                  onClick={() => navigate('/parcerias/revendas')}
-                  onPointerEnter={() => prefetch('/parcerias/revendas')}
-                  className={navItemClass(isPartners)}
-                >
-                  <Icon3DStore className="w-8 h-8 mb-0.5" />
-                  <span className="text-crisp whitespace-nowrap">Revendas</span>
-                </button>
-              )}
+                  <button
+                    type="button"
+                    data-testid="nav-revendas"
+                    onClick={() => navigate('/parcerias/revendas')}
+                    onPointerEnter={() => prefetch('/parcerias/revendas')}
+                    className={navItemClass(isPartners)}
+                  >
+                    <Icon3DStore className="w-8 h-8 mb-0.5" />
+                    <span className="text-crisp whitespace-nowrap">Revendas</span>
+                  </button>
 
-              {/* Somente usuários logados veem Favoritos e Estúdio de Artes & Reels IA */}
-              {permissions.isAuthenticated && (
-                <button
-                  type="button"
-                  data-testid="nav-artes-reels"
-                  onClick={() => navigate('/painel/artes')}
-                  onPointerEnter={() => prefetch('/painel/artes')}
-                  onFocus={() => prefetch('/painel/artes')}
-                  className={navItemClass(isCreativeStudio)}
-                >
-                  <Icon3DSparklesAI className="w-8 h-8 mb-0.5" />
-                  <span className="text-crisp whitespace-nowrap">Artes IA</span>
-                </button>
-              )}
-
-              {permissions.canUseFavorites && (
-                <button
-                  type="button"
-                  data-testid="nav-favoritos"
-                  onClick={() => navigate('/painel/favoritos')}
-                  onPointerEnter={() => prefetch('/painel/favoritos')}
-                  onFocus={() => prefetch('/painel/favoritos')}
-                  className={navItemClass(isFavorites)}
-                >
-                  <Icon3DFavorites
-                    active={favorites.length > 0}
-                    className="w-8 h-8 mb-0.5"
-                  />
-                  <span className="text-crisp whitespace-nowrap">Favoritos</span>
-                  {favorites.length > 0 && (
-                    <span className="absolute top-1 right-1.5 bg-red-500 text-white text-[10px] min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center font-extrabold shadow tabular-nums">
-                      {favorites.length}
-                    </span>
-                  )}
-                </button>
-              )}
-
-              {/* Botão único de acesso: Admin (para administrador), Painel (demais logados) ou Entrar (visitante) */}
-              {permissions.canAccessAdmin ? (
-                <button
-                  type="button"
-                  data-testid="nav-admin"
-                  title={
-                    unreadPriceAlertsCount > 0
-                      ? `${unreadPriceAlertsCount} alerta(s) de redução de preço`
-                      : undefined
-                  }
-                  onClick={() => navigate('/admin')}
-                  onPointerEnter={() => prefetch('/admin')}
-                  onFocus={() => prefetch('/admin')}
-                  className={navItemClass(isAdmin || isPanel, true)}
-                >
-                  <Icon3DAdminShield className="w-8 h-8 mb-0.5" />
-                  <span className="text-crisp whitespace-nowrap">Admin</span>
-                  {unreadPriceAlertsCount > 0 && (
-                    <span
-                      data-testid="header-price-alerts-badge"
-                      className="absolute top-1 right-1.5 bg-emerald-500 text-white text-[10px] min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center font-extrabold shadow tabular-nums"
-                    >
-                      {unreadPriceAlertsCount}
-                    </span>
-                  )}
-                </button>
-              ) : permissions.isAuthenticated ? (
-                <button
-                  type="button"
-                  data-testid="nav-painel"
-                  title={
-                    unreadPriceAlertsCount > 0
-                      ? `${unreadPriceAlertsCount} alerta(s) de redução de preço`
-                      : undefined
-                  }
-                  onClick={() => navigate('/painel')}
-                  onPointerEnter={() => prefetch('/painel')}
-                  onFocus={() => prefetch('/painel')}
-                  className={navItemClass(isPanel)}
-                >
-                  <Icon3DUser className="w-8 h-8 mb-0.5" />
-                  <span className="text-crisp whitespace-nowrap">Painel</span>
-                  {unreadPriceAlertsCount > 0 && (
-                    <span
-                      data-testid="header-price-alerts-badge"
-                      className="absolute top-1 right-1.5 bg-emerald-500 text-white text-[10px] min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center font-extrabold shadow tabular-nums"
-                    >
-                      {unreadPriceAlertsCount}
-                    </span>
-                  )}
-                </button>
+                  <button
+                    type="button"
+                    data-testid="nav-entrar"
+                    onClick={() => navigate('/login')}
+                    onPointerEnter={() => prefetch('/login')}
+                    onFocus={() => prefetch('/login')}
+                    className={navItemClass(isLogin)}
+                  >
+                    <Icon3DUser className="w-8 h-8 mb-0.5" />
+                    <span className="text-crisp whitespace-nowrap">Entrar</span>
+                  </button>
+                </>
               ) : (
-                <button
-                  type="button"
-                  data-testid="nav-entrar"
-                  onClick={() => navigate('/login')}
-                  onPointerEnter={() => prefetch('/login')}
-                  onFocus={() => prefetch('/login')}
-                  className={navItemClass(isLogin)}
-                >
-                  <Icon3DUser className="w-8 h-8 mb-0.5" />
-                  <span className="text-crisp whitespace-nowrap">Entrar</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/')}
+                    className={navItemClass(isHome)}
+                  >
+                    <Icon3DHome className="w-7 h-7 mb-0.5" />
+                    <span className="text-crisp whitespace-nowrap">Início</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="nav-ultimos-anuncios"
+                    onClick={() => navigate('/caminhoes?sort=recente')}
+                    onPointerEnter={() => prefetch('/caminhoes')}
+                    className={navItemClass(isRecentListings || isCatalog)}
+                  >
+                    <Icon3DClock className="w-7 h-7 mb-0.5" />
+                    <span className="text-crisp whitespace-nowrap">Últimos</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="nav-mensagens"
+                    onClick={() => navigate('/painel/mensagens')}
+                    onPointerEnter={() => prefetch('/painel/mensagens')}
+                    onFocus={() => prefetch('/painel/mensagens')}
+                    className={navItemClass(isMessages)}
+                  >
+                    <Icon3DChat className="w-7 h-7 mb-0.5" />
+                    <span className="text-crisp whitespace-nowrap">Mensagens</span>
+                    {unreadMessagesCount > 0 && (
+                      <span
+                        data-testid="header-messages-badge"
+                        className="absolute top-1 right-1 bg-amber-500 text-slate-950 text-[10px] min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center font-black shadow tabular-nums"
+                      >
+                        {unreadMessagesCount}
+                      </span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="nav-notificacoes"
+                    title={
+                      unreadNotificationsCount > 0
+                        ? `${unreadNotificationsCount} notificação(ões) não lida(s)`
+                        : 'Central de notificações'
+                    }
+                    onClick={() => navigate('/painel?aba=notificacoes')}
+                    onPointerEnter={() => prefetch('/painel')}
+                    onFocus={() => prefetch('/painel')}
+                    className={navItemClass(isNotifications)}
+                  >
+                    <Bell className="w-6 h-6 mb-1 text-[#1877f2] dark:text-[#38bdf8]" />
+                    <span className="text-crisp whitespace-nowrap">Notificações</span>
+                    {unreadNotificationsCount > 0 && (
+                      <span
+                        data-testid="header-notifications-badge"
+                        className="absolute top-1 right-1 bg-emerald-500 text-white text-[10px] min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center font-extrabold shadow tabular-nums"
+                      >
+                        {unreadNotificationsCount}
+                      </span>
+                    )}
+                  </button>
+
+                  {permissions.canUseFavorites && (
+                    <button
+                      type="button"
+                      data-testid="nav-favoritos"
+                      onClick={() => navigate('/painel/favoritos')}
+                      onPointerEnter={() => prefetch('/painel/favoritos')}
+                      onFocus={() => prefetch('/painel/favoritos')}
+                      className={navItemClass(isFavorites)}
+                    >
+                      <Icon3DFavorites
+                        active={favorites.length > 0}
+                        className="w-7 h-7 mb-0.5"
+                      />
+                      <span className="text-crisp whitespace-nowrap">Favoritos</span>
+                      {favorites.length > 0 && (
+                        <span className="absolute top-1 right-1 bg-red-500 text-white text-[10px] min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center font-extrabold shadow tabular-nums">
+                          {favorites.length}
+                        </span>
+                      )}
+                    </button>
+                  )}
+
+                  {permissions.canAccessAdmin ? (
+                    <button
+                      type="button"
+                      data-testid="nav-admin"
+                      onClick={() => navigate('/admin')}
+                      onPointerEnter={() => prefetch('/admin')}
+                      onFocus={() => prefetch('/admin')}
+                      className={navItemClass(isAdmin || isPanel, true)}
+                    >
+                      <Icon3DAdminShield className="w-7 h-7 mb-0.5" />
+                      <span className="text-crisp whitespace-nowrap">Admin</span>
+                      {unreadPriceAlertsCount > 0 && (
+                        <span
+                          data-testid="header-price-alerts-badge"
+                          className="absolute top-1 right-1 bg-emerald-500 text-white text-[10px] min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center font-extrabold shadow tabular-nums"
+                        >
+                          {unreadPriceAlertsCount}
+                        </span>
+                      )}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      data-testid="nav-painel"
+                      onClick={() => navigate('/painel')}
+                      onPointerEnter={() => prefetch('/painel')}
+                      onFocus={() => prefetch('/painel')}
+                      className={navItemClass(isPanel)}
+                    >
+                      <Icon3DUser className="w-7 h-7 mb-0.5" />
+                      <span className="text-crisp whitespace-nowrap">Painel</span>
+                      {unreadPriceAlertsCount > 0 && (
+                        <span
+                          data-testid="header-price-alerts-badge"
+                          className="absolute top-1 right-1 bg-emerald-500 text-white text-[10px] min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center font-extrabold shadow tabular-nums"
+                        >
+                          {unreadPriceAlertsCount}
+                        </span>
+                      )}
+                    </button>
+                  )}
+                </>
               )}
             </nav>
 
@@ -387,7 +560,10 @@ export const Header: React.FC = memo(() => {
           <div className="flex lg:hidden items-center gap-2">
             <button
               type="button"
-              onClick={() => navigate(permissions.headerCtaRoute)}
+              onClick={() => {
+                if (mobileMenuOpen) setMobileMenuOpen(false);
+                navigate(permissions.headerCtaRoute);
+              }}
               className={`btn-modern-cta text-white px-3.5 py-2 rounded-xl text-xs font-extrabold shadow flex items-center gap-1.5 whitespace-nowrap ${
                 permissions.canPublishListings
                   ? 'btn-modern-cta-green bg-gradient-to-b from-[#22c55e] to-[#16a34a]'
@@ -403,22 +579,77 @@ export const Header: React.FC = memo(() => {
             </button>
             <button
               type="button"
-              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+              data-testid="mobile-menu-toggle-btn"
+              onClick={() => (mobileMenuOpen ? closeMobileMenu() : openMobileMenu())}
               aria-label={mobileMenuOpen ? 'Fechar menu' : 'Abrir menu'}
               aria-expanded={mobileMenuOpen}
-              className="btn-modern-icon p-2.5 rounded-xl bg-slate-100 text-slate-800 border border-slate-200 dark:border-transparent dark:bg-[#08152e] dark:text-white"
+              className="btn-modern-icon min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-slate-100 text-slate-800 border border-slate-200 dark:border-transparent dark:bg-[#08152e] dark:text-white cursor-pointer"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
           </div>
         </div>
 
-        {/* Role-Aware Mobile Drawer */}
+        {/* Role-Aware Mobile Drawer with Voltar bar & swipe-to-close */}
         {mobileMenuOpen && (
           <nav
             aria-label="Menu mobile"
-            className="lg:hidden mt-3 pt-3 border-t border-slate-200 dark:border-blue-900/60 grid grid-cols-2 gap-2.5 pb-2"
+            data-testid="mobile-menu-drawer"
+            data-no-swipe-nav="true"
+            onTouchStart={(e) => {
+              if (e.touches.length === 1) {
+                drawerTouchStartRef.current = {
+                  x: e.touches[0].clientX,
+                  y: e.touches[0].clientY,
+                };
+              }
+            }}
+            onTouchEnd={(e) => {
+              const start = drawerTouchStartRef.current;
+              drawerTouchStartRef.current = null;
+              if (!start || e.changedTouches.length !== 1) return;
+              const dx = e.changedTouches[0].clientX - start.x;
+              const dy = e.changedTouches[0].clientY - start.y;
+              if (dy < -65 && Math.abs(dy) > Math.abs(dx) * 1.2) {
+                closeMobileMenu();
+              } else if (dx < -75 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+                closeMobileMenu();
+              }
+            }}
+            className="lg:hidden mt-3 pt-3 border-t border-slate-200 dark:border-blue-900/60 space-y-3 pb-2"
           >
+            {/* Mobile Drawer Top Back Bar */}
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200/80 dark:border-blue-900/50">
+              <button
+                type="button"
+                data-testid="mobile-drawer-back-btn"
+                onClick={() => closeMobileMenu()}
+                className="btn-modern-pill inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-900 hover:text-[#1d4ed8] dark:bg-[#08152e] dark:hover:bg-[#132856] dark:text-white text-xs font-extrabold cursor-pointer whitespace-nowrap"
+              >
+                <ArrowLeft className="w-4 h-4 shrink-0" />
+                <span>Voltar</span>
+              </button>
+              <span className="text-xs font-bold text-slate-500 dark:text-slate-300 truncate">
+                Menu · {currentRouteLabel}
+              </span>
+              {!isHome && backDestination ? (
+                <button
+                  type="button"
+                  data-testid="mobile-drawer-prev-page-btn"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    navigate(backDestination.route, { skipClickTracking: true });
+                  }}
+                  className="text-xs font-bold text-[#1d4ed8] dark:text-[#38bdf8] hover:underline whitespace-nowrap shrink-0 cursor-pointer px-1.5 py-2"
+                >
+                  Ir p/ {backDestination.label}
+                </button>
+              ) : (
+                <span className="w-6 shrink-0" aria-hidden="true" />
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
             {[
               {
                 label: 'Início',
@@ -428,24 +659,41 @@ export const Header: React.FC = memo(() => {
                 icon: <Icon3DHome className="w-7 h-7" />,
               },
               {
-                label: 'Estoque',
-                path: '/caminhoes',
-                active: isCatalog,
+                label: permissions.isAuthenticated ? 'Últimos Anúncios' : 'Anúncios',
+                path: permissions.isAuthenticated ? '/caminhoes?sort=recente' : '/caminhoes',
+                active: isCatalog || isRecentListings,
                 show: true,
-                icon: <Icon3DCaminhoes className="w-8 h-6" />,
+                icon: permissions.isAuthenticated ? (
+                  <Clock className="w-5 h-5 text-[#1877f2] dark:text-[#38bdf8]" />
+                ) : (
+                  <Icon3DCaminhoes className="w-8 h-6" />
+                ),
               },
               {
-                label: 'Artes & Reels IA',
-                path: '/painel/artes',
-                active: isCreativeStudio,
+                label:
+                  unreadMessagesCount > 0
+                    ? `Mensagens (${unreadMessagesCount})`
+                    : 'Mensagens',
+                path: '/painel/mensagens',
+                active: isMessages,
                 show: permissions.isAuthenticated,
-                icon: <Icon3DSparklesAI className="w-7 h-7" />,
+                icon: <MessageSquare className="w-5 h-5 text-[#1877f2] dark:text-[#38bdf8]" />,
               },
               {
-                label: 'Anunciar',
+                label:
+                  unreadNotificationsCount > 0
+                    ? `Notificações (${unreadNotificationsCount})`
+                    : 'Notificações',
+                path: '/painel?aba=notificacoes',
+                active: isNotifications,
+                show: permissions.isAuthenticated,
+                icon: <Bell className="w-5 h-5 text-emerald-600 dark:text-[#4ade80]" />,
+              },
+              {
+                label: permissions.canPublishListings ? 'Anunciar' : 'Quero Anunciar',
                 path: '/anunciar',
                 active: isPublish,
-                show: permissions.canPublishListings,
+                show: permissions.isAuthenticated,
                 icon: <Icon3DAnnounce className="w-7 h-7" />,
               },
               {
@@ -456,10 +704,7 @@ export const Header: React.FC = memo(() => {
                 icon: <Icon3DFavorites active={favorites.length > 0} className="w-7 h-7" />,
               },
               {
-                label:
-                  unreadPriceAlertsCount > 0
-                    ? `Meu Painel (${unreadPriceAlertsCount})`
-                    : 'Meu Painel',
+                label: 'Meu Painel',
                 path: '/painel',
                 active: isPanel,
                 show: permissions.isAuthenticated && !permissions.canAccessAdmin,
@@ -548,8 +793,8 @@ export const Header: React.FC = memo(() => {
               <button
                 type="button"
                 onClick={() => {
+                  closeMobileMenu({ skipHistoryPop: true });
                   logout();
-                  setMobileMenuOpen(false);
                 }}
                 className="col-span-2 flex items-center justify-center gap-2 p-2.5 rounded-xl bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-200 text-xs font-extrabold cursor-pointer"
               >
@@ -557,6 +802,7 @@ export const Header: React.FC = memo(() => {
                 <span>Sair da Conta</span>
               </button>
             )}
+            </div>
           </nav>
         )}
       </div>

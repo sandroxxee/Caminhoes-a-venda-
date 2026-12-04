@@ -12,6 +12,10 @@ import {
   getPremiumTheme,
   computeMinimalistLayoutMetrics,
 } from '../../creative/minimalistLayoutEngine';
+import {
+  drawUnifiedPhotoGradeAndReflections,
+  type ResolvedUnifiedArtPipeline,
+} from '../../creative/unifiedArtEngine';
 
 export type MinimalistThemeId =
   | 'showroom-obsidian'
@@ -87,10 +91,13 @@ export interface MinimalistPosterInput {
   photoEnhancement?: PhotoEnhancementPreset;
   attentionBadge?: AttentionBadgeId;
   heroAdjustment?: PhotoFrameAdjustment;
+  heroAspectFillMode?: 'depth-3d-smart' | 'cover-crop' | 'contain-clean';
   extraPhotoAdjustments?: PhotoFrameAdjustment[];
   elementTransforms?: Partial<Record<CreativeDraggableElementId, CreativeElementTransform>>;
   selectedElementId?: CreativeDraggableElementId | null;
   stageCleanPhotoOnly?: boolean;
+  photoFilterCssOverride?: string;
+  unifiedPipeline?: ResolvedUnifiedArtPipeline;
   animHooks?: MinimalistAnimHooks;
 }
 
@@ -301,8 +308,24 @@ function drawHeroPhotoInRect(
   }
   ctx.clip();
 
+  const filterCss =
+    input.photoFilterCssOverride ||
+    input.unifiedPipeline?.combinedCssFilter ||
+    computeTruckPhotoFilterCss(input.photoEnhancement);
+
   if (input.animHooks?.renderAnimatedStage) {
     input.animHooks.renderAnimatedStage(x, y, w, h);
+    if (input.unifiedPipeline) {
+      drawUnifiedPhotoGradeAndReflections(
+        ctx,
+        x,
+        y,
+        w,
+        h,
+        input.unifiedPipeline,
+        input.animHooks.slideProgress ?? input.animHooks.progress ?? 0.38
+      );
+    }
   } else if (input.heroPhoto) {
     const adj = sanitizePhotoAdjustment(input.heroAdjustment);
     drawSmartCenteredPhoto(ctx, input.heroPhoto, x, y, w, h, {
@@ -310,8 +333,12 @@ function drawHeroPhotoInRect(
       zoom: adj.zoom,
       nudgeX: adj.offsetX,
       nudgeY: adj.offsetY,
-      filterCss: computeTruckPhotoFilterCss(input.photoEnhancement),
+      filterCss,
+      aspectFillMode: input.heroAspectFillMode,
     });
+    if (input.unifiedPipeline) {
+      drawUnifiedPhotoGradeAndReflections(ctx, x, y, w, h, input.unifiedPipeline, 0.38);
+    }
   } else {
     ctx.fillStyle = placeholderBg;
     ctx.fillRect(x, y, w, h);
@@ -382,7 +409,10 @@ export function drawMinimalistPremiumPoster(
   const fontDisplay = input.customFontFamily || premiumTheme.typography.displayFamily;
   const fontBody = premiumTheme.typography.bodyFamily;
   const accent = input.accentColor || premiumTheme.palette.defaultAccent;
-  const photoFilterCss = computeTruckPhotoFilterCss(input.photoEnhancement);
+  const photoFilterCss =
+    input.photoFilterCssOverride ||
+    input.unifiedPipeline?.combinedCssFilter ||
+    computeTruckPhotoFilterCss(input.photoEnhancement);
   const yearClean = formatCleanYear(input.headlineParts.yearLine);
   const brandEyebrow = (input.headlineParts.brandLine || '').trim().toUpperCase();
   const modelBase = [input.headlineParts.modelHighlight, input.headlineParts.tractionSuffix]

@@ -438,13 +438,6 @@ export const AdSenseBannerSlot: React.FC<AdSenseBannerSlotProps> = ({
               >
                 Configurar AdSense / Patrocinadores
               </button>
-              <button
-                type="button"
-                onClick={() => navigate('/painel/artes')}
-                className="px-3.5 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl text-xs font-extrabold transition flex items-center gap-1.5 cursor-pointer shadow"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-amber-300" /> Criar Arte com IA
-              </button>
             </div>
           </div>
         )}

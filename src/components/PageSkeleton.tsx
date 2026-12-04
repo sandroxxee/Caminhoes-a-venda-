@@ -14,11 +14,10 @@ export const TruckCardSkeleton: React.FC = memo(() => (
     data-testid="truck-card-skeleton"
     className="truck-card-perf bg-white dark:bg-gradient-to-b dark:from-[#0a1633] dark:via-[#071126] dark:to-[#050c1d] rounded-2xl border border-slate-200 dark:border-blue-500/25 shadow-xs dark:shadow-[0_6px_20px_rgba(0,0,0,0.45)] overflow-hidden flex flex-col"
   >
-    {/* Media slot matching TruckCard aspect-[16/11] */}
-    <div className="relative aspect-[16/11] bg-slate-100 dark:bg-[#060f24] overflow-hidden">
+    {/* Media slot matching TruckCard aspect-[4/3] */}
+    <div className="relative aspect-[4/3] bg-slate-100 dark:bg-[#060f24] overflow-hidden">
       <SkeletonBlock className="w-full h-full rounded-none" />
       <div className="absolute top-2.5 left-2.5 w-20 h-5 rounded-md bg-slate-300/80 dark:bg-[#122654]/90" />
-      <div className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-slate-300/80 dark:bg-[#122654]/90" />
     </div>
 
     {/* Body slot matching TruckCard title, year/axle, and price/compare row */}

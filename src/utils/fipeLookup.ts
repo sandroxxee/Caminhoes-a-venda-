@@ -31,7 +31,10 @@ const CATEGORY_DEFAULT_NEW_PRICE: Record<CategoriaVeiculo, number> = {
   caminhoes: 760000,
   carretas: 295000,
   implementos: 265000,
+  onibus: 890000,
+  utilitarios: 285000,
   maquinas: 680000,
+  agricola: 520000,
   pecas: 18000,
 };
 

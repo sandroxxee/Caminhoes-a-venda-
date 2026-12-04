@@ -479,7 +479,7 @@ export const SalesReceiptModal: React.FC<SalesReceiptModalProps> = ({
           {/* Sticky Footer Actions */}
           <div className="px-5 py-3.5 bg-slate-50 dark:bg-[#071127] border-t border-slate-200 dark:border-blue-500/25 flex items-center justify-between gap-3 shrink-0">
             <span className="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:inline">
-              Inclui valor por extenso, cláusula ATPV-e e assinaturas de vendedor, comprador e testemunhas.
+              Minuta auxiliar preenchida por comprador e vendedor. A plataforma não é parte da venda, não recebe pagamentos nem atesta titularidade ou quitação.
             </span>
             <div className="flex items-center gap-2.5 ml-auto">
               <button

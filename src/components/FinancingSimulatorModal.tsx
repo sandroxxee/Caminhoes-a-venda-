@@ -149,7 +149,7 @@ export const FinancingSimulatorModal: React.FC<FinancingSimulatorModalProps> = (
                 Simulador de Financiamento Pesado
               </h2>
               <p className="text-xs text-slate-600 dark:text-slate-300">
-                CDC Caminhões, BNDES FINAME e Consórcio com cálculo exato PRICE / SAC
+                Estimativa ilustrativa para CDC Caminhões, BNDES FINAME e Consórcio (PRICE / SAC)
               </p>
             </div>
           </div>
@@ -437,7 +437,7 @@ export const FinancingSimulatorModal: React.FC<FinancingSimulatorModalProps> = (
             )}
 
             <p className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-relaxed">
-              Valores ilustrativos para negociação comercial; sujeitos à análise de crédito e condições da instituição financeira.
+              Simulação meramente informativa e estimativa. A plataforma Caminhões à Venda atua apenas na divulgação de anúncios, não é instituição financeira, não concede crédito e não garante aprovação ou taxas. Consulte diretamente bancos, financeiras ou administradoras de consórcio.
             </p>
           </div>
         </div>

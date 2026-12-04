@@ -22,7 +22,8 @@ const PARTNER_TYPE_LABEL: Record<string, string> = {
 };
 
 export const PartnerDirectoryPage: React.FC = () => {
-  const { partners, trucks, navigate } = useApp();
+  const { partners, trucks, navigate, goBack, backDestination, activeRoute } = useApp();
+  const isAdminRevendas = activeRoute.split('?')[0] === '/admin/revendas';
 
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedUf, setSelectedUf] = useState('todos');
@@ -62,16 +63,17 @@ export const PartnerDirectoryPage: React.FC = () => {
         <div>
           <button
             type="button"
-            onClick={() => navigate('/')}
+            onClick={() => goBack(isAdminRevendas ? '/admin' : '/')}
             className="text-xs font-bold text-blue-700 dark:text-[#38bdf8] flex items-center gap-1 mb-1 cursor-pointer hover:underline"
           >
-            <ArrowLeft className="w-3.5 h-3.5" /> Voltar ao Início
+            <ArrowLeft className="w-3.5 h-3.5" /> Voltar para{' '}
+            {backDestination?.label || (isAdminRevendas ? 'Admin' : 'Início')}
           </button>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white flex items-center gap-2">
             <Store className="w-6 h-6 text-blue-600 dark:text-[#38bdf8]" /> Revendas e Lojas Parceiras
           </h1>
           <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-            {filteredPartners.length} loja(s) encontrada(s) — acesse o estoque exclusivo de cada loja ou fale direto pelo WhatsApp.
+            {filteredPartners.length} loja(s) parceira(s) encontrada(s) — consulte o estoque anunciado por cada parceiro e negocie diretamente pelo WhatsApp.
           </p>
         </div>
       </div>
@@ -154,7 +156,7 @@ export const PartnerDirectoryPage: React.FC = () => {
             const stockCount = stockCountByPartner.get(rev.id) || 0;
             const whatsappHref = buildWhatsappLink(
               rev.whatsapp || rev.telefone,
-              `Olá ${rev.nome}, vi sua loja no portal Caminhões à Venda e gostaria de saber mais sobre o estoque.`
+              `Olá ${rev.nome}, vi sua loja no portal Caminhões à Venda e gostaria de confirmar informações e disponibilidade dos veículos anunciados.`
             );
 
             return (
@@ -173,8 +175,8 @@ export const PartnerDirectoryPage: React.FC = () => {
                     <span className="absolute top-3 right-3 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-white/95 dark:bg-[#060f24]/90 border border-slate-200 dark:border-blue-400/40 text-blue-700 dark:text-[#38bdf8]">
                       {PARTNER_TYPE_LABEL[rev.tipo] || rev.tipo}
                     </span>
-                    <div className="absolute -bottom-6 left-6 w-16 h-16 rounded-2xl overflow-hidden border-2 border-white shadow-md bg-white">
-                      <img src={rev.logo} alt={rev.nome} className="w-full h-full object-cover" />
+                    <div className="absolute -bottom-6 left-6 w-16 h-16 rounded-2xl overflow-hidden border-2 border-white shadow-md bg-white p-1">
+                      <img src={rev.logo} alt={rev.nome} className="w-full h-full object-contain" />
                     </div>
                   </div>
 
@@ -183,7 +185,7 @@ export const PartnerDirectoryPage: React.FC = () => {
                       <h2 className="text-base font-extrabold text-slate-900 dark:text-white">{rev.nome}</h2>
                       {rev.verificado && (
                         <ShieldCheck
-                          aria-label="Loja verificada"
+                          aria-label="Cadastro da loja conferido"
                           className="w-4 h-4 text-blue-600 dark:text-[#38bdf8] shrink-0"
                         />
                       )}
@@ -204,7 +206,7 @@ export const PartnerDirectoryPage: React.FC = () => {
                         </span>
                       </div>
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-[#4ade80] bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 px-2 py-0.5 rounded-full">
-                        <Truck className="w-3 h-3" /> {stockCount} em estoque
+                        <Truck className="w-3 h-3" /> {stockCount} anunciado(s)
                       </span>
                     </div>
                   </div>
@@ -232,7 +234,7 @@ export const PartnerDirectoryPage: React.FC = () => {
                       whatsappHref ? '' : 'sm:col-span-2'
                     }`}
                   >
-                    <span>Ver Estoque da Loja</span>
+                    <span>Ver Estoque Anunciado</span>
                     <ExternalLink className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -241,6 +243,9 @@ export const PartnerDirectoryPage: React.FC = () => {
           })}
         </div>
       )}
+      <p className="text-[11px] text-slate-500 dark:text-slate-400 text-center">
+        As revendas e lojas listadas são anunciantes independentes, responsáveis pelas informações, preços, documentação e disponibilidade de seus veículos. A negociação ocorre diretamente entre comprador e anunciante.
+      </p>
     </div>
   );
 };

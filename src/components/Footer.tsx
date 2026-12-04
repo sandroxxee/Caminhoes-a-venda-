@@ -26,7 +26,7 @@ export const Footer: React.FC<FooterProps> = memo(({ cookiesAccepted, onAcceptCo
                 À VENDA
               </div>
               <div className="text-xs text-slate-600 dark:text-slate-100 font-semibold mt-1">
-                Marketplace Nº1 de Veículos Pesados do Brasil
+                Portal de Anúncios de Veículos Pesados
               </div>
             </div>
           </div>
@@ -36,7 +36,7 @@ export const Footer: React.FC<FooterProps> = memo(({ cookiesAccepted, onAcceptCo
             <h3 className="text-sm font-extrabold text-slate-900 dark:text-white tracking-wide">Navegação</h3>
             <ul className="space-y-1.5 text-[13px] text-slate-700 dark:text-slate-100 font-semibold">
               <li><button type="button" onClick={() => navigate('/')} className="btn-modern-link hover:text-[#1d4ed8] dark:hover:text-[#fde047] cursor-pointer">Início</button></li>
-              <li><button type="button" onPointerEnter={() => prefetch('/caminhoes')} onClick={() => navigate('/caminhoes')} className="btn-modern-link hover:text-[#1d4ed8] dark:hover:text-[#fde047] cursor-pointer">Estoque</button></li>
+              <li><button type="button" onPointerEnter={() => prefetch('/caminhoes')} onClick={() => navigate('/caminhoes')} className="btn-modern-link hover:text-[#1d4ed8] dark:hover:text-[#fde047] cursor-pointer">Anúncios</button></li>
               {permissions.canPublishListings && (
                 <li><button type="button" onPointerEnter={() => prefetch('/anunciar')} onClick={() => navigate('/anunciar')} className="btn-modern-link hover:text-[#1d4ed8] dark:hover:text-[#fde047] cursor-pointer">Anunciar</button></li>
               )}
@@ -116,6 +116,13 @@ export const Footer: React.FC<FooterProps> = memo(({ cookiesAccepted, onAcceptCo
               </a>
             </div>
           </div>
+        </div>
+
+        {/* Aviso de Responsabilidade da Plataforma */}
+        <div className="py-4 border-b border-slate-200 dark:border-blue-900/50 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+          <p>
+            <strong className="text-slate-800 dark:text-slate-100">Aviso importante:</strong> O Caminhões à Venda atua como portal de divulgação de anúncios e aproximação entre interessados. Os veículos, máquinas, implementos e equipamentos exibidos são anunciados por terceiros e anunciantes independentes, responsáveis pelas informações, fotografias, preços, características e disponibilidade. Verifique pessoalmente as condições do bem, documentação, procedência e disponibilidade, e trate negociação e pagamento diretamente com as partes responsáveis pela comercialização.
+          </p>
         </div>
 
         {/* Bottom Bar */}

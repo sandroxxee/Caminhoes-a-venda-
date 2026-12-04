@@ -1,81 +1,179 @@
-import React, { useState, useId, memo } from 'react';
+import React, { useState, useEffect, useId, memo } from 'react';
+import {
+  Home,
+  Megaphone,
+  Heart,
+  User,
+  ShieldCheck,
+  Truck,
+  Container,
+  Wrench,
+  Hammer,
+  Sparkles,
+  Tractor,
+  Bus,
+  Car,
+  Clock,
+  Store,
+  Users,
+  CreditCard,
+  BarChart3,
+  Palette,
+  Terminal,
+  Lock,
+  MessageCircle,
+} from 'lucide-react';
+import { useIconPackSettings } from '../context/IconPackContext';
+import {
+  resolveIconRenderSpec,
+  type SiteIconDefinition,
+  type SiteIconKey,
+  type SiteSettings,
+} from '../utils/siteAppearance';
 
 interface IconProps {
   className?: string;
 }
 
-interface StickerImageProps {
-  src: string;
+const LUCIDE_ICON_MAP: Record<
+  SiteIconDefinition['lucideName'],
+  React.ComponentType<{ className?: string; style?: React.CSSProperties; strokeWidth?: number }>
+> = {
+  Home,
+  Megaphone,
+  Heart,
+  User,
+  ShieldCheck,
+  Truck,
+  Container,
+  Wrench,
+  Hammer,
+  Sparkles,
+  Tractor,
+  Bus,
+  Car,
+  Clock,
+  Store,
+  Users,
+  CreditCard,
+  BarChart3,
+  Palette,
+  Terminal,
+  Lock,
+  MessageCircle,
+};
+
+interface DynamicSiteIconProps {
+  iconKey: SiteIconKey;
   className?: string;
+  /** Optional override settings for live side-by-side pack preview in Admin */
+  settingsOverride?: SiteSettings;
 }
 
 /**
- * Studio-lit borderless 3D sticker icon (128px transparent WebP)
- * with enhanced optical contrast, rim depth, async decoding, and resilient fallback.
+ * Renders any portal icon using the active icon pack:
+ * - Custom per-slot uploaded/HTTPS image
+ * - Native 3D WebP sticker (100% local/offline)
+ * - Built-in Lucide vector icon
+ * - Installed Iconify pack SVG via safe <img> tag with automatic 3D fallback
  */
-const Sticker3D: React.FC<StickerImageProps> = memo(({ src, className = 'w-8 h-8' }) => {
-  const [failed, setFailed] = useState(false);
+export const DynamicSiteIcon: React.FC<DynamicSiteIconProps> = memo(
+  ({ iconKey, className = 'w-8 h-8', settingsOverride }) => {
+    const contextSettings = useIconPackSettings();
+    const settings = settingsOverride || contextSettings;
+    const spec = resolveIconRenderSpec(iconKey, settings);
 
-  if (failed) {
+    const primarySrc = spec.kind === 'lucide' ? '' : spec.src;
+    const [failedPrimary, setFailedPrimary] = useState(false);
+    const [failedFallback, setFailedFallback] = useState(false);
+
+    useEffect(() => {
+      setFailedPrimary(false);
+      setFailedFallback(false);
+    }, [primarySrc, spec.kind, iconKey]);
+
+    if (spec.kind === 'lucide') {
+      const LucideComp = LUCIDE_ICON_MAP[spec.lucideName];
+      return (
+        <LucideComp
+          aria-hidden="true"
+          strokeWidth={2.1}
+          style={{ color: spec.colorHex }}
+          className={`shrink-0 select-none pointer-events-none ${className}`}
+        />
+      );
+    }
+
+    const useFallback = failedPrimary && spec.kind !== '3d-local';
+    const currentSrc = useFallback ? spec.fallbackSrc : spec.src;
+
+    if (failedFallback || (failedPrimary && spec.kind === '3d-local')) {
+      return (
+        <span
+          aria-hidden="true"
+          className={`inline-block rounded-full bg-gradient-to-br from-[#38bdf8] to-[#1d4ed8] ${className}`}
+        />
+      );
+    }
+
     return (
-      <span
+      <img
+        src={currentSrc}
+        alt=""
         aria-hidden="true"
-        className={`inline-block rounded-full bg-gradient-to-br from-[#38bdf8] to-[#1d4ed8] ${className}`}
+        width={128}
+        height={128}
+        draggable={false}
+        loading="lazy"
+        decoding="async"
+        referrerPolicy="no-referrer"
+        onError={() => {
+          if (!failedPrimary && spec.kind !== '3d-local') {
+            setFailedPrimary(true);
+          } else {
+            setFailedFallback(true);
+          }
+        }}
+        className={`icon-3d-img object-contain select-none pointer-events-none transform-gpu ${className}`}
       />
     );
   }
+);
 
-  return (
-    <img
-      src={src}
-      alt=""
-      aria-hidden="true"
-      width={128}
-      height={128}
-      draggable={false}
-      loading="lazy"
-      decoding="async"
-      referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
-      className={`icon-3d-img object-contain select-none pointer-events-none transform-gpu ${className}`}
-    />
-  );
-});
-
-Sticker3D.displayName = 'Sticker3D';
+DynamicSiteIcon.displayName = 'DynamicSiteIcon';
 
 /* ============================================================================
-   MAIN HEADER & ACTION MENU 3D STICKER ICONS (Borderless / Transparent WebP)
+   MAIN HEADER & ACTION MENU ICONS (Dynamic Pack + Borderless 3D Fallback)
    ============================================================================ */
 
 export const Icon3DHome: React.FC<IconProps> = ({ className = 'w-8 h-8' }) => (
-  <Sticker3D src="/assets/icons3d/home.webp" className={className} />
+  <DynamicSiteIcon iconKey="home" className={className} />
 );
 
 export const Icon3DAnnounce: React.FC<IconProps> = ({ className = 'w-8 h-8' }) => (
-  <Sticker3D src="/assets/icons3d/anunciar.webp" className={className} />
+  <DynamicSiteIcon iconKey="anunciar" className={className} />
 );
 
 export const Icon3DFavorites: React.FC<IconProps & { active?: boolean }> = ({
   className = 'w-8 h-8',
   active = false,
 }) => (
-  <Sticker3D
-    src="/assets/icons3d/favoritos.webp"
+  <DynamicSiteIcon
+    iconKey="favoritos"
     className={`${className} ${active ? 'brightness-110 saturate-125' : ''}`}
   />
 );
 
 export const Icon3DUser: React.FC<IconProps> = ({ className = 'w-8 h-8' }) => (
-  <Sticker3D src="/assets/icons3d/usuario.webp" className={className} />
+  <DynamicSiteIcon iconKey="usuario" className={className} />
 );
 
 export const Icon3DAdminShield: React.FC<IconProps> = ({ className = 'w-8 h-8' }) => (
-  <Sticker3D src="/assets/icons3d/admin.webp" className={className} />
+  <DynamicSiteIcon iconKey="admin" className={className} />
 );
 
 export const Icon3DMegaphone: React.FC<IconProps> = ({ className = 'w-8 h-8' }) => (
-  <Sticker3D src="/assets/icons3d/megafone.webp" className={className} />
+  <DynamicSiteIcon iconKey="megafone" className={className} />
 );
 
 /**
@@ -193,83 +291,83 @@ export const Icon3DMap: React.FC<IconProps> = memo(({ className = 'w-8 h-8' }) =
 Icon3DMap.displayName = 'Icon3DMap';
 
 /* ============================================================================
-   8 CATEGORY MENU 3D STICKER ICONS (Borderless / Transparent WebP)
+   8 CATEGORY MENU ICONS (Dynamic Pack + 3D Fallback)
    ============================================================================ */
 
 export const Icon3DCaminhoes: React.FC<IconProps> = ({ className = 'w-15 h-11' }) => (
-  <Sticker3D src="/assets/icons3d/caminhoes.webp" className={className} />
+  <DynamicSiteIcon iconKey="caminhoes" className={className} />
 );
 
 export const Icon3DImplementos: React.FC<IconProps> = ({ className = 'w-15 h-11' }) => (
-  <Sticker3D src="/assets/icons3d/implementos.webp" className={className} />
+  <DynamicSiteIcon iconKey="implementos" className={className} />
 );
 
 export const Icon3DPecas: React.FC<IconProps> = ({ className = 'w-15 h-11' }) => (
-  <Sticker3D src="/assets/icons3d/pecas.webp" className={className} />
+  <DynamicSiteIcon iconKey="pecas" className={className} />
 );
 
 export const Icon3DServicos: React.FC<IconProps> = ({ className = 'w-14 h-11' }) => (
-  <Sticker3D src="/assets/icons3d/servicos.webp" className={className} />
+  <DynamicSiteIcon iconKey="servicos" className={className} />
 );
 
 export const Icon3DAcessorios: React.FC<IconProps> = ({ className = 'w-14 h-11' }) => (
-  <Sticker3D src="/assets/icons3d/acessorios.webp" className={className} />
+  <DynamicSiteIcon iconKey="acessorios" className={className} />
 );
 
 export const Icon3DMaquinas: React.FC<IconProps> = ({ className = 'w-16 h-11' }) => (
-  <Sticker3D src="/assets/icons3d/maquinas.webp" className={className} />
+  <DynamicSiteIcon iconKey="maquinas" className={className} />
 );
 
 export const Icon3DOnibus: React.FC<IconProps> = ({ className = 'w-16 h-11' }) => (
-  <Sticker3D src="/assets/icons3d/onibus.webp" className={className} />
+  <DynamicSiteIcon iconKey="onibus" className={className} />
 );
 
 export const Icon3DUtilitarios: React.FC<IconProps> = ({ className = 'w-16 h-11' }) => (
-  <Sticker3D src="/assets/icons3d/utilitarios.webp" className={className} />
+  <DynamicSiteIcon iconKey="utilitarios" className={className} />
 );
 
 /* ============================================================================
-   ADMIN & PANEL MENU 3D STICKER ICONS (Borderless / Transparent WebP)
+   ADMIN & PANEL MENU ICONS (Dynamic Pack + 3D Fallback)
    ============================================================================ */
 
 export const Icon3DClock: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
-  <Sticker3D src="/assets/icons3d/moderacao.webp" className={className} />
+  <DynamicSiteIcon iconKey="moderacao" className={className} />
 );
 
 export const Icon3DStore: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
-  <Sticker3D src="/assets/icons3d/revendas.webp" className={className} />
+  <DynamicSiteIcon iconKey="revendas" className={className} />
 );
 
 export const Icon3DUsers: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
-  <Sticker3D src="/assets/icons3d/usuarios.webp" className={className} />
+  <DynamicSiteIcon iconKey="usuarios" className={className} />
 );
 
 export const Icon3DCreditCard: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
-  <Sticker3D src="/assets/icons3d/planos.webp" className={className} />
+  <DynamicSiteIcon iconKey="planos" className={className} />
 );
 
 export const Icon3DChart: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
-  <Sticker3D src="/assets/icons3d/metricas.webp" className={className} />
+  <DynamicSiteIcon iconKey="metricas" className={className} />
 );
 
 export const Icon3DSparklesAI: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
-  <Sticker3D src="/assets/icons3d/ia.webp" className={className} />
+  <DynamicSiteIcon iconKey="ia" className={className} />
 );
 
 export const Icon3DAppearance: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
-  <Sticker3D src="/assets/icons3d/aparencia.webp" className={className} />
+  <DynamicSiteIcon iconKey="aparencia" className={className} />
 );
 
 export const Icon3DTerminal: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
-  <Sticker3D src="/assets/icons3d/dev.webp" className={className} />
+  <DynamicSiteIcon iconKey="dev" className={className} />
 );
 
 export const Icon3DLock: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
-  <Sticker3D src="/assets/icons3d/seguranca.webp" className={className} />
+  <DynamicSiteIcon iconKey="seguranca" className={className} />
 );
 
 export const Icon3DChat: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
-  <Sticker3D src="/assets/icons3d/chat.webp" className={className} />
+  <DynamicSiteIcon iconKey="chat" className={className} />
 );
 
 /* ============================================================================

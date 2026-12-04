@@ -23,7 +23,7 @@ test('buildLocalPromoKitCaptions generates distinct channel-formatted copy for F
 
   assert.equal(kit.source, 'padrao');
   // Facebook includes bullets, link, highlight and hashtags
-  assert.match(kit.facebook.readyToPaste, /OPORTUNIDADE DISPONÍVEL/i);
+  assert.match(kit.facebook.readyToPaste, /ANÚNCIO EM DESTAQUE/i);
   assert.match(kit.facebook.readyToPaste, /• Modelo:/);
   assert.match(kit.facebook.readyToPaste, /Pneus Michelin novos/);
   assert.match(kit.facebook.readyToPaste, /#CaminhoesAVenda/);
@@ -34,7 +34,7 @@ test('buildLocalPromoKitCaptions generates distinct channel-formatted copy for F
   assert.equal(kit.instagram.readyToPaste.includes('https://'), false);
 
   // WhatsApp uses *bold* formatting, video mention, no hashtag spam
-  assert.match(kit.whatsapp.readyToPaste, /\*OFERTA DISPONÍVEL:/);
+  assert.match(kit.whatsapp.readyToPaste, /\*ANÚNCIO EM DESTAQUE:/);
   assert.match(kit.whatsapp.readyToPaste, /\*Valor:\* R\$ 680\.000/);
   assert.equal(kit.whatsapp.hashtags.length, 0);
 });

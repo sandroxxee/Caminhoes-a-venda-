@@ -10,7 +10,8 @@ import {
   canAccessAdsManagementPanel,
   buildLoginRedirectUrl,
 } from '../utils/accessControl';
-import { getEffectiveNegotiationStatus } from '../utils/truckEdit';
+import { getEffectiveNegotiationStatus, getMissingTruckSpecs } from '../utils/truckEdit';
+import { buildTruckListingPath } from '../utils/smartShare';
 import type { TruckItem } from '../types';
 import {
   Truck,
@@ -98,7 +99,7 @@ export const PanelAnunciosPage: React.FC = () => {
           </button>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">Meus Anúncios</h1>
           <p className="text-xs text-slate-600 dark:text-slate-300">
-            Gerencie seus veículos, baixe Fichas Técnicas em PDF com QR Code, emita recibos/contratos e simule financiamentos
+            Gerencie seus veículos, baixe Fichas Técnicas em PDF personalizáveis, emita recibos/contratos e simule financiamentos
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -113,13 +114,6 @@ export const PanelAnunciosPage: React.FC = () => {
             <option value="pendentes">Pendentes de Moderação</option>
             <option value="vendidos">Vendidos</option>
           </select>
-          <button
-            type="button"
-            onClick={() => navigate('/painel/artes')}
-            className="bg-slate-900 dark:bg-blue-600/25 hover:bg-slate-800 dark:hover:bg-blue-600/35 border border-slate-800 dark:border-blue-400/40 text-white px-4 py-2.5 rounded-xl text-xs font-extrabold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-          >
-            <Sparkles className="w-4 h-4 text-[#38bdf8]" /> Artes &amp; Reels IA
-          </button>
           <button
             type="button"
             onClick={() => navigate('/anunciar')}
@@ -197,7 +191,7 @@ export const PanelAnunciosPage: React.FC = () => {
                     </div>
                     <h3
                       className="text-sm font-bold text-slate-900 dark:text-white cursor-pointer hover:text-[#1877f2] dark:hover:text-[#38bdf8] transition truncate"
-                      onClick={() => navigate(`/caminhoes/${truck.id}`)}
+                      onClick={() => navigate(buildTruckListingPath(truck))}
                     >
                       {truck.titulo}
                     </h3>
@@ -214,19 +208,26 @@ export const PanelAnunciosPage: React.FC = () => {
                         {truck.cliques_whatsapp} WhatsApp
                       </span>
                     </div>
+                    {(() => {
+                      const missingSpecs = getMissingTruckSpecs(truck);
+                      if (missingSpecs.length === 0 || truck.vendido) return null;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => setEditingTruck(truck)}
+                          className="mt-1 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 border border-amber-300 dark:border-amber-400/40 text-[11px] font-bold text-amber-900 dark:text-[#fde047] text-left cursor-pointer transition"
+                        >
+                          <Edit3 className="w-3 h-3 shrink-0" />
+                          <span>
+                            Falta informar: {missingSpecs.map((s) => s.label).join(', ')} (Clique para adicionar)
+                          </span>
+                        </button>
+                      );
+                    })()}
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2 w-full lg:w-auto justify-start lg:justify-end flex-wrap">
-                  <button
-                    type="button"
-                    data-testid={`panel-anuncio-artes-${truck.id}`}
-                    onClick={() => navigate(`/painel/artes?truckId=${encodeURIComponent(truck.id)}`)}
-                    className="px-3 py-2 rounded-xl text-xs font-extrabold bg-[#1877f2] hover:bg-[#0f5fc8] text-white inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>Arte / Reels</span>
-                  </button>
 
                   <button
                     type="button"
@@ -395,7 +396,7 @@ export const PanelAnunciosPage: React.FC = () => {
           defaultSellerPhone={currentUser?.whatsapp || currentUser?.telefone}
           onClose={() => setDatasheetTruck(null)}
           onSuccess={(filename) => {
-            showToast(`Ficha Técnica (${filename}) baixada em PDF com QR Code!`, 'success');
+            showToast(`Ficha Técnica (${filename}) baixada em PDF!`, 'success');
           }}
           onError={(msg) => showToast(msg, 'error')}
         />

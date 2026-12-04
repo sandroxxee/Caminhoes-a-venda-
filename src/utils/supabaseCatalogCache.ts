@@ -3,6 +3,7 @@ import type { TruckItem } from '../types';
 export interface SwrCacheOptions {
   freshTtlMs: number;
   staleTtlMs: number;
+  maxEntries?: number;
 }
 
 export interface SwrFetchOptions {
@@ -21,7 +22,8 @@ interface CacheEntry<T> {
 }
 
 /**
- * In-memory Stale-While-Revalidate (SWR) cache with in-flight request coalescing.
+ * In-memory Stale-While-Revalidate (SWR) cache with in-flight request coalescing
+ * and bounded LRU capacity to keep server memory strictly capped.
  * - Fresh hit (< freshTtlMs): returns immediately with zero upstream queries.
  * - Stale hit (< staleTtlMs): returns cached value immediately and refreshes in background.
  * - Miss or forceRefresh: executes fetcher once even under concurrent requests.
@@ -31,10 +33,16 @@ export class SwrCache<T> {
   private readonly inFlight = new Map<string, Promise<T>>();
   private readonly freshTtlMs: number;
   private readonly staleTtlMs: number;
+  private readonly maxEntries: number;
 
   constructor(options: SwrCacheOptions) {
     this.freshTtlMs = Math.max(0, options.freshTtlMs);
     this.staleTtlMs = Math.max(this.freshTtlMs, options.staleTtlMs);
+    this.maxEntries = Math.max(1, Math.round(options.maxEntries ?? 64));
+  }
+
+  get size(): number {
+    return this.entries.size;
   }
 
   getEntry(key: string, now = Date.now()): { value: T; fresh: boolean; updatedAt: number } | null {
@@ -45,6 +53,9 @@ export class SwrCache<T> {
       this.entries.delete(key);
       return null;
     }
+    // Refresh LRU order on read
+    this.entries.delete(key);
+    this.entries.set(key, entry);
     return {
       value: entry.value,
       fresh: age <= this.freshTtlMs,
@@ -53,7 +64,26 @@ export class SwrCache<T> {
   }
 
   set(key: string, value: T, now = Date.now()): void {
+    if (this.entries.has(key)) {
+      this.entries.delete(key);
+    }
+    while (this.entries.size >= this.maxEntries) {
+      const oldestKey = this.entries.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.entries.delete(oldestKey);
+    }
     this.entries.set(key, { value, updatedAt: now });
+  }
+
+  pruneExpired(now = Date.now()): number {
+    let removed = 0;
+    for (const [key, entry] of this.entries.entries()) {
+      if (now - entry.updatedAt > this.staleTtlMs) {
+        this.entries.delete(key);
+        removed += 1;
+      }
+    }
+    return removed;
   }
 
   invalidate(key: string): void {
@@ -87,7 +117,7 @@ export class SwrCache<T> {
 
       const promise = fetcher()
         .then((freshValue) => {
-          this.entries.set(key, { value: freshValue, updatedAt: Date.now() });
+          this.set(key, freshValue, Date.now());
           return freshValue;
         })
         .finally(() => {

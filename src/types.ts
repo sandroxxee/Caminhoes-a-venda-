@@ -22,7 +22,15 @@ export interface UserProfile {
   ultimo_acesso?: string;
 }
 
-export type CategoriaVeiculo = 'caminhoes' | 'carretas' | 'implementos' | 'maquinas' | 'pecas';
+export type CategoriaVeiculo =
+  | 'caminhoes'
+  | 'carretas'
+  | 'implementos'
+  | 'onibus'
+  | 'utilitarios'
+  | 'maquinas'
+  | 'agricola'
+  | 'pecas';
 
 export type StatusPublicacao = 'rascunho' | 'pendente' | 'aprovado' | 'reprovado' | 'arquivado';
 export type StatusNegociacao = 'disponivel' | 'reservado' | 'vendido' | 'em_negociacao';
@@ -67,12 +75,14 @@ export interface TruckItem {
   created_at: string;
   updated_at: string;
   published_at?: string;
-  imagens: {
-    id: string;
-    image_url: string;
-    principal: boolean;
-    ordem: number;
-  }[];
+  imagens: TruckImage[];
+}
+
+export interface TruckImage {
+  id: string;
+  image_url: string;
+  principal: boolean;
+  ordem: number;
 }
 
 export interface PartnerStore {
@@ -158,6 +168,7 @@ export type AudienceSegment = 'todos' | 'supabase' | 'compradores' | 'vendedores
 
 export interface BroadcastCampaign {
   id: string;
+  owner_user_id?: string;
   nome: string;
   canal: BroadcastChannel;
   segmento: AudienceSegment;

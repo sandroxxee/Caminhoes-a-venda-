@@ -24,8 +24,11 @@ export const VEHICLE_CATEGORY_TARGETING_OPTIONS: ReadonlyArray<{
   { id: 'caminhoes', label: 'Caminhões Pesados' },
   { id: 'carretas', label: 'Carretas' },
   { id: 'implementos', label: 'Implementos' },
-  { id: 'maquinas', label: 'Máquinas' },
-  { id: 'pecas', label: 'Peças' },
+  { id: 'onibus', label: 'Ônibus' },
+  { id: 'utilitarios', label: 'Utilitários e Vans' },
+  { id: 'maquinas', label: 'Máquinas Pesadas' },
+  { id: 'agricola', label: 'Agrícola e Tratores' },
+  { id: 'pecas', label: 'Peças e Acessórios' },
 ];
 
 export const DIRECT_SPONSOR_CATEGORY_OPTIONS: ReadonlyArray<{

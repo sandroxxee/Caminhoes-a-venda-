@@ -134,8 +134,8 @@ export function getRolePermissions(currentUser: UserProfile | null, userRole: Us
       canManageCompanyStorefront: false,
       canAccessAdmin: false,
       canUseSupabaseAdminTools: false,
-      headerCtaLabel: 'Ver Ofertas',
-      headerCtaRoute: '/caminhoes',
+      headerCtaLabel: 'Quero Anunciar',
+      headerCtaRoute: '/anunciar',
     };
   }
 
@@ -298,14 +298,17 @@ export function checkRouteAccess(
   if (
     cleanPath === '/anunciar' ||
     cleanPath === '/animar-video' ||
-    cleanPath === '/painel/divulgacao'
+    cleanPath === '/painel/divulgacao' ||
+    cleanPath === '/painel/artes' ||
+    cleanPath === '/painel/estudio-ia' ||
+    cleanPath === '/laboratorio-ia'
   ) {
     if (!perms.isAuthenticated) {
       return {
         allowed: false,
         reason: 'unauthenticated',
         title: 'Entre ou Crie sua Conta para Anunciar',
-        description: 'Para publicar caminhões, gerenciar estoque ou animar vídeos com IA, entre na sua conta ou cadastre-se gratuitamente.',
+        description: 'Para publicar caminhões, criar artes, vídeos ou gerenciar estoque, entre na sua conta ou cadastre-se gratuitamente.',
         requiredRolesLabel: 'Vendedor, Revenda ou Administrador',
       };
     }
@@ -313,8 +316,8 @@ export function checkRouteAccess(
       return {
         allowed: false,
         reason: 'forbidden_role',
-        title: 'Recurso Exclusivo para Vendedores e Revendas',
-        description: 'Contas do tipo Comprador focam em favoritos, chat e financiamento. Atualize seu perfil no Painel para Vendedor ou Revenda para anunciar.',
+        title: 'Recurso Exclusivo para Anunciantes',
+        description: 'As ferramentas de criação de arte e vídeo são exclusivas para contas que publicam anúncios (Vendedor, Revenda ou Administrador).',
         requiredRolesLabel: 'Vendedor, Revenda ou Administrador',
       };
     }
@@ -434,7 +437,7 @@ export function sanitizeSocialUrl(
 export interface RegistrationPayloadInput {
   nome: unknown;
   email: unknown;
-  telefone: unknown;
+  telefone?: unknown;
   senha: unknown;
   role?: unknown;
   whatsapp?: unknown;
@@ -478,18 +481,7 @@ export function validateRegistrationPayload(
     return { ok: false, error: 'Informe um endereço de e-mail válido.' };
   }
 
-  const telefone = typeof input.telefone === 'string' ? input.telefone.trim().slice(0, 30) : '';
-  const phoneDigits = telefone.replace(/\D/g, '');
-  if (phoneDigits.length < 10) {
-    return { ok: false, error: 'Informe um telefone/WhatsApp válido com DDD (mínimo 10 dígitos).' };
-  }
-
-  const senha = typeof input.senha === 'string' ? input.senha : '';
-  if (senha.length < 6 || senha.length > 128) {
-    return { ok: false, error: 'A senha deve ter entre 6 e 128 caracteres.' };
-  }
-
-  const requestedRole = typeof input.role === 'string' ? input.role.trim().toLowerCase() : 'vendedor';
+  const requestedRole = typeof input.role === 'string' ? input.role.trim().toLowerCase() : 'comprador';
   if (requestedRole === 'admin') {
     return {
       ok: false,
@@ -500,9 +492,24 @@ export function validateRegistrationPayload(
     return { ok: false, error: 'Selecione um tipo de conta válido: Comprador, Vendedor ou Revenda.' };
   }
 
+  const telefone = typeof input.telefone === 'string' ? input.telefone.trim().slice(0, 30) : '';
+  const phoneDigits = telefone.replace(/\D/g, '');
+  if (requestedRole === 'comprador') {
+    if (telefone.length > 0 && phoneDigits.length < 10) {
+      return { ok: false, error: 'Se informar telefone, inclua DDD (mínimo 10 dígitos).' };
+    }
+  } else if (phoneDigits.length < 10) {
+    return { ok: false, error: 'Informe um telefone/WhatsApp válido com DDD (mínimo 10 dígitos).' };
+  }
+
+  const senha = typeof input.senha === 'string' ? input.senha : '';
+  if (senha.length < 6 || senha.length > 128) {
+    return { ok: false, error: 'A senha deve ter entre 6 e 128 caracteres.' };
+  }
+
   const whatsappRaw =
     typeof input.whatsapp === 'string' && input.whatsapp.trim() ? input.whatsapp.trim() : telefone;
-  const whatsapp = normalizeWhatsappNumber(whatsappRaw);
+  const whatsapp = whatsappRaw ? normalizeWhatsappNumber(whatsappRaw) : undefined;
 
   const fbCheck = sanitizeSocialUrl(input.facebook_url, 'facebook');
   if (!fbCheck.ok) {
@@ -587,6 +594,24 @@ export function validateProfileUpdatePayload(
 ): { ok: true; value: ValidatedProfileUpdate } | { ok: false; error: string } {
   const result: ValidatedProfileUpdate = {};
 
+  const requestedNextRole =
+    input.role !== undefined && currentRole !== 'admin'
+      ? typeof input.role === 'string'
+        ? input.role.trim().toLowerCase()
+        : ''
+      : currentRole;
+
+  if (input.role !== undefined && currentRole !== 'admin') {
+    if (requestedNextRole === 'admin') {
+      return { ok: false, error: 'Não é permitido alterar sua própria conta para Administrador.' };
+    }
+    if (isAllowedPublicRole(requestedNextRole)) {
+      result.role = requestedNextRole;
+    }
+  }
+
+  const effectiveRole = result.role ?? currentRole;
+
   if (input.nome !== undefined) {
     const nome = typeof input.nome === 'string' ? input.nome.trim() : '';
     if (nome.length < 3 || nome.length > 120) {
@@ -597,10 +622,18 @@ export function validateProfileUpdatePayload(
 
   if (input.telefone !== undefined) {
     const telefone = typeof input.telefone === 'string' ? input.telefone.trim().slice(0, 30) : '';
-    if (telefone.replace(/\D/g, '').length < 10) {
-      return { ok: false, error: 'Informe um telefone válido com DDD.' };
+    const digits = telefone.replace(/\D/g, '');
+    if (effectiveRole === 'comprador') {
+      if (telefone.length > 0 && digits.length < 10) {
+        return { ok: false, error: 'Informe um telefone válido com DDD.' };
+      }
+      result.telefone = telefone;
+    } else {
+      if (digits.length < 10) {
+        return { ok: false, error: 'Informe um telefone válido com DDD.' };
+      }
+      result.telefone = telefone;
     }
-    result.telefone = telefone;
   }
 
   if (input.whatsapp !== undefined) {
@@ -653,15 +686,48 @@ export function validateProfileUpdatePayload(
     result.estado = (BRAZILIAN_UFS as readonly string[]).includes(uf) ? uf : undefined;
   }
 
-  if (input.role !== undefined && currentRole !== 'admin') {
-    const nextRole = typeof input.role === 'string' ? input.role.trim().toLowerCase() : '';
-    if (nextRole === 'admin') {
-      return { ok: false, error: 'Não é permitido alterar sua própria conta para Administrador.' };
-    }
-    if (isAllowedPublicRole(nextRole)) {
-      result.role = nextRole;
-    }
-  }
-
   return { ok: true, value: result };
+}
+
+export function needsSellerOnboarding(user: UserProfile | null): boolean {
+  if (!user) return true;
+  if (user.role === 'admin') return false;
+  if (user.role === 'comprador') return true;
+  const phoneDigits = (user.whatsapp || user.telefone || '').replace(/\D/g, '');
+  if (phoneDigits.length < 10) return true;
+  if (user.role === 'revenda' && !(user.empresa_nome || '').trim()) return true;
+  return false;
+}
+
+export function validateSellerActivationRequirements(profile: {
+  role: UserRole;
+  telefone?: string;
+  whatsapp?: string;
+  cidade?: string;
+  estado?: string;
+  empresa_nome?: string;
+}): { ok: true } | { ok: false; error: string } {
+  if (profile.role !== 'vendedor' && profile.role !== 'revenda') {
+    return { ok: true };
+  }
+  const phoneDigits = (profile.whatsapp || profile.telefone || '').replace(/\D/g, '');
+  if (phoneDigits.length < 10) {
+    return {
+      ok: false,
+      error: 'Informe seu telefone ou WhatsApp com DDD para ativar o perfil de anunciante.',
+    };
+  }
+  if (!(profile.cidade || '').trim() || !(profile.estado || '').trim()) {
+    return {
+      ok: false,
+      error: 'Informe sua cidade e estado (UF) para ativar o perfil de anunciante.',
+    };
+  }
+  if (profile.role === 'revenda' && !(profile.empresa_nome || '').trim()) {
+    return {
+      ok: false,
+      error: 'Para contas Loja / Revenda, informe o nome da empresa.',
+    };
+  }
+  return { ok: true };
 }

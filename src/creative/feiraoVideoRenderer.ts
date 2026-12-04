@@ -445,7 +445,7 @@ export function drawFeiraoAnimatedVideoFrame(
       ctx.shadowBlur = 0;
       ctx.fillStyle = '#e2e8f0';
       ctx.font = `700 ${isVertical ? s(26) : s(20)}px ${FONT_DISPLAY}`;
-      ctx.fillText('Aponte a câmera para ver o estoque completo', width / 2, qrY + qrSize + s(32));
+      ctx.fillText('Aponte a câmera para ver os anúncios', width / 2, qrY + qrSize + s(32));
     }
     ctx.restore();
   }
@@ -739,7 +739,7 @@ export function drawFeiraoAnimatedVideoFrame(
 
       ctx.fillStyle = '#94a3b8';
       ctx.font = `700 ${kf}px ${FONT_DISPLAY}`;
-      ctx.fillText('VITRINE OFICIAL', textRightX, midY - Math.round(pf * 1.02));
+      ctx.fillText('VITRINE DE ANÚNCIOS', textRightX, midY - Math.round(pf * 1.02));
 
       ctx.fillStyle = goldLight;
       ctx.font = `900 ${pf}px ${FONT_DISPLAY}`;
@@ -901,7 +901,7 @@ export function drawFeiraoAnimatedVideoFrame(
       const kmStr =
         truck.quilometragem > 0
           ? formatTruckKmCompact(truck.quilometragem)
-          : card.tractionLabel || 'Revisado';
+          : card.tractionLabel || 'Consulte';
       const specEntries: { icon: TruckSpecIconKind; label: string }[] = [
         { icon: card.implementIcon, label: card.implementLabel },
         { icon: 'fuel', label: 'Diesel' },
@@ -1001,7 +1001,7 @@ export function drawFeiraoAnimatedVideoFrame(
       const tagLines =
         truck.abaixo_fipe || (truck.preco_fipe && truck.preco_fipe > truck.preco)
           ? ['Oportunidade', 'abaixo da FIPE', 'aproveite agora!']
-          : ['Qualidade e', 'procedência em', 'um só lugar!'];
+          : ['Negociação', 'direta com o', 'anunciante!'];
       const tagFont = isVertical ? s(26) : isPortrait ? s(20) : s(17);
       ctx.save();
       ctx.textAlign = 'center';
@@ -1090,7 +1090,7 @@ export function drawFeiraoAnimatedVideoFrame(
       }
     }
 
-    // 2H. Vector Trust Footer Strip (Negociação Segura | Veículos Revisados | Todo o Brasil)
+    // 2H. Vector Trust Footer Strip (Negociação Direta | Anúncios no Portal | Todo o Brasil)
     {
       ctx.save();
       const footGrad = ctx.createLinearGradient(0, footerTopY, 0, height);
@@ -1103,9 +1103,9 @@ export function drawFeiraoAnimatedVideoFrame(
       ctx.fillRect(0, footerTopY, width, s(2));
 
       const items: { icon: 'handshake' | 'shield' | 'pin'; l1: string; l2: string }[] = [
-        { icon: 'handshake', l1: 'Negociação', l2: 'Segura' },
-        { icon: 'shield', l1: 'Veículos', l2: 'Revisados' },
-        { icon: 'pin', l1: 'Atendimento em', l2: 'Todo o Brasil' },
+        { icon: 'handshake', l1: 'Negociação', l2: 'Direta' },
+        { icon: 'shield', l1: 'Anúncios', l2: 'no Portal' },
+        { icon: 'pin', l1: 'Alcance em', l2: 'Todo o Brasil' },
       ];
       const colW = contentW / 3;
       const iconS = Math.round(footerH * 0.46);

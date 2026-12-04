@@ -1,12 +1,38 @@
-import React, { useEffect, useState } from 'react';
-import { X, Save, AlertTriangle, Tag, ShieldCheck, Star, CheckCircle2, RefreshCw } from 'lucide-react';
-import type { StatusNegociacao, TruckItem } from '../types';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  X,
+  Save,
+  AlertTriangle,
+  Tag,
+  ShieldCheck,
+  Star,
+  CheckCircle2,
+  RefreshCw,
+  Upload,
+  Trash2,
+  Plus,
+  Image as ImageIcon,
+  BellRing,
+} from 'lucide-react';
+import type { CategoriaVeiculo, StatusNegociacao, TruckImage, TruckItem } from '../types';
 import { BRAZILIAN_UFS } from '../utils/accessControl';
 import {
+  cleanSpecString,
   getEffectiveNegotiationStatus,
+  getMissingTruckSpecs,
   validateAndNormalizeTruckEdit,
 } from '../utils/truckEdit';
 import { estimateHeavyVehicleFipe, isBelowFipeDeal } from '../utils/fipeLookup';
+import { compressImageFileToDataUrl } from '../utils/memoryOptimization';
+import {
+  ALL_CAMBIO_OPTIONS,
+  ALL_CARROCERIA_OPTIONS,
+  ALL_COMBUSTIVEL_OPTIONS,
+  ALL_TRACAO_OPTIONS,
+  VEHICLE_COLOR_OPTIONS,
+  getBrandsForCategory,
+  getModelsForBrand,
+} from '../data/vehicleCatalog';
 
 export interface EditTruckModalProps {
   truck: TruckItem;
@@ -15,18 +41,64 @@ export interface EditTruckModalProps {
   onClose: () => void;
 }
 
+const CATEGORY_OPTIONS: ReadonlyArray<{ id: CategoriaVeiculo; label: string }> = [
+  { id: 'caminhoes', label: 'Caminhões' },
+  { id: 'carretas', label: 'Carretas' },
+  { id: 'implementos', label: 'Implementos' },
+  { id: 'maquinas', label: 'Máquinas' },
+  { id: 'agricola', label: 'Agrícola' },
+  { id: 'onibus', label: 'Ônibus' },
+  { id: 'utilitarios', label: 'Utilitários' },
+  { id: 'pecas', label: 'Peças e Acessórios' },
+];
+
+const POTENCIA_SUGGESTIONS = [
+  '160 cv',
+  '190 cv',
+  '250 cv',
+  '260 cv',
+  '330 cv',
+  '360 cv',
+  '420 cv',
+  '440 cv',
+  '460 cv',
+  '500 cv',
+  '540 cv',
+];
+
 export const EditTruckModal: React.FC<EditTruckModalProps> = ({
   truck,
   allowAdminFlags = false,
   onSave,
   onClose,
 }) => {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
   const [titulo, setTitulo] = useState(truck.titulo);
+  const [perfil, setPerfil] = useState<CategoriaVeiculo>(truck.perfil || 'caminhoes');
+  const [marca, setMarca] = useState(cleanSpecString(truck.marca));
+  const [modelo, setModelo] = useState(cleanSpecString(truck.modelo));
+  const [anoFabricacao, setAnoFabricacao] = useState(String(truck.ano_fabricacao || 2023));
+  const [anoModelo, setAnoModelo] = useState(String(truck.ano_modelo || truck.ano_fabricacao || 2023));
+  const [carroceria, setCarroceria] = useState(cleanSpecString(truck.carroceria));
+  const [tracao, setTracao] = useState(cleanSpecString(truck.tracao));
+  const [cambio, setCambio] = useState(cleanSpecString(truck.cambio));
+  const [motor, setMotor] = useState(cleanSpecString(truck.motor));
+  const [combustivel, setCombustivel] = useState(cleanSpecString(truck.combustivel) || 'Diesel');
+  const [cor, setCor] = useState(cleanSpecString(truck.cor));
+
   const [preco, setPreco] = useState(String(truck.preco));
   const [precoFipe, setPrecoFipe] = useState(
     truck.preco_fipe ? String(truck.preco_fipe) : ''
   );
-  const [quilometragem, setQuilometragem] = useState(String(truck.quilometragem ?? 0));
+
+  // Mileage: if > 0, default to showing KM; if 0/blank, default to hiding KM ("sob consulta")
+  const hasInitialKm = Number.isFinite(truck.quilometragem) && truck.quilometragem > 0;
+  const [mostrarKm, setMostrarKm] = useState<boolean>(hasInitialKm);
+  const [quilometragem, setQuilometragem] = useState(
+    hasInitialKm ? String(truck.quilometragem) : ''
+  );
+
   const [cidade, setCidade] = useState(truck.cidade);
   const [estado, setEstado] = useState(truck.estado || 'SP');
   const [whatsapp, setWhatsapp] = useState(truck.whatsapp || '');
@@ -37,6 +109,21 @@ export const EditTruckModal: React.FC<EditTruckModalProps> = ({
   const [abaixoFipe, setAbaixoFipe] = useState<boolean>(Boolean(truck.abaixo_fipe));
   const [destaque, setDestaque] = useState<boolean>(Boolean(truck.destaque));
   const [verificado, setVerificado] = useState<boolean>(Boolean(truck.verificado));
+
+  // Listing photos management
+  const [imagens, setImagens] = useState<TruckImage[]>(() =>
+    Array.isArray(truck.imagens) && truck.imagens.length > 0
+      ? truck.imagens.map((img, idx) => ({
+          id: img.id || `img-${idx + 1}`,
+          image_url: img.image_url,
+          principal: idx === 0 ? true : Boolean(img.principal),
+          ordem: idx + 1,
+        }))
+      : []
+  );
+  const [photoUrlInput, setPhotoUrlInput] = useState('');
+  const [uploadingPhotos, setUploadingPhotos] = useState(false);
+
   const [error, setError] = useState<string | null>(null);
   const [loadingFipe, setLoadingFipe] = useState(false);
   const [fipeHint, setFipeHint] = useState<string | null>(null);
@@ -49,28 +136,129 @@ export const EditTruckModal: React.FC<EditTruckModalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
 
+  const brandSuggestions = useMemo(
+    () => getBrandsForCategory(perfil).map((b) => b.brand),
+    [perfil]
+  );
+  const modelSuggestions = useMemo(
+    () => (marca ? getModelsForBrand(perfil, marca) : []),
+    [perfil, marca]
+  );
+
+  // Live check of which fields are still blank in the current form state
+  const currentMissingSpecs = useMemo(
+    () =>
+      getMissingTruckSpecs({
+        imagens,
+        marca,
+        modelo,
+        perfil,
+        carroceria,
+        tracao,
+        cambio,
+        motor,
+        cor,
+        quilometragem: mostrarKm ? Number(quilometragem) || 0 : 0,
+      }),
+    [imagens, marca, modelo, perfil, carroceria, tracao, cambio, motor, cor, mostrarKm, quilometragem]
+  );
+
   const numericPrice = Number(preco) || 0;
   const numericFipe = Number(precoFipe) || 0;
   const isPriceBelowFipe = numericFipe > 0 && numericPrice > 0 && numericPrice < numericFipe;
 
+  const handleUploadFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    setUploadingPhotos(true);
+    try {
+      const added: TruckImage[] = [];
+      for (let i = 0; i < files.length; i += 1) {
+        const file = files[i];
+        if (!file.type.startsWith('image/')) continue;
+        const dataUrl = await compressImageFileToDataUrl(file);
+        if (!dataUrl) continue;
+        added.push({
+          id: `photo-${Date.now()}-${i}`,
+          image_url: dataUrl,
+          principal: false,
+          ordem: imagens.length + added.length + 1,
+        });
+      }
+      if (added.length > 0) {
+        setImagens((prev) => {
+          const next = [...prev, ...added];
+          if (!next.some((img) => img.principal) && next.length > 0) {
+            next[0] = { ...next[0], principal: true };
+          }
+          return next.map((img, idx) => ({ ...img, ordem: idx + 1 }));
+        });
+      }
+    } finally {
+      setUploadingPhotos(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleAddPhotoByUrl = () => {
+    const cleanUrl = photoUrlInput.trim();
+    if (!cleanUrl) return;
+    setImagens((prev) => {
+      const isFirst = prev.length === 0;
+      return [
+        ...prev,
+        {
+          id: `photo-url-${Date.now()}`,
+          image_url: cleanUrl,
+          principal: isFirst,
+          ordem: prev.length + 1,
+        },
+      ];
+    });
+    setPhotoUrlInput('');
+  };
+
+  const handleSetPrincipalPhoto = (targetId: string) => {
+    setImagens((prev) => {
+      const selected = prev.find((img) => img.id === targetId);
+      if (!selected) return prev;
+      const others = prev.filter((img) => img.id !== targetId);
+      const ordered = [{ ...selected, principal: true }, ...others.map((img) => ({ ...img, principal: false }))];
+      return ordered.map((img, idx) => ({ ...img, ordem: idx + 1 }));
+    });
+  };
+
+  const handleRemovePhoto = (targetId: string) => {
+    setImagens((prev) => {
+      const remaining = prev.filter((img) => img.id !== targetId);
+      if (remaining.length > 0 && !remaining.some((img) => img.principal)) {
+        remaining[0] = { ...remaining[0], principal: true };
+      }
+      return remaining.map((img, idx) => ({ ...img, ordem: idx + 1 }));
+    });
+  };
+
   const handleLookupFipe = async () => {
     setLoadingFipe(true);
     setFipeHint(null);
+    const targetMarca = marca || truck.marca;
+    const targetModelo = modelo || truck.modelo;
+    const targetAno = Number(anoModelo) || Number(anoFabricacao) || truck.ano_modelo || truck.ano_fabricacao;
     try {
       const qs = new URLSearchParams({
-        marca: truck.marca,
-        modelo: truck.modelo,
-        ano: String(truck.ano_modelo || truck.ano_fabricacao),
-        perfil: truck.perfil,
+        marca: targetMarca,
+        modelo: targetModelo,
+        ano: String(targetAno),
+        perfil,
       });
       const resp = await fetch(`/api/fipe/estimate?${qs.toString()}`);
       const data = resp.ok
         ? await resp.json()
         : estimateHeavyVehicleFipe({
-            marca: truck.marca,
-            modelo: truck.modelo,
-            ano: truck.ano_modelo || truck.ano_fabricacao,
-            perfil: truck.perfil,
+            marca: targetMarca,
+            modelo: targetModelo,
+            ano: targetAno,
+            perfil,
           });
       if (data?.precoFipe) {
         setPrecoFipe(String(data.precoFipe));
@@ -81,10 +269,10 @@ export const EditTruckModal: React.FC<EditTruckModalProps> = ({
       }
     } catch {
       const est = estimateHeavyVehicleFipe({
-        marca: truck.marca,
-        modelo: truck.modelo,
-        ano: truck.ano_modelo || truck.ano_fabricacao,
-        perfil: truck.perfil,
+        marca: targetMarca,
+        modelo: targetModelo,
+        ano: targetAno,
+        perfil,
       });
       setPrecoFipe(String(est.precoFipe));
       if (isBelowFipeDeal(numericPrice, est.precoFipe)) {
@@ -103,9 +291,21 @@ export const EditTruckModal: React.FC<EditTruckModalProps> = ({
     const validation = validateAndNormalizeTruckEdit(
       {
         titulo,
+        marca,
+        modelo,
+        perfil,
+        ano_fabricacao: anoFabricacao,
+        ano_modelo: anoModelo,
+        carroceria,
+        tracao,
+        cambio,
+        motor,
+        combustivel,
+        cor,
         preco,
         preco_fipe: precoFipe,
-        quilometragem,
+        quilometragem: mostrarKm ? quilometragem : 0,
+        mostrar_quilometragem: mostrarKm,
         cidade,
         estado,
         descricao,
@@ -114,6 +314,7 @@ export const EditTruckModal: React.FC<EditTruckModalProps> = ({
         abaixo_fipe: abaixoFipe,
         destaque,
         verificado,
+        imagens,
       },
       truck,
       { allowAdminFlags }
@@ -138,13 +339,13 @@ export const EditTruckModal: React.FC<EditTruckModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl max-h-[92vh] overflow-y-auto bg-white dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/35 rounded-3xl shadow-2xl p-4 sm:p-5 space-y-3.5 text-slate-900 dark:text-white"
+        className="w-full max-w-4xl max-h-[92vh] overflow-y-auto bg-white dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/35 rounded-3xl shadow-2xl p-4 sm:p-6 space-y-4 text-slate-900 dark:text-white"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-4 pb-2.5 border-b border-slate-200 dark:border-blue-500/20">
+        <div className="flex items-start justify-between gap-4 pb-3 border-b border-slate-200 dark:border-blue-500/20">
           <div className="space-y-0.5">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-blue-700 dark:text-[#38bdf8]">
-              <Tag className="w-3.5 h-3.5" /> Edição Completa de Anúncio
+              <Tag className="w-3.5 h-3.5" /> Edição Completa de Anúncio (Fotos, Ficha Técnica & Preço)
             </span>
             <h2
               id="edit-truck-modal-title"
@@ -163,23 +364,381 @@ export const EditTruckModal: React.FC<EditTruckModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-3.5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="sm:col-span-2 space-y-1">
-              <label htmlFor="edit-truck-titulo" className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                Título do Anúncio *
-              </label>
-              <input
-                id="edit-truck-titulo"
-                data-testid="edit-truck-titulo"
-                type="text"
-                value={titulo}
-                onChange={(e) => setTitulo(e.target.value)}
-                required
-                className="w-full bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/30 focus:border-blue-500 dark:focus:border-[#38bdf8] focus:outline-none rounded-xl px-3.5 py-2 text-sm text-slate-900 dark:text-white font-semibold"
-              />
+        {/* Live Notification Banner of Blank Fields */}
+        {currentMissingSpecs.length > 0 && (
+          <div className="rounded-2xl border border-amber-300 dark:border-amber-400/40 bg-amber-50 dark:bg-amber-950/35 px-4 py-3 space-y-1.5">
+            <div className="text-xs font-extrabold text-amber-900 dark:text-[#fde047] flex items-center gap-1.5">
+              <BellRing className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {currentMissingSpecs.length}{' '}
+                {currentMissingSpecs.length === 1
+                  ? 'informação ainda em branco neste anúncio:'
+                  : 'informações ainda em branco neste anúncio:'}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {currentMissingSpecs.map((item) => (
+                <span
+                  key={item.key}
+                  className="px-2 py-0.5 rounded-md bg-white/90 dark:bg-[#050c1d] border border-amber-300 dark:border-amber-400/35 text-[11px] font-bold text-amber-900 dark:text-amber-200"
+                >
+                  + {item.label}
+                </span>
+              ))}
+            </div>
+            <p className="text-[11px] text-amber-800 dark:text-amber-200/90">
+              Dica: qualquer campo deixado em branco fica oculto na ficha pública (sem exibir &ldquo;Não informado&rdquo; ou &ldquo;Novo / Zero&rdquo;).
+            </p>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {/* SECTION 1: FOTOS DO ANÚNCIO */}
+          <div className="bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/25 rounded-2xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <ImageIcon className="w-3.5 h-3.5 text-[#1877f2] dark:text-[#38bdf8]" />
+                  <span>Fotos do Anúncio ({imagens.length})</span>
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Adicione novas fotos, escolha qual será a foto principal (Capa) ou remova imagens antigas.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={(e) => void handleUploadFiles(e)}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={uploadingPhotos}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="px-3 py-1.5 rounded-xl bg-[#1877f2] hover:bg-[#0f5fc8] disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{uploadingPhotos ? 'Carregando...' : '+ Enviar Fotos'}</span>
+                </button>
+              </div>
             </div>
 
+            {imagens.length === 0 ? (
+              <div className="py-6 px-4 rounded-xl border border-dashed border-slate-300 dark:border-blue-500/30 text-center text-xs text-slate-500 dark:text-slate-300">
+                Nenhuma foto cadastrada neste anúncio. Clique em <strong>+ Enviar Fotos</strong> ou cole o link de uma imagem abaixo.
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-2.5">
+                {imagens.map((img, index) => (
+                  <div
+                    key={img.id || index}
+                    className={`relative group rounded-xl overflow-hidden border bg-slate-900 aspect-[4/3] ${
+                      index === 0 || img.principal
+                        ? 'border-emerald-500 ring-2 ring-emerald-500/30'
+                        : 'border-slate-200 dark:border-blue-500/30'
+                    }`}
+                  >
+                    <img
+                      src={img.image_url}
+                      alt={`${titulo} - foto ${index + 1}`}
+                      className="w-full h-full object-cover"
+                    />
+                    {(index === 0 || img.principal) && (
+                      <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-black uppercase shadow">
+                        Capa
+                      </span>
+                    )}
+                    <div className="absolute inset-x-0 bottom-0 p-1.5 bg-gradient-to-t from-black/85 via-black/50 to-transparent flex items-center justify-between gap-1">
+                      {index !== 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleSetPrincipalPhoto(img.id)}
+                          className="px-2 py-0.5 rounded bg-white/90 hover:bg-white text-slate-900 text-[10px] font-extrabold cursor-pointer"
+                        >
+                          Usar Capa
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleRemovePhoto(img.id)}
+                        aria-label={`Remover foto ${index + 1}`}
+                        className="ml-auto p-1 rounded bg-red-600/90 hover:bg-red-600 text-white cursor-pointer"
+                        title="Remover foto"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex items-center gap-2">
+              <input
+                type="url"
+                value={photoUrlInput}
+                onChange={(e) => setPhotoUrlInput(e.target.value)}
+                placeholder="Ou cole o link (URL) de uma foto (https://...)"
+                className="flex-1 bg-white dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-1.5 text-xs text-slate-900 dark:text-white"
+              />
+              <button
+                type="button"
+                onClick={handleAddPhotoByUrl}
+                disabled={!photoUrlInput.trim()}
+                className="px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-blue-500/20 hover:bg-slate-300 dark:hover:bg-blue-500/35 disabled:opacity-40 text-xs font-bold text-slate-800 dark:text-white inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Adicionar Link</span>
+              </button>
+            </div>
+          </div>
+
+          {/* SECTION 2: IDENTIFICAÇÃO, MARCA, MODELO, CATEGORIA E FICHA TÉCNICA */}
+          <div className="bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/25 rounded-2xl p-4 space-y-3">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 dark:text-white">
+              Identificação e Ficha Técnica (Marca, Modelo, Categoria, Tração, Transmissão e Potência)
+            </h3>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2 space-y-1">
+                <label htmlFor="edit-truck-titulo" className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                  Título do Anúncio *
+                </label>
+                <input
+                  id="edit-truck-titulo"
+                  data-testid="edit-truck-titulo"
+                  type="text"
+                  value={titulo}
+                  onChange={(e) => setTitulo(e.target.value)}
+                  required
+                  className="w-full bg-white dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/30 focus:border-blue-500 dark:focus:border-[#38bdf8] focus:outline-none rounded-xl px-3.5 py-2 text-sm text-slate-900 dark:text-white font-semibold"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="edit-truck-perfil" className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                  Categoria *
+                </label>
+                <select
+                  id="edit-truck-perfil"
+                  data-testid="edit-truck-perfil"
+                  value={perfil}
+                  onChange={(e) => setPerfil(e.target.value as CategoriaVeiculo)}
+                  className="w-full bg-white dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3.5 py-2 text-sm text-slate-900 dark:text-white font-semibold cursor-pointer"
+                >
+                  {CATEGORY_OPTIONS.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="edit-truck-marca" className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                  Marca
+                </label>
+                <input
+                  id="edit-truck-marca"
+                  data-testid="edit-truck-marca"
+                  type="text"
+                  list="edit-truck-brand-list"
+                  value={marca}
+                  onChange={(e) => setMarca(e.target.value)}
+                  placeholder="Ex.: Volkswagen, Scania, Volvo, Ford"
+                  className="w-full bg-white dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3.5 py-2 text-sm text-slate-900 dark:text-white font-semibold"
+                />
+                <datalist id="edit-truck-brand-list">
+                  {brandSuggestions.map((b) => (
+                    <option key={b} value={b} />
+                  ))}
+                </datalist>
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="edit-truck-modelo" className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                  Modelo
+                </label>
+                <input
+                  id="edit-truck-modelo"
+                  data-testid="edit-truck-modelo"
+                  type="text"
+                  list="edit-truck-model-list"
+                  value={modelo}
+                  onChange={(e) => setModelo(e.target.value)}
+                  placeholder="Ex.: 26.260, FH 540, Cargo 1119"
+                  className="w-full bg-white dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3.5 py-2 text-sm text-slate-900 dark:text-white font-semibold"
+                />
+                <datalist id="edit-truck-model-list">
+                  {modelSuggestions.map((m) => (
+                    <option key={m} value={m} />
+                  ))}
+                </datalist>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <label htmlFor="edit-truck-ano-fab" className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                    Ano Fab.
+                  </label>
+                  <input
+                    id="edit-truck-ano-fab"
+                    type="number"
+                    min={1950}
+                    max={2035}
+                    value={anoFabricacao}
+                    onChange={(e) => setAnoFabricacao(e.target.value)}
+                    className="w-full bg-white dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/30 rounded-xl px-2.5 py-2 text-sm text-slate-900 dark:text-white font-semibold tabular-nums"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="edit-truck-ano-mod" className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                    Ano Mod.
+                  </label>
+                  <input
+                    id="edit-truck-ano-mod"
+                    type="number"
+                    min={1950}
+                    max={2035}
+                    value={anoModelo}
+                    onChange={(e) => setAnoModelo(e.target.value)}
+                    className="w-full bg-white dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/30 rounded-xl px-2.5 py-2 text-sm text-slate-900 dark:text-white font-semibold tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="edit-truck-carroceria" className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                  Carroceria / Implemento
+                </label>
+                <input
+                  id="edit-truck-carroceria"
+                  data-testid="edit-truck-carroceria"
+                  type="text"
+                  list="edit-truck-carroceria-list"
+                  value={carroceria}
+                  onChange={(e) => setCarroceria(e.target.value)}
+                  placeholder="Ex.: Cavalo mecânico, Baú, Caçamba (ou em branco)"
+                  className="w-full bg-white dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3.5 py-2 text-sm text-slate-900 dark:text-white font-semibold"
+                />
+                <datalist id="edit-truck-carroceria-list">
+                  {ALL_CARROCERIA_OPTIONS.map((c) => (
+                    <option key={c} value={c} />
+                  ))}
+                </datalist>
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="edit-truck-tracao" className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                  Tração
+                </label>
+                <input
+                  id="edit-truck-tracao"
+                  data-testid="edit-truck-tracao"
+                  type="text"
+                  list="edit-truck-tracao-list"
+                  value={tracao}
+                  onChange={(e) => setTracao(e.target.value)}
+                  placeholder="Ex.: 4x2, 6x2, 6x4, 8x2 (ou deixe em branco)"
+                  className="w-full bg-white dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3.5 py-2 text-sm text-slate-900 dark:text-white font-semibold"
+                />
+                <datalist id="edit-truck-tracao-list">
+                  {ALL_TRACAO_OPTIONS.map((t) => (
+                    <option key={t} value={t} />
+                  ))}
+                </datalist>
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="edit-truck-cambio" className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                  Transmissão / Câmbio
+                </label>
+                <input
+                  id="edit-truck-cambio"
+                  data-testid="edit-truck-cambio"
+                  type="text"
+                  list="edit-truck-cambio-list"
+                  value={cambio}
+                  onChange={(e) => setCambio(e.target.value)}
+                  placeholder="Ex.: Manual, Automatizado, Automático (ou em branco)"
+                  className="w-full bg-white dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3.5 py-2 text-sm text-slate-900 dark:text-white font-semibold"
+                />
+                <datalist id="edit-truck-cambio-list">
+                  {ALL_CAMBIO_OPTIONS.map((cb) => (
+                    <option key={cb} value={cb} />
+                  ))}
+                </datalist>
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="edit-truck-motor" className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                  Potência / Motor
+                </label>
+                <input
+                  id="edit-truck-motor"
+                  data-testid="edit-truck-motor"
+                  type="text"
+                  list="edit-truck-potencia-list"
+                  value={motor}
+                  onChange={(e) => setMotor(e.target.value)}
+                  placeholder="Ex.: 260 cv, 540 cv, Cummins (ou em branco)"
+                  className="w-full bg-white dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3.5 py-2 text-sm text-slate-900 dark:text-white font-semibold"
+                />
+                <datalist id="edit-truck-potencia-list">
+                  {POTENCIA_SUGGESTIONS.map((p) => (
+                    <option key={p} value={p} />
+                  ))}
+                </datalist>
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="edit-truck-combustivel" className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                  Combustível
+                </label>
+                <input
+                  id="edit-truck-combustivel"
+                  type="text"
+                  list="edit-truck-combustivel-list"
+                  value={combustivel}
+                  onChange={(e) => setCombustivel(e.target.value)}
+                  placeholder="Ex.: Diesel, Diesel S10"
+                  className="w-full bg-white dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3.5 py-2 text-sm text-slate-900 dark:text-white font-semibold"
+                />
+                <datalist id="edit-truck-combustivel-list">
+                  {ALL_COMBUSTIVEL_OPTIONS.map((f) => (
+                    <option key={f} value={f} />
+                  ))}
+                </datalist>
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="edit-truck-cor" className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                  Cor
+                </label>
+                <input
+                  id="edit-truck-cor"
+                  data-testid="edit-truck-cor"
+                  type="text"
+                  list="edit-truck-cor-list"
+                  value={cor}
+                  onChange={(e) => setCor(e.target.value)}
+                  placeholder="Ex.: Branco, Prata, Vermelho (ou em branco)"
+                  className="w-full bg-white dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3.5 py-2 text-sm text-slate-900 dark:text-white font-semibold"
+                />
+                <datalist id="edit-truck-cor-list">
+                  {VEHICLE_COLOR_OPTIONS.map((c) => (
+                    <option key={c} value={c} />
+                  ))}
+                </datalist>
+              </div>
+            </div>
+          </div>
+
+          {/* SECTION 3: PREÇO, QUILOMETRAGEM (MOSTRAR / NÃO MOSTRAR), LOCALIZAÇÃO E WHATSAPP */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
               <label htmlFor="edit-truck-preco" className="text-xs font-bold text-slate-700 dark:text-slate-200">
                 Preço de Venda (R$) *
@@ -229,21 +788,45 @@ export const EditTruckModal: React.FC<EditTruckModalProps> = ({
               )}
             </div>
 
-            <div className="space-y-1">
-              <label htmlFor="edit-truck-km" className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                Quilometragem (km) *
-              </label>
-              <input
-                id="edit-truck-km"
-                data-testid="edit-truck-km"
-                type="number"
-                min={0}
-                step="1"
-                value={quilometragem}
-                onChange={(e) => setQuilometragem(e.target.value)}
-                required
-                className="w-full bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/30 focus:border-blue-500 dark:focus:border-[#38bdf8] focus:outline-none rounded-xl px-3.5 py-2 text-sm text-slate-900 dark:text-white font-semibold tabular-nums"
-              />
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="edit-truck-km" className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                  Quilometragem (km)
+                </label>
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 dark:text-[#4ade80] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    data-testid="edit-truck-toggle-km"
+                    checked={mostrarKm}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setMostrarKm(next);
+                      if (!next) {
+                        setQuilometragem('');
+                      }
+                    }}
+                    className="rounded accent-emerald-600 cursor-pointer"
+                  />
+                  <span>{mostrarKm ? 'Mostrar KM no anúncio' : 'Não mostrar KM (sob consulta)'}</span>
+                </label>
+              </div>
+              {mostrarKm ? (
+                <input
+                  id="edit-truck-km"
+                  data-testid="edit-truck-km"
+                  type="number"
+                  min={0}
+                  step="1"
+                  placeholder="Deixe vazio para não mostrar KM no anúncio"
+                  value={quilometragem}
+                  onChange={(e) => setQuilometragem(e.target.value)}
+                  className="w-full bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/30 focus:border-blue-500 dark:focus:border-[#38bdf8] focus:outline-none rounded-xl px-3.5 py-2 text-sm text-slate-900 dark:text-white font-semibold tabular-nums"
+                />
+              ) : (
+                <div className="w-full bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/25 rounded-xl px-3.5 py-2 text-xs text-slate-500 dark:text-slate-300">
+                  Quilometragem oculta na ficha técnica — quem quiser saber a KM pergunta direto a você.
+                </div>
+              )}
             </div>
 
             <div className="space-y-1">
@@ -431,3 +1014,4 @@ export const EditTruckModal: React.FC<EditTruckModalProps> = ({
     </div>
   );
 };
+

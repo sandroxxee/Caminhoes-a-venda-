@@ -889,7 +889,7 @@ export const SalesContractModal: React.FC<SalesContractModalProps> = ({
                     <input
                       id="contract-banco"
                       type="text"
-                      placeholder="Ex: PIX CNPJ 42.815.920/0001-64 — Banco Itaú"
+                      placeholder="Ex: PIX CNPJ 00.000.000/0001-00 — Banco do Vendedor"
                       value={form.dadosBancariosVendedor}
                       onChange={(e) => updateField('dadosBancariosVendedor', e.target.value)}
                       className={inputCls}
@@ -922,6 +922,10 @@ export const SalesContractModal: React.FC<SalesContractModalProps> = ({
                     onChange={(e) => updateField('clausulasAdicionais', e.target.value)}
                     className={inputCls}
                   />
+                </div>
+
+                <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-[11px] text-amber-900 dark:text-amber-100 leading-relaxed">
+                  <strong>Aviso importante:</strong> esta minuta é um modelo auxiliar preenchido sob responsabilidade exclusiva de comprador e vendedor. A plataforma Caminhões à Venda atua apenas na divulgação de anúncios, não é parte da compra e venda, não recebe pagamentos nem atesta titularidade, estado mecânico ou quitação do bem. Recomenda-se revisão jurídica independente quando aplicável.
                 </div>
               </div>
             </div>

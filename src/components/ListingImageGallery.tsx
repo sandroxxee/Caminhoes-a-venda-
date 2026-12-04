@@ -57,12 +57,12 @@ export const ListingImageGallery: React.FC<ListingImageGalleryProps> = ({
       className="bg-white dark:bg-slate-800 rounded-3xl p-3 sm:p-4 border border-slate-200 dark:border-slate-700 shadow-sm space-y-3 sm:space-y-4"
     >
       {/* Main Uncropped Photo Stage */}
-      <div className="relative aspect-[4/3] sm:aspect-[16/10] max-h-[540px] w-full rounded-2xl overflow-hidden bg-slate-950/95 dark:bg-[#040917] group">
+      <div className="relative aspect-[4/3] sm:aspect-[16/10] max-h-[540px] w-full rounded-2xl overflow-hidden bg-slate-100 dark:bg-[#040917] group">
         <button
           type="button"
           onClick={() => setLightboxOpen(true)}
           aria-label={`Ampliar foto ${activeIndex + 1} de ${galleryItems.length} de ${title}`}
-          className="block w-full h-full text-left cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38bdf8]"
+          className="absolute inset-0 block w-full h-full text-left cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38bdf8]"
         >
           <OptimizedImage
             src={currentItem.url}
@@ -71,12 +71,12 @@ export const ListingImageGallery: React.FC<ListingImageGalleryProps> = ({
             fit="contain"
             ambientBackdrop
             priority
-            wrapperClassName="w-full h-full bg-slate-950/95 dark:bg-[#040917]"
-            className="w-full h-full object-contain object-center transition-transform duration-200 group-hover:scale-[1.015]"
+            wrapperClassName="absolute inset-0 w-full h-full bg-slate-100 dark:bg-[#040917]"
+            className="w-full h-full object-contain object-center"
           />
         </button>
 
-        {/* Inline Prev / Next Arrows */}
+        {/* Inline Prev / Next Icon-Only Arrows */}
         {galleryItems.length > 1 && (
           <>
             <button
@@ -86,9 +86,9 @@ export const ListingImageGallery: React.FC<ListingImageGalleryProps> = ({
                 setActiveIndex(activeIndex - 1);
               }}
               aria-label="Foto anterior"
-              className="absolute left-3 top-1/2 -translate-y-1/2 z-20 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-slate-950/75 hover:bg-slate-900 border border-white/20 text-white flex items-center justify-center shadow-md transition cursor-pointer"
+              className="btn-modern-icon absolute left-2.5 top-1/2 -translate-y-1/2 z-20 p-2 bg-transparent border-0 shadow-none text-white hover:text-[#38bdf8] flex items-center justify-center cursor-pointer"
             >
-              <ChevronLeft className="w-5 h-5" />
+              <ChevronLeft className="w-7 h-7 drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]" />
             </button>
             <button
               type="button"
@@ -97,25 +97,26 @@ export const ListingImageGallery: React.FC<ListingImageGalleryProps> = ({
                 setActiveIndex(activeIndex + 1);
               }}
               aria-label="Próxima foto"
-              className="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-slate-950/75 hover:bg-slate-900 border border-white/20 text-white flex items-center justify-center shadow-md transition cursor-pointer"
+              className="btn-modern-icon absolute right-2.5 top-1/2 -translate-y-1/2 z-20 p-2 bg-transparent border-0 shadow-none text-white hover:text-[#38bdf8] flex items-center justify-center cursor-pointer"
             >
-              <ChevronRight className="w-5 h-5" />
+              <ChevronRight className="w-7 h-7 drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]" />
             </button>
           </>
         )}
 
-        {/* Counter + Expand Button */}
-        <div className="absolute bottom-3 left-3 right-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
-          <span className="bg-slate-950/75 text-white text-xs font-mono font-bold tabular-nums px-2.5 py-1 rounded-lg border border-white/10">
+        {/* Counter + Icon-Only Expand Button */}
+        <div className="absolute bottom-2.5 left-3 right-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
+          <span className="text-white text-xs font-mono font-extrabold tabular-nums drop-shadow-[0_1.5px_4px_rgba(0,0,0,0.95)]">
             {activeIndex + 1} / {galleryItems.length}
           </span>
           <button
             type="button"
             onClick={() => setLightboxOpen(true)}
-            className="pointer-events-auto bg-slate-950/80 hover:bg-slate-900 text-white text-xs font-bold px-3 py-1.5 rounded-xl border border-white/15 flex items-center gap-1.5 shadow-md transition cursor-pointer whitespace-nowrap"
+            aria-label="Ampliar foto"
+            title="Ampliar foto"
+            className="btn-modern-icon pointer-events-auto p-1.5 bg-transparent border-0 shadow-none text-white hover:text-[#38bdf8] flex items-center justify-center cursor-pointer"
           >
-            <Maximize2 className="w-3.5 h-3.5" />
-            <span>Ampliar foto</span>
+            <Maximize2 className="w-5 h-5 drop-shadow-[0_1.5px_4px_rgba(0,0,0,0.95)]" />
           </button>
         </div>
       </div>
@@ -144,7 +145,7 @@ export const ListingImageGallery: React.FC<ListingImageGalleryProps> = ({
                   variant="thumb"
                   fit="contain"
                   ambientBackdrop={false}
-                  wrapperClassName="w-full h-full"
+                  wrapperClassName="absolute inset-0 w-full h-full"
                   className="w-full h-full object-contain object-center"
                 />
               </button>

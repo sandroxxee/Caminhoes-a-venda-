@@ -46,8 +46,8 @@ function normalizeImageFitClass(className: string, fit: ImageFitMode): string {
   const hasExplicitPosition = /\b(?:[a-z0-9-]+:)?object-(?:center|top|bottom|left|right)\b/.test(cleaned);
   const fitClass = fit === 'contain'
     ? hasExplicitPosition
-      ? 'object-contain'
-      : 'object-contain object-center'
+      ? 'max-w-full max-h-full object-contain'
+      : 'max-w-full max-h-full object-contain object-center'
     : hasExplicitPosition
       ? 'object-cover'
       : 'object-cover object-center';
@@ -79,6 +79,7 @@ export const OptimizedImage: React.FC<OptimizedImageProps> = memo(
     const effectiveFit: ImageFitMode = fit ?? (variant === 'hero' ? 'cover' : 'contain');
     const showAmbientBackdrop =
       effectiveFit === 'contain' && (ambientBackdrop ?? variant !== 'thumb');
+    const hasExplicitPositionClass = /\b(?:[a-z0-9-]+:)?(?:absolute|fixed)\b/.test(wrapperClassName);
 
     const containerRef = useRef<HTMLDivElement | null>(null);
     const imgRef = useRef<HTMLImageElement | null>(null);
@@ -171,7 +172,7 @@ export const OptimizedImage: React.FC<OptimizedImageProps> = memo(
       <div
         ref={containerRef}
         data-fit={effectiveFit}
-        className={`relative overflow-hidden bg-slate-100 dark:bg-[#060f24] ${wrapperClassName}`}
+        className={`${hasExplicitPositionClass ? '' : 'relative'} overflow-hidden bg-slate-100 dark:bg-[#060f24] ${wrapperClassName}`}
       >
         {/* Static zero-animation placeholder until decoded */}
         {!loaded && (
@@ -184,17 +185,22 @@ export const OptimizedImage: React.FC<OptimizedImageProps> = memo(
         {/* Subtle ambient blurred fill for portrait/square photos displayed with object-contain */}
         {shouldLoad && showAmbientBackdrop && loaded && (
           <img
-            src={activeImgSrc}
+            src={
+              resolved.ambientWebpSrc && !disableWebp
+                ? resolved.ambientWebpSrc
+                : activeImgSrc
+            }
             alt=""
             aria-hidden="true"
             decoding="async"
+            loading="lazy"
             referrerPolicy="no-referrer"
             className="absolute inset-0 w-full h-full object-cover scale-110 blur-xl opacity-25 dark:opacity-35 pointer-events-none select-none"
           />
         )}
 
         {shouldLoad && (
-          <picture className="relative z-10 flex items-center justify-center w-full h-full">
+          <picture className="absolute inset-0 z-10 flex items-center justify-center w-full h-full">
             {resolved.canUseWebpSource && !disableWebp && resolved.webpSrcSet && (
               <source
                 type="image/webp"

@@ -21,15 +21,29 @@ import {
   computeContractPaymentBreakdown,
 } from './salesContract';
 import {
+  DATASHEET_FONT_SCALES,
+  DatasheetIconName,
   TruckDatasheetOptions,
+  applyTitleCase,
   buildTruckDatasheetModel,
   formatDatasheetPriceSummary,
   generateTruckQrCodeDataUrl,
+  sanitizePdfText,
 } from './truckDatasheet';
+import {
+  DatasheetPdfPalette,
+  RgbColor,
+  computePhotoShowcaseLayout,
+  drawPdfIcon,
+  drawSiteBrandLogo,
+  drawSiteHorizonRule,
+  getDatasheetPdfPalette,
+  registerDatasheetFonts,
+} from './pdfDatasheetTheme';
 
 async function createA4Pdf(): Promise<JsPDFType> {
   const { jsPDF } = await import('jspdf');
-  return new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  return new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
 }
 
 const NAVY: [number, number, number] = [10, 22, 51];
@@ -85,17 +99,44 @@ async function loadImageAsJpegDataUrl(url?: string): Promise<string | null> {
 }
 
 /**
- * Loads an image and renders it onto a fixed aspect-ratio JPEG canvas (cover-cropped)
- * so vehicle photos fill PDF frames crisply without distortion or stretching.
+ * Loads an image and renders it onto a fixed aspect-ratio JPEG canvas with
+ * smart non-destructive framing:
+ * - Natural matches (within 1.38x aspect ratio): crisp cover-crop centered slightly
+ *   toward the chassis/wheels (48%) so roofs and tires stay visible.
+ * - Extreme aspect mismatches (e.g., vertical 9:16 smartphone photos in landscape slots):
+ *   soft blurred dark backdrop + 100% uncropped centered photo so no part of the truck is cut off.
  */
 async function loadImageFittedAsJpegDataUrl(
   url: string | undefined,
   targetAspectRatio: number,
-  maxWidth = 1200
+  maxWidth = 1100,
+  quality = 0.84,
+  timeoutMs = 6000
 ): Promise<string | null> {
   if (!url) return null;
 
+  // Headless / Node passthrough for pre-encoded JPEG data URLs (used in automated PDF visual checks)
+  if (typeof Image === 'undefined' || typeof document === 'undefined') {
+    if (url.startsWith('data:image/jpeg') || url.startsWith('data:image/jpg')) {
+      return url;
+    }
+    return null;
+  }
+
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value: string | null) => {
+      if (settled) return;
+      settled = true;
+      if (timer) window.clearTimeout(timer);
+      resolve(value);
+    };
+
+    const timer =
+      typeof window !== 'undefined'
+        ? window.setTimeout(() => finish(null), timeoutMs)
+        : null;
+
     try {
       const img = new Image();
       img.crossOrigin = 'anonymous';
@@ -105,23 +146,8 @@ async function loadImageFittedAsJpegDataUrl(
           const srcH = Math.max(1, img.naturalHeight);
           const srcAspect = srcW / srcH;
 
-          const outW = Math.min(maxWidth, Math.max(640, srcW));
+          const outW = Math.min(maxWidth, Math.max(540, srcW));
           const outH = Math.max(1, Math.round(outW / Math.max(0.4, targetAspectRatio)));
-
-          let cropX = 0;
-          let cropY = 0;
-          let cropW = srcW;
-          let cropH = srcH;
-
-          if (srcAspect > targetAspectRatio) {
-            // Source is wider than target box -> crop sides evenly
-            cropW = srcH * targetAspectRatio;
-            cropX = (srcW - cropW) / 2;
-          } else if (srcAspect < targetAspectRatio) {
-            // Source is taller than target box -> crop top/bottom slightly favoring center-lower vehicle area
-            cropH = srcW / targetAspectRatio;
-            cropY = (srcH - cropH) * 0.45;
-          }
 
           const canvas = document.createElement('canvas');
           canvas.width = outW;
@@ -129,25 +155,74 @@ async function loadImageFittedAsJpegDataUrl(
           const ctx = canvas.getContext('2d');
           if (!ctx) {
             releaseCanvasMemory(canvas);
-            resolve(null);
+            finish(null);
             return;
           }
 
-          ctx.fillStyle = '#f8fafc';
-          ctx.fillRect(0, 0, outW, outH);
-          ctx.drawImage(img, cropX, cropY, cropW, cropH, 0, 0, outW, outH);
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
 
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+          const aspectMismatch = Math.max(
+            srcAspect / targetAspectRatio,
+            targetAspectRatio / srcAspect
+          );
+
+          if (aspectMismatch > 1.38) {
+            // Non-destructive contain with blurred showroom backdrop (preserves full truck)
+            ctx.fillStyle = '#09132b';
+            ctx.fillRect(0, 0, outW, outH);
+
+            ctx.save();
+            try {
+              ctx.filter = 'blur(16px) brightness(0.48)';
+            } catch {
+              // ignore if canvas filter unsupported
+            }
+            const bgScale = Math.max(outW / srcW, outH / srcH) * 1.08;
+            const bgW = srcW * bgScale;
+            const bgH = srcH * bgScale;
+            ctx.drawImage(img, (outW - bgW) / 2, (outH - bgH) / 2, bgW, bgH);
+            ctx.restore();
+
+            ctx.fillStyle = 'rgba(4, 10, 24, 0.24)';
+            ctx.fillRect(0, 0, outW, outH);
+
+            const containScale = Math.min(outW / srcW, outH / srcH);
+            const drawW = Math.round(srcW * containScale);
+            const drawH = Math.round(srcH * containScale);
+            const drawX = Math.round((outW - drawW) / 2);
+            const drawY = Math.round((outH - drawH) / 2);
+            ctx.drawImage(img, drawX, drawY, drawW, drawH);
+          } else {
+            let cropX = 0;
+            let cropY = 0;
+            let cropW = srcW;
+            let cropH = srcH;
+
+            if (srcAspect > targetAspectRatio) {
+              cropW = srcH * targetAspectRatio;
+              cropX = (srcW - cropW) / 2;
+            } else if (srcAspect < targetAspectRatio) {
+              cropH = srcW / targetAspectRatio;
+              cropY = (srcH - cropH) * 0.48;
+            }
+
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillRect(0, 0, outW, outH);
+            ctx.drawImage(img, cropX, cropY, cropW, cropH, 0, 0, outW, outH);
+          }
+
+          const dataUrl = canvas.toDataURL('image/jpeg', quality);
           releaseCanvasMemory(canvas);
-          resolve(dataUrl);
+          finish(dataUrl);
         } catch {
-          resolve(null);
+          finish(null);
         }
       };
-      img.onerror = () => resolve(null);
+      img.onerror = () => finish(null);
       img.src = url;
     } catch {
-      resolve(null);
+      finish(null);
     }
   });
 }
@@ -162,32 +237,49 @@ function safeFileSlug(text: string): string {
     .slice(0, 50);
 }
 
-function drawSectionHeader(doc: JsPDFType, title: string, y: number, margin: number, contentW: number): number {
+function drawSectionHeader(
+  doc: JsPDFType,
+  title: string,
+  y: number,
+  margin: number,
+  contentW: number,
+  fontFamily = 'helvetica',
+  fontSize = 9.5
+): number {
+  const barH = Math.max(7.2, fontSize * 0.78);
   doc.setFillColor(...NAVY);
-  doc.rect(margin, y, contentW, 7.2, 'F');
+  doc.rect(margin, y, contentW, barH, 'F');
   doc.setFillColor(...GOLD);
-  doc.rect(margin, y, 2.2, 7.2, 'F');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
+  doc.rect(margin, y, 2.2, barH, 'F');
+  doc.setFont(fontFamily, 'bold');
+  doc.setFontSize(fontSize);
   doc.setTextColor(255, 255, 255);
-  doc.text(title, margin + 5, y + 4.9);
-  return y + 9.5;
+  doc.text(title, margin + 5, y + barH * 0.68);
+  return y + barH + 2.3;
 }
 
-function addPageFooters(doc: JsPDFType, footerLeft: string) {
+function addPageFooters(
+  doc: JsPDFType,
+  footerLeft: string,
+  fontFamily = 'helvetica',
+  colors?: { line: RgbColor; text: RgbColor }
+) {
   const totalPages = doc.getNumberOfPages();
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
   const margin = 14;
 
+  const lineColor = colors?.line ?? BORDER_GRAY;
+  const textColor = colors?.text ?? SLATE_600;
+
   for (let p = 1; p <= totalPages; p++) {
     doc.setPage(p);
-    doc.setDrawColor(...BORDER_GRAY);
+    doc.setDrawColor(...lineColor);
     doc.setLineWidth(0.3);
     doc.line(margin, pageH - 12, pageW - margin, pageH - 12);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.setTextColor(...SLATE_600);
+    doc.setFont(fontFamily, 'normal');
+    doc.setFontSize(7.4);
+    doc.setTextColor(...textColor);
     doc.text(footerLeft, margin, pageH - 7.5);
     doc.text(`Página ${p} de ${totalPages}`, pageW - margin, pageH - 7.5, { align: 'right' });
   }
@@ -449,7 +541,7 @@ export async function generateBankValuationPdf(letter: BankValuationLetter): Pro
   y = drawSectionHeader(doc, '4. DECLARAÇÃO TÉCNICA E ASSINATURAS', y, margin, contentW);
 
   const declarationText =
-    `Declaramos, para os devidos fins de análise de crédito, financiamento bancário, contemplação de carta de crédito/consórcio ou constituição de garantia real junto à instituição destinatária, que o veículo acima identificado foi avaliado segundo critérios técnicos de mercado regional, tabela FIPE vigente e estado aparente de conservação. Esta avaliação reflete a realidade comercial na data de emissão e tem validade de ${letter.validadeDias} (${letter.validadeDias}) dias.` +
+    `O avaliador identificado (${letter.avaliadoraNome}) declara, sob sua responsabilidade, que os valores de referência acima foram estimados com base em pesquisa de mercado regional, tabela FIPE vigente e informações/vistoria realizadas pelo signatário, com validade de referência de ${letter.validadeDias} dias, sujeitos aos critérios e vistoria própria da instituição destinatária. O portal Caminhões à Venda atua apenas na divulgação de anúncios e disponibilização da minuta, sem responsabilidade técnica, documental ou financeira.` +
     (letter.observacoesTecnicas.trim() ? ` Observações: ${letter.observacoesTecnicas.trim()}` : '');
 
   doc.setFont('helvetica', 'normal');
@@ -501,410 +593,707 @@ export async function generateBankValuationPdf(letter: BankValuationLetter): Pro
   doc.save(`carta-avaliacao-${safeFileSlug(letter.protocolo)}-${safeFileSlug(letter.marca + '-' + letter.modelo)}.pdf`);
 }
 
+function drawDatasheetSectionBar(
+  doc: JsPDFType,
+  title: string,
+  icon: DatasheetIconName,
+  y: number,
+  margin: number,
+  contentW: number,
+  displayFont: string,
+  fontSize: number,
+  palette: DatasheetPdfPalette
+): number {
+  const barH = Math.max(7.6, fontSize * 0.8);
+
+  // Clean rounded site-themed bar with cyan/blue accent left pill and vector icon
+  doc.setFillColor(...palette.sectionBarBg);
+  doc.roundedRect(margin, y, contentW, barH, 1.8, 1.8, 'F');
+
+  doc.setFillColor(...palette.skyCyan);
+  doc.roundedRect(margin, y, 2.2, barH, 0.8, 0.8, 'F');
+
+  // Vector icon inside bar
+  drawPdfIcon(doc, icon, margin + 4.5, y + (barH - 3.6) / 2, 3.6, palette.gold);
+
+  doc.setFont(displayFont, 'bold');
+  doc.setFontSize(fontSize);
+  doc.setTextColor(...palette.sectionBarText);
+  doc.text(title, margin + 10, y + barH * 0.67);
+
+  return y + barH + 3.2;
+}
+
+export interface BuiltTruckListingPdf {
+  doc: JsPDFType;
+  filename: string;
+  pageCount: number;
+  isSiteFontEmbedded: boolean;
+}
+
 /**
- * Generates an official A4 commercial & technical PDF datasheet ("Ficha Técnica")
- * for a truck listing, including primary + gallery photos, full technical details,
- * FIPE comparison, seller contact info, and a scannable QR Code linking directly
- * to the listing page on the site.
+ * Builds the full Caminhões à Venda branded A4 technical datasheet PDF document:
+ * - Strictly ZERO listing links or ad URLs anywhere in the PDF
+ * - Embeds official site fonts (Outfit + Plus Jakarta Sans) when fontFamily === 'site'
+ * - Renders native vector site logo & Lucide-style icons
+ * - Uses balanced automotive Bento photo framing so truck photos never distort or crop off roofs/wheels
+ * - Matches both site light (crisp editorial) and dark (deep navy) themes
+ */
+export async function buildTruckListingPdfDoc(
+  truck: TruckItem,
+  siteSettings: { phone: string; email: string },
+  options: TruckDatasheetOptions = {}
+): Promise<BuiltTruckListingPdf> {
+  const doc = await createA4Pdf();
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const margin = 14;
+  const contentW = pageW - margin * 2;
+  const footerGuardY = pageH - 16.5;
+
+  const model = buildTruckDatasheetModel(truck, siteSettings, options);
+  const priceSummary = formatDatasheetPriceSummary(truck);
+  const includePrice = options.includePrice !== false;
+  const includeWhatsappQr = options.includeWhatsappQr === true && Boolean(model.whatsappContactUrl);
+  const palette = getDatasheetPdfPalette(model.typography.themeMode);
+
+  const resolvedFonts = await registerDatasheetFonts(doc, model.typography.fontFamily);
+  const displayFont = resolvedFonts.displayFont;
+  const bodyFont = resolvedFonts.bodyFont;
+
+  const scale = DATASHEET_FONT_SCALES[model.typography.fontScale].multiplier;
+  const pt = (base: number) => Math.round(base * scale * 10) / 10;
+  const lineStep = (fontSizePt: number, factor = 0.47) =>
+    Math.max(3.7, Math.round(fontSizePt * factor * 10) / 10);
+  const safe = (text?: string | null) => sanitizePdfText(text);
+  const heading = (text: string) => safe(applyTitleCase(text, model.typography.titleCase));
+
+  const paintPageBackground = () => {
+    if (palette.mode === 'escuro') {
+      doc.setFillColor(...palette.pageBg);
+      doc.rect(0, 0, pageW, pageH, 'F');
+    }
+  };
+
+  paintPageBackground();
+
+  const ensureSpace = (currentY: number, needed: number): number => {
+    if (currentY + needed > footerGuardY) {
+      doc.addPage();
+      paintPageBackground();
+      return 15;
+    }
+    return currentY;
+  };
+
+  // Adaptive photo showcase height so even fichas with commercial notes + WhatsApp QR fit cleanly on 1 A4 page
+  const hasNotes = Boolean(options.customNotes && options.customNotes.trim());
+  const photoMaxH = hasNotes ? (includeWhatsappQr ? 61 : 65) : includeWhatsappQr ? 68 : 72;
+
+  // Precompute exact photographic showcase geometry BEFORE fetching/cropping images
+  const allCandidateUrls = [
+    ...(model.primaryPhoto ? [model.primaryPhoto] : []),
+    ...model.galleryPhotos,
+  ].slice(0, 5);
+
+  const previewLayout = computePhotoShowcaseLayout(
+    allCandidateUrls.length,
+    margin,
+    0,
+    contentW,
+    photoMaxH
+  );
+
+  // Preload photos fitted to their exact slot aspect ratios + optional WhatsApp-only QR
+  const [waQrDataUrl, fittedPhotosRaw] = await Promise.all([
+    includeWhatsappQr && model.whatsappContactUrl
+      ? generateTruckQrCodeDataUrl(model.whatsappContactUrl, 280)
+      : Promise.resolve(null),
+    Promise.all(
+      allCandidateUrls.map((url, idx) => {
+        const slot = previewLayout.slots[idx];
+        const targetAspect = slot ? slot.aspectRatio : 1.5;
+        const maxW = idx === 0 ? 1150 : 640;
+        const quality = idx === 0 ? 0.86 : 0.82;
+        return loadImageFittedAsJpegDataUrl(url, targetAspect, maxW, quality);
+      })
+    ),
+  ]);
+
+  const loadedPhotos = fittedPhotosRaw.filter((img): img is string => Boolean(img));
+
+  // ============================================================================
+  // 1. SITE-BRANDED INSTITUTIONAL MASTHEAD (Exact Caminhões à Venda Identity)
+  // ============================================================================
+  const headerH = 26.5;
+  doc.setFillColor(...palette.mastheadBg);
+  doc.rect(0, 0, pageW, headerH, 'F');
+  drawSiteHorizonRule(doc, 0, headerH, pageW, 1.15);
+
+  // Vector site truck emblem (exact /public/icon.svg)
+  const logoSize = 13.5;
+  const logoY = 6.5;
+  drawSiteBrandLogo(doc, margin, logoY, logoSize);
+
+  const badgeBoxW = 50;
+  const badgeBoxX = pageW - margin - badgeBoxW;
+  const headerTextX = margin + logoSize + 4.2;
+  const headerTextMaxW = badgeBoxX - headerTextX - 4.5;
+
+  // Top brand eyebrow
+  doc.setFont(displayFont, 'bold');
+  doc.setFontSize(6.7);
+  doc.setTextColor(...palette.skyCyan);
+  doc.text('CAMINHÕES À VENDA  -  PORTAL DE VEÍCULOS PESADOS', headerTextX, 7.6);
+
+  // Main customizable header title
+  doc.setFont(displayFont, 'bold');
+  doc.setFontSize(Math.min(14.6, pt(13)));
+  doc.setTextColor(255, 255, 255);
+  const headerTitleLine =
+    doc.splitTextToSize(safe(model.headerTitle), headerTextMaxW)[0] || 'Ficha Técnica do Veículo';
+  doc.text(headerTitleLine, headerTextX, 13.8);
+
+  // Advertiser & Phone line with crisp vector icons
+  const subRowY = 18.4;
+  drawPdfIcon(doc, 'user', headerTextX, subRowY - 2.3, 2.7, palette.gold);
+  doc.setFont(bodyFont, 'normal');
+  doc.setFontSize(Math.min(8.5, pt(7.8)));
+  doc.setTextColor(226, 232, 240);
+  const sellerHeaderLine = `${safe(model.sellerDisplayName)}  |  ${safe(model.sellerDisplayPhone)}`;
+  doc.text(
+    doc.splitTextToSize(sellerHeaderLine, headerTextMaxW - 4)[0] || sellerHeaderLine,
+    headerTextX + 3.8,
+    subRowY
+  );
+
+  // Location micro-line
+  drawPdfIcon(doc, 'mapPin', headerTextX, 22.8 - 2.2, 2.5, palette.skyCyan);
+  doc.setFont(bodyFont, 'normal');
+  doc.setFontSize(7.1);
+  doc.setTextColor(148, 163, 184);
+  doc.text(
+    `${safe(model.sellerDisplayLocation)}  -  Ficha informativa para conferência do interessado`,
+    headerTextX + 3.8,
+    22.8
+  );
+
+  // Right status & reference badge box
+  doc.setFillColor(...palette.mastheadCardBg);
+  doc.roundedRect(badgeBoxX, 4.2, badgeBoxW, 18.2, 2.2, 2.2, 'F');
+  doc.setDrawColor(...palette.brandBlueDeep);
+  doc.setLineWidth(0.35);
+  doc.roundedRect(badgeBoxX, 4.2, badgeBoxW, 18.2, 2.2, 2.2, 'S');
+
+  doc.setFillColor(...model.statusColor);
+  doc.roundedRect(badgeBoxX + 3.2, 5.8, badgeBoxW - 6.4, 4.9, 1.3, 1.3, 'F');
+  doc.setFont(displayFont, 'bold');
+  doc.setFontSize(6.9);
+  doc.setTextColor(255, 255, 255);
+  doc.text(safe(model.statusLabel), badgeBoxX + badgeBoxW / 2, 9.2, { align: 'center' });
+
+  doc.setFont(displayFont, 'bold');
+  doc.setFontSize(7.4);
+  doc.setTextColor(...palette.gold);
+  doc.text(
+    `REF. #${safe(truck.id).toUpperCase().slice(0, 15)}`,
+    badgeBoxX + badgeBoxW / 2,
+    15.2,
+    { align: 'center' }
+  );
+  doc.setFont(bodyFont, 'normal');
+  doc.setFontSize(6.8);
+  doc.setTextColor(203, 213, 225);
+  doc.text(
+    `Emissão: ${formatDateBR(new Date().toISOString())}`,
+    badgeBoxX + badgeBoxW / 2,
+    19.8,
+    { align: 'center' }
+  );
+
+  let y = headerH + 6.2;
+
+  // ============================================================================
+  // 2. HERO TITLE, ICON PILL BADGES & PRICE / FIPE CARD
+  // ============================================================================
+  const priceBoxW = 59;
+  const titleMaxW = contentW - priceBoxW - 5;
+  const titleFontSize = Math.min(16.5, pt(14.5));
+  const titleStep = lineStep(titleFontSize, 0.43);
+
+  doc.setFont(displayFont, 'bold');
+  doc.setFontSize(titleFontSize);
+  doc.setTextColor(...palette.textPrimary);
+  const titleLines = doc.splitTextToSize(safe(model.vehicleTitle), titleMaxW).slice(0, 2);
+  doc.text(titleLines, margin, y + 4.4);
+
+  // Draw semantic icon pill badges matching DetailTitlePriceCard on the site
+  let badgeX = margin;
+  const badgeY = y + titleLines.length * titleStep + 2.4;
+  const badgeH = 5.4;
+  const badgeMaxX = margin + titleMaxW;
+
+  for (const b of model.badgeItems) {
+    const label = safe(b.label);
+    doc.setFont(bodyFont, 'bold');
+    doc.setFontSize(6.8);
+    const pillW = Math.min(badgeMaxX - badgeX, doc.getTextWidth(label) + 7.2);
+    if (pillW < 14 || badgeX + pillW > badgeMaxX + 0.5) break;
+
+    let pillFill: RgbColor = palette.cardMutedBg;
+    let pillBorder: RgbColor = palette.cardBorder;
+    let pillText: RgbColor = palette.textSecondary;
+    let iconColor: RgbColor = palette.brandBlue;
+
+    if (b.tone === 'blue') {
+      pillFill = palette.mode === 'escuro' ? [18, 43, 94] : [239, 246, 255];
+      pillBorder = palette.brandBlue;
+      pillText = palette.mode === 'escuro' ? [147, 197, 253] : [29, 78, 216];
+      iconColor = palette.mode === 'escuro' ? palette.skyCyan : palette.brandBlue;
+    } else if (b.tone === 'emerald') {
+      pillFill = palette.emeraldBg;
+      pillBorder = palette.emeraldBorder;
+      pillText = palette.emerald;
+      iconColor = palette.emerald;
+    } else if (b.tone === 'amber') {
+      pillFill = palette.mode === 'escuro' ? [56, 39, 9] : [254, 243, 199];
+      pillBorder = palette.amber;
+      pillText = palette.mode === 'escuro' ? palette.gold : [180, 83, 9];
+      iconColor = palette.mode === 'escuro' ? palette.gold : palette.amber;
+    }
+
+    doc.setFillColor(...pillFill);
+    doc.setDrawColor(...pillBorder);
+    doc.setLineWidth(0.25);
+    doc.roundedRect(badgeX, badgeY, pillW, badgeH, 1.4, 1.4, 'FD');
+
+    drawPdfIcon(doc, b.icon, badgeX + 1.8, badgeY + 1.2, 2.9, iconColor);
+
+    doc.setFont(bodyFont, 'bold');
+    doc.setFontSize(6.7);
+    doc.setTextColor(...pillText);
+    doc.text(label, badgeX + 5.4, badgeY + 3.7);
+
+    badgeX += pillW + 2;
+  }
+
+  // Right Price / FIPE Box
+  const priceBoxX = pageW - margin - priceBoxW;
+  const priceBoxH = priceSummary.savingsText && includePrice ? 22 : 18.8;
+  if (includePrice) {
+    doc.setFillColor(...palette.emeraldBg);
+    doc.setDrawColor(...palette.emeraldBorder);
+    doc.setLineWidth(0.45);
+    doc.roundedRect(priceBoxX, y - 0.8, priceBoxW, priceBoxH, 2.4, 2.4, 'FD');
+
+    doc.setFont(bodyFont, 'bold');
+    doc.setFontSize(6.6);
+    doc.setTextColor(...palette.textMuted);
+    doc.text('VALOR INFORMADO', priceBoxX + priceBoxW / 2, y + 3.4, { align: 'center' });
+
+    doc.setFont(displayFont, 'bold');
+    doc.setFontSize(Math.min(14.4, pt(13.2)));
+    doc.setTextColor(...palette.emerald);
+    doc.text(safe(priceSummary.priceText), priceBoxX + priceBoxW / 2, y + 10.3, {
+      align: 'center',
+    });
+
+    if (priceSummary.fipeText) {
+      doc.setFont(bodyFont, 'normal');
+      doc.setFontSize(6.9);
+      doc.setTextColor(...palette.textMuted);
+      doc.text(safe(priceSummary.fipeText), priceBoxX + priceBoxW / 2, y + 14.6, {
+        align: 'center',
+      });
+    }
+    if (priceSummary.savingsText) {
+      doc.setFont(bodyFont, 'bold');
+      doc.setFontSize(6.7);
+      doc.setTextColor(...palette.emerald);
+      doc.text(
+        doc.splitTextToSize(safe(priceSummary.savingsText), priceBoxW - 4)[0] || '',
+        priceBoxX + priceBoxW / 2,
+        y + 18.4,
+        { align: 'center' }
+      );
+    }
+  } else {
+    doc.setFillColor(...palette.cardMutedBg);
+    doc.setDrawColor(...palette.brandBlue);
+    doc.setLineWidth(0.4);
+    doc.roundedRect(priceBoxX, y - 0.8, priceBoxW, 18.8, 2.4, 2.4, 'FD');
+
+    doc.setFont(bodyFont, 'bold');
+    doc.setFontSize(6.8);
+    doc.setTextColor(...palette.textMuted);
+    doc.text('CONDIÇÃO COMERCIAL', priceBoxX + priceBoxW / 2, y + 4.2, { align: 'center' });
+    doc.setFont(displayFont, 'bold');
+    doc.setFontSize(Math.min(11.8, pt(10.8)));
+    doc.setTextColor(...palette.textPrimary);
+    doc.text('CONSULTAR VALOR', priceBoxX + priceBoxW / 2, y + 11, { align: 'center' });
+    doc.setFont(bodyFont, 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(...palette.brandBlue);
+    doc.text('Negociação direta com o anunciante', priceBoxX + priceBoxW / 2, y + 15.2, {
+      align: 'center',
+    });
+  }
+
+  y += Math.max(priceBoxH + 3.2, titleLines.length * titleStep + badgeH + 5.8);
+
+  // ============================================================================
+  // 3. SMART PHOTO SHOWCASE BENTO GRID (Natural Aspect Ratios — Zero Stretching)
+  // ============================================================================
+  if (loadedPhotos.length > 0) {
+    const finalPhotoLayout = computePhotoShowcaseLayout(
+      loadedPhotos.length,
+      margin,
+      y,
+      contentW,
+      photoMaxH
+    );
+
+    finalPhotoLayout.slots.forEach((slot, idx) => {
+      const photoData = loadedPhotos[idx];
+      if (!photoData) return;
+
+      doc.setFillColor(...palette.photoFrameBg);
+      doc.setDrawColor(...palette.cardBorder);
+      doc.setLineWidth(0.35);
+      doc.roundedRect(slot.x, slot.y, slot.w, slot.h, 2.2, 2.2, 'FD');
+
+      const pad = 0.7;
+      doc.addImage(photoData, 'JPEG', slot.x + pad, slot.y + pad, slot.w - pad * 2, slot.h - pad * 2);
+
+      // Crisp inner frame overlay so corners stay clean
+      doc.setDrawColor(...palette.cardBorder);
+      doc.setLineWidth(0.3);
+      doc.roundedRect(slot.x, slot.y, slot.w, slot.h, 2.2, 2.2, 'S');
+
+      // Subtle photo count tag on Hero frame
+      if (slot.role === 'hero') {
+        const photoTag =
+          loadedPhotos.length > 1
+            ? `Foto principal - ${loadedPhotos.length} fotos`
+            : 'Registro fotográfico';
+        doc.setFont(bodyFont, 'bold');
+        doc.setFontSize(6.8);
+        const tagW = Math.min(slot.w - 6, Math.max(36, doc.getTextWidth(photoTag) + 10));
+        const tagX = slot.x + slot.w - tagW - 2.4;
+        const tagY = slot.y + slot.h - 7.1;
+
+        doc.setFillColor(4, 10, 24);
+        doc.roundedRect(tagX, tagY, tagW, 5.1, 1.3, 1.3, 'F');
+        drawPdfIcon(doc, 'camera', tagX + 2.1, tagY + 1.1, 2.9, palette.skyCyan);
+        doc.setTextColor(255, 255, 255);
+        doc.text(photoTag, tagX + 6, tagY + 3.5);
+      }
+    });
+
+    // When only 1 photo is present, render 4 Quick-Highlight Icon Cards in the side panel
+    if (finalPhotoLayout.highlightPanel) {
+      const hp = finalPhotoLayout.highlightPanel;
+      const itemGap = 2.4;
+      const itemH = (hp.h - itemGap * 3) / 4;
+
+      model.quickHighlights.forEach((item, idx) => {
+        const iy = hp.y + idx * (itemH + itemGap);
+        doc.setFillColor(...palette.cardMutedBg);
+        doc.setDrawColor(...palette.cardBorder);
+        doc.setLineWidth(0.3);
+        doc.roundedRect(hp.x, iy, hp.w, itemH, 2.0, 2.0, 'FD');
+
+        // Icon badge
+        const iconBox = 8.4;
+        doc.setFillColor(...palette.iconPillBg);
+        doc.roundedRect(hp.x + 2.6, iy + (itemH - iconBox) / 2, iconBox, iconBox, 1.6, 1.6, 'F');
+        drawPdfIcon(
+          doc,
+          item.icon,
+          hp.x + 2.6 + (iconBox - 4.2) / 2,
+          iy + (itemH - 4.2) / 2,
+          4.2,
+          palette.iconStroke
+        );
+
+        const tx = hp.x + 13;
+        const tw = hp.w - 15;
+        doc.setFont(bodyFont, 'bold');
+        doc.setFontSize(6.5);
+        doc.setTextColor(...palette.textMuted);
+        doc.text(safe(item.label).toUpperCase(), tx, iy + 6.4);
+
+        doc.setFont(displayFont, 'bold');
+        doc.setFontSize(Math.min(9.6, pt(8.8)));
+        doc.setTextColor(...palette.textPrimary);
+        const valText = doc.splitTextToSize(safe(item.value), tw)[0] || safe(item.value);
+        doc.text(valText, tx, iy + 11.8);
+      });
+    }
+
+    y += finalPhotoLayout.totalHeight + 4.8;
+  }
+
+  // ============================================================================
+  // 4. TECHNICAL SPECIFICATIONS — 3×4 SITE-THEMED ICON CARD GRID
+  // ============================================================================
+  const sectionFontSize = Math.min(10.5, pt(9.4));
+  y = ensureSpace(y, 62);
+  y = drawDatasheetSectionBar(
+    doc,
+    heading('1. Especificações Técnicas do Veículo'),
+    'truck',
+    y,
+    margin,
+    contentW,
+    displayFont,
+    sectionFontSize,
+    palette
+  );
+
+  const cols = 3;
+  const colGap = 2.6;
+  const rowGap = 2.0;
+  const cardW = (contentW - colGap * (cols - 1)) / cols;
+  const cardH = 11.2;
+  const iconBoxSize = 6.8;
+
+  const totalRows = Math.ceil(model.specItems.length / cols);
+  for (let r = 0; r < totalRows; r++) {
+    y = ensureSpace(y, cardH + rowGap);
+    for (let c = 0; c < cols; c++) {
+      const idx = r * cols + c;
+      const item = model.specItems[idx];
+      if (!item) continue;
+
+      const cx = margin + c * (cardW + colGap);
+      const cy = y;
+
+      doc.setFillColor(...palette.cardMutedBg);
+      doc.setDrawColor(...palette.cardBorder);
+      doc.setLineWidth(0.26);
+      doc.roundedRect(cx, cy, cardW, cardH, 1.8, 1.8, 'FD');
+
+      // Rounded icon pill
+      const ix = cx + 2.1;
+      const iy = cy + (cardH - iconBoxSize) / 2;
+      doc.setFillColor(...palette.iconPillBg);
+      doc.roundedRect(ix, iy, iconBoxSize, iconBoxSize, 1.4, 1.4, 'F');
+      drawPdfIcon(doc, item.icon, ix + 1.6, iy + 1.6, 3.6, palette.iconStroke);
+
+      // Label + Value
+      const tx = ix + iconBoxSize + 2.2;
+      const tw = cardW - (tx - cx) - 2;
+
+      doc.setFont(bodyFont, 'bold');
+      doc.setFontSize(Math.min(6.7, pt(6.1)));
+      doc.setTextColor(...palette.textMuted);
+      doc.text(safe(item.label).toUpperCase(), tx, cy + 4.4);
+
+      const valSize = Math.min(8.7, pt(8));
+      doc.setFont(bodyFont, 'bold');
+      doc.setFontSize(valSize);
+      doc.setTextColor(...palette.textPrimary);
+      const valLine = doc.splitTextToSize(safe(item.value), tw)[0] || safe(item.value);
+      doc.text(valLine, tx, cy + 8.7);
+    }
+    y += cardH + rowGap;
+  }
+
+  y += 2.2;
+
+  // ============================================================================
+  // 5. VEHICLE DESCRIPTION (Full Multi-Page Flow — Zero Silent Truncation)
+  // ============================================================================
+  const cleanDesc = safe(model.vehicleDescription);
+  const descFontSize = Math.min(9.8, pt(8.6));
+  const descLineH = lineStep(descFontSize, 0.48);
+
+  doc.setFont(bodyFont, 'normal');
+  doc.setFontSize(descFontSize);
+  const allDescLines: string[] = doc.splitTextToSize(cleanDesc, contentW - 8);
+
+  y = ensureSpace(y, 24);
+  y = drawDatasheetSectionBar(
+    doc,
+    heading('2. Descrição e Informações do Anunciante'),
+    'fileText',
+    y,
+    margin,
+    contentW,
+    displayFont,
+    sectionFontSize,
+    palette
+  );
+
+  let lineCursor = 0;
+  while (lineCursor < allDescLines.length) {
+    const remainingH = footerGuardY - y - 4.5;
+    const maxLinesHere = Math.max(1, Math.floor((remainingH - 5.5) / descLineH));
+    const chunk = allDescLines.slice(lineCursor, lineCursor + maxLinesHere);
+    const boxH = Math.max(12.5, chunk.length * descLineH + 5.8);
+
+    doc.setFillColor(...palette.cardBg);
+    doc.setDrawColor(...palette.cardBorder);
+    doc.setLineWidth(0.28);
+    doc.roundedRect(margin, y, contentW, boxH, 2.0, 2.0, 'FD');
+
+    doc.setFont(bodyFont, 'normal');
+    doc.setFontSize(descFontSize);
+    doc.setTextColor(...palette.textSecondary);
+    doc.text(chunk, margin + 4, y + 5.2);
+
+    y += boxH + 4;
+    lineCursor += chunk.length;
+
+    if (lineCursor < allDescLines.length) {
+      doc.addPage();
+      paintPageBackground();
+      y = 15;
+    }
+  }
+
+  // Optional Commercial Notes Callout
+  if (hasNotes) {
+    const cleanNotes = safe(options.customNotes);
+    const noteFontSize = Math.min(9.0, pt(8.1));
+    const noteLineH = lineStep(noteFontSize, 0.45);
+    doc.setFont(bodyFont, 'normal');
+    doc.setFontSize(noteFontSize);
+    const noteLines = doc.splitTextToSize(cleanNotes, contentW - 10).slice(0, 5);
+    const noteBoxH = Math.max(11.5, noteLines.length * noteLineH + 6.8);
+    y = ensureSpace(y, noteBoxH + 3.5);
+
+    doc.setFillColor(...palette.noteBg);
+    doc.roundedRect(margin, y, contentW, noteBoxH, 2.0, 2.0, 'F');
+    doc.setFillColor(...palette.amber);
+    doc.roundedRect(margin + 0.4, y + 0.4, 2.0, noteBoxH - 0.8, 0.8, 0.8, 'F');
+    doc.setDrawColor(...palette.noteBorder);
+    doc.setLineWidth(0.32);
+    doc.roundedRect(margin, y, contentW, noteBoxH, 2.0, 2.0, 'S');
+
+    doc.setFont(displayFont, 'bold');
+    doc.setFontSize(Math.min(8.2, pt(7.4)));
+    doc.setTextColor(...palette.noteTitle);
+    doc.text(heading('Condições e Observações do Anunciante:'), margin + 5, y + 4.6);
+
+    doc.setFont(bodyFont, 'normal');
+    doc.setFontSize(noteFontSize);
+    doc.setTextColor(...palette.textPrimary);
+    doc.text(noteLines, margin + 5, y + 8.6);
+    y += noteBoxH + 3.2;
+  }
+
+  // ============================================================================
+  // 6. DIRECT ADVERTISER CONTACT CARD (STRICTLY ZERO LISTING LINKS)
+  // ============================================================================
+  const contactCardH = waQrDataUrl ? 28.5 : 24.5;
+  y = ensureSpace(y, contactCardH + 2.5);
+
+  doc.setFillColor(...palette.contactBg);
+  doc.roundedRect(margin, y, contentW, contactCardH, 2.4, 2.4, 'F');
+
+  // Crisp inset left accent bar + clean outer border on top
+  doc.setFillColor(...palette.brandBlueDeep);
+  doc.roundedRect(margin + 0.4, y + 0.4, 2.4, contactCardH - 0.8, 1.0, 1.0, 'F');
+  doc.setDrawColor(...palette.contactBorder);
+  doc.setLineWidth(0.42);
+  doc.roundedRect(margin, y, contentW, contactCardH, 2.4, 2.4, 'S');
+
+  const qrPanelW = waQrDataUrl ? 28 : 0;
+  const textAreaW = contentW - qrPanelW - 14;
+  const cx = margin + 6.4;
+
+  // Title row with vector phone icon
+  drawPdfIcon(doc, 'phone', cx, y + 3.2, 3.6, palette.brandBlue);
+  doc.setFont(displayFont, 'bold');
+  doc.setFontSize(Math.min(10, pt(9.0)));
+  doc.setTextColor(...palette.textPrimary);
+  doc.text(heading('Contato Direto com o Anunciante'), cx + 5.0, y + 6.1);
+
+  // Advertiser row
+  drawPdfIcon(doc, 'user', cx + 0.3, y + 9.0, 2.9, palette.textMuted);
+  doc.setFont(bodyFont, 'bold');
+  doc.setFontSize(Math.min(9.2, pt(8.4)));
+  doc.setTextColor(...palette.textPrimary);
+  const sellerLine = `Responsável: ${safe(model.sellerDisplayName)}`;
+  doc.text(doc.splitTextToSize(sellerLine, textAreaW)[0] || sellerLine, cx + 4.6, y + 11.4);
+
+  // WhatsApp / Phone row
+  drawPdfIcon(doc, 'phone', cx + 0.3, y + 14.0, 2.9, palette.emerald);
+  doc.setFont(displayFont, 'bold');
+  doc.setFontSize(Math.min(9.6, pt(8.8)));
+  doc.setTextColor(...palette.emerald);
+  doc.text(`WhatsApp / Telefone: ${safe(model.sellerDisplayPhone)}`, cx + 4.6, y + 16.4);
+
+  // Location & disclaimer row
+  drawPdfIcon(doc, 'mapPin', cx + 0.3, y + 18.8, 2.9, palette.brandBlue);
+  doc.setFont(bodyFont, 'normal');
+  doc.setFontSize(Math.min(8.0, pt(7.4)));
+  doc.setTextColor(...palette.textMuted);
+  const locText = `${safe(model.sellerDisplayLocation)}  -  Consulte disponibilidade e agende verificação presencial diretamente com o anunciante.`;
+  const locLines = doc.splitTextToSize(locText, textAreaW).slice(0, 2);
+  doc.text(locLines, cx + 4.6, y + 21.0);
+
+  // Optional WhatsApp-only QR Code (encodes ONLY wa.me phone, NEVER any listing link)
+  if (waQrDataUrl) {
+    const qrBoxSize = 23.8;
+    const qrBoxX = margin + contentW - qrBoxSize - 3.2;
+    const qrBoxY = y + (contactCardH - qrBoxSize) / 2;
+
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(...palette.cardBorder);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize, 1.6, 1.6, 'FD');
+
+    const qrImgSize = 18.8;
+    doc.addImage(
+      waQrDataUrl,
+      'PNG',
+      qrBoxX + (qrBoxSize - qrImgSize) / 2,
+      qrBoxY + 1.0,
+      qrImgSize,
+      qrImgSize
+    );
+
+    doc.setFont(displayFont, 'bold');
+    doc.setFontSize(5.7);
+    doc.setTextColor(4, 10, 24);
+    doc.text('WHATSAPP DIRETO', qrBoxX + qrBoxSize / 2, qrBoxY + qrBoxSize - 1.1, {
+      align: 'center',
+    });
+  }
+
+  addPageFooters(
+    doc,
+    'Caminhões à Venda  -  Dados fornecidos pelo anunciante  -  Valores e disponibilidade sujeitos à confirmação',
+    bodyFont,
+    {
+      line: palette.cardBorder,
+      text: palette.textMuted,
+    }
+  );
+
+  return {
+    doc,
+    filename: model.filename,
+    pageCount: doc.getNumberOfPages(),
+    isSiteFontEmbedded: resolvedFonts.isSiteFontEmbedded,
+  };
+}
+
+/**
+ * Generates and downloads an optimized, site-themed A4 technical PDF datasheet
+ * ("Ficha Técnica") for a vehicle listing — strictly without any listing links.
  */
 export async function generateTruckListingPdf(
   truck: TruckItem,
   siteSettings: { phone: string; email: string },
   options: TruckDatasheetOptions = {}
 ): Promise<string> {
-  const doc = await createA4Pdf();
-  const pageW = doc.internal.pageSize.getWidth();
-  const pageH = doc.internal.pageSize.getHeight();
-  const margin = 14;
-  const contentW = pageW - margin * 2;
-
-  const model = buildTruckDatasheetModel(truck, siteSettings, options);
-  const priceSummary = formatDatasheetPriceSummary(truck);
-  const includePrice = options.includePrice !== false;
-  const includeQrCode = options.includeQrCode !== false;
-
-  const ensureSpace = (currentY: number, needed: number): number => {
-    if (currentY + needed > pageH - 18) {
-      doc.addPage();
-      return 16;
-    }
-    return currentY;
-  };
-
-  // Preload QR code + primary & gallery photos in parallel for snappy PDF export
-  const heroH = model.galleryPhotos.length > 0 ? 72 : 84;
-  const heroAspect = (contentW - 1.6) / (heroH - 1.6);
-  const galleryCols = Math.min(4, Math.max(2, model.galleryPhotos.length));
-  const galleryGap = 3;
-  const galleryCellW = (contentW - galleryGap * (galleryCols - 1)) / galleryCols;
-  const galleryCellH = model.galleryPhotos.length <= 2 ? 32 : 25;
-  const galleryAspect = (galleryCellW - 1.2) / (galleryCellH - 1.2);
-
-  const [qrDataUrl, heroPhotoDataUrl, galleryDataUrls] = await Promise.all([
-    includeQrCode ? generateTruckQrCodeDataUrl(model.listingUrl, 360) : Promise.resolve(null),
-    model.primaryPhoto
-      ? loadImageFittedAsJpegDataUrl(model.primaryPhoto, heroAspect, 1280)
-      : Promise.resolve(null),
-    Promise.all(
-      model.galleryPhotos.map((url) => loadImageFittedAsJpegDataUrl(url, galleryAspect, 640))
-    ),
-  ]);
-
-  const loadedGalleryPhotos = galleryDataUrls.filter((img): img is string => Boolean(img));
-
-  // 1. Institutional Masthead
-  doc.setFillColor(...NAVY);
-  doc.rect(0, 0, pageW, 29, 'F');
-  doc.setFillColor(...BLUE);
-  doc.rect(0, 29, pageW, 1.2, 'F');
-  doc.setFillColor(...GOLD);
-  doc.rect(0, 30.2, pageW, 0.5, 'F');
-
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13.5);
-  doc.text('FICHA TÉCNICA DO VEÍCULO', margin, 11.5);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.2);
-  doc.setTextColor(203, 213, 225);
-  doc.text('CAMINHÕES À VENDA  •  DOCUMENTO OFICIAL DO ANÚNCIO', margin, 17.5);
-  doc.text(
-    `${model.sellerDisplayName}  |  WhatsApp: ${model.sellerDisplayPhone}`,
-    margin,
-    23.2
-  );
-
-  // Right status & ID badge
-  const badgeBoxW = 54;
-  const badgeBoxX = pageW - margin - badgeBoxW;
-  doc.setFillColor(18, 38, 82);
-  doc.roundedRect(badgeBoxX, 4.8, badgeBoxW, 20, 2, 2, 'F');
-  doc.setDrawColor(...GOLD);
-  doc.setLineWidth(0.35);
-  doc.roundedRect(badgeBoxX, 4.8, badgeBoxW, 20, 2, 2, 'S');
-
-  doc.setFillColor(...model.statusColor);
-  doc.roundedRect(badgeBoxX + 4, 6.8, badgeBoxW - 8, 5.2, 1.2, 1.2, 'F');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.9);
-  doc.setTextColor(255, 255, 255);
-  doc.text(model.statusLabel, badgeBoxX + badgeBoxW / 2, 10.4, { align: 'center' });
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.8);
-  doc.setTextColor(250, 204, 21);
-  doc.text(
-    `CÓD. #${truck.id.toUpperCase().slice(0, 18)}`,
-    badgeBoxX + badgeBoxW / 2,
-    16.8,
-    { align: 'center' }
-  );
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.9);
-  doc.setTextColor(226, 232, 240);
-  doc.text(
-    `Emitido em ${formatDateBR(new Date().toISOString())}`,
-    badgeBoxX + badgeBoxW / 2,
-    21.8,
-    { align: 'center' }
-  );
-
-  let y = 36;
-
-  // 2. Title, Badges & Commercial Value Box
-  const priceBoxW = 56;
-  const titleMaxW = contentW - priceBoxW - 4;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14.5);
-  doc.setTextColor(...NAVY);
-  const titleLines = doc.splitTextToSize(truck.titulo, titleMaxW).slice(0, 2);
-  doc.text(titleLines, margin, y + 4);
-
-  const badgeLineY = y + titleLines.length * 5.6 + 3.5;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.8);
-  doc.setTextColor(...BLUE);
-  const badgeLine = doc.splitTextToSize(model.badges.join('  •  '), titleMaxW)[0] || '';
-  doc.text(badgeLine, margin, badgeLineY);
-
-  // Price Box (or "Consultar Valor")
-  const priceBoxH = priceSummary.savingsText && includePrice ? 21 : 18;
-  if (includePrice) {
-    doc.setFillColor(240, 253, 244);
-    doc.setDrawColor(...GREEN_DARK);
-    doc.setLineWidth(0.45);
-    doc.roundedRect(pageW - margin - priceBoxW, y - 1.5, priceBoxW, priceBoxH, 2, 2, 'FD');
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.9);
-    doc.setTextColor(...SLATE_600);
-    doc.text('VALOR DO ANÚNCIO', pageW - margin - priceBoxW / 2, y + 3, { align: 'center' });
-
-    doc.setFontSize(12.5);
-    doc.setTextColor(...GREEN_DARK);
-    doc.text(priceSummary.priceText, pageW - margin - priceBoxW / 2, y + 9.8, { align: 'center' });
-
-    if (priceSummary.fipeText) {
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(6.6);
-      doc.setTextColor(...SLATE_600);
-      doc.text(priceSummary.fipeText, pageW - margin - priceBoxW / 2, y + 14, { align: 'center' });
-    }
-    if (priceSummary.savingsText) {
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(6.4);
-      doc.setTextColor(...GREEN_DARK);
-      doc.text(
-        doc.splitTextToSize(priceSummary.savingsText, priceBoxW - 4)[0] || '',
-        pageW - margin - priceBoxW / 2,
-        y + 17.6,
-        { align: 'center' }
-      );
-    }
-  } else {
-    doc.setFillColor(...SURFACE_LIGHT);
-    doc.setDrawColor(...BLUE);
-    doc.setLineWidth(0.4);
-    doc.roundedRect(pageW - margin - priceBoxW, y - 1.5, priceBoxW, 18, 2, 2, 'FD');
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.2);
-    doc.setTextColor(...SLATE_600);
-    doc.text('CONDIÇÃO COMERCIAL', pageW - margin - priceBoxW / 2, y + 4, { align: 'center' });
-    doc.setFontSize(10.5);
-    doc.setTextColor(...NAVY);
-    doc.text('CONSULTAR VALOR', pageW - margin - priceBoxW / 2, y + 10.6, { align: 'center' });
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.8);
-    doc.setTextColor(...BLUE);
-    doc.text('Escaneie o QR Code abaixo', pageW - margin - priceBoxW / 2, y + 14.8, {
-      align: 'center',
-    });
-  }
-
-  y += Math.max(priceBoxH + 3, titleLines.length * 5.6 + 9);
-
-  // 3. Vehicle Photos Showcase (Hero + Secondary Gallery Strip)
-  if (heroPhotoDataUrl) {
-    doc.setFillColor(255, 255, 255);
-    doc.setDrawColor(...BORDER_GRAY);
-    doc.setLineWidth(0.35);
-    doc.roundedRect(margin, y, contentW, heroH, 2, 2, 'FD');
-    doc.addImage(heroPhotoDataUrl, 'JPEG', margin + 0.8, y + 0.8, contentW - 1.6, heroH - 1.6);
-
-    // Subtle photo counter tag in bottom-right of hero image
-    const totalShown = 1 + loadedGalleryPhotos.length;
-    const photoTag =
-      totalShown > 1
-        ? `Foto principal · ${totalShown} fotos nesta ficha`
-        : 'Registro fotográfico do anúncio';
-    const tagW = Math.min(62, Math.max(40, photoTag.length * 1.45 + 6));
-    doc.setFillColor(10, 22, 51);
-    doc.roundedRect(margin + contentW - tagW - 2.5, y + heroH - 7.5, tagW, 5.2, 1.2, 1.2, 'F');
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.6);
-    doc.setTextColor(255, 255, 255);
-    doc.text(photoTag, margin + contentW - tagW / 2 - 2.5, y + heroH - 4.1, { align: 'center' });
-
-    y += heroH + 3.2;
-
-    if (loadedGalleryPhotos.length > 0) {
-      const count = loadedGalleryPhotos.length;
-      const cellW = (contentW - galleryGap * (count - 1)) / count;
-      const cellH = count <= 2 ? 31 : 24;
-
-      loadedGalleryPhotos.forEach((photoData, idx) => {
-        const px = margin + idx * (cellW + galleryGap);
-        doc.setFillColor(255, 255, 255);
-        doc.setDrawColor(...BORDER_GRAY);
-        doc.setLineWidth(0.3);
-        doc.roundedRect(px, y, cellW, cellH, 1.5, 1.5, 'FD');
-        doc.addImage(photoData, 'JPEG', px + 0.6, y + 0.6, cellW - 1.2, cellH - 1.2);
-      });
-
-      y += cellH + 5;
-    } else {
-      y += 2.5;
-    }
-  }
-
-  // 4. Technical Specifications Grid
-  y = ensureSpace(y, 52);
-  y = drawSectionHeader(doc, '1. ESPECIFICAÇÕES TÉCNICAS DO VEÍCULO', y, margin, contentW);
-
-  const halfW = contentW / 2;
-  const rowH = 6.8;
-  model.specRows.forEach(([k1, v1, k2, v2], i) => {
-    y = ensureSpace(y, rowH + 2);
-    if (i % 2 === 0) {
-      doc.setFillColor(...SURFACE_LIGHT);
-      doc.rect(margin, y, contentW, rowH, 'F');
-    }
-    doc.setDrawColor(...BORDER_GRAY);
-    doc.setLineWidth(0.2);
-    doc.rect(margin, y, halfW, rowH, 'S');
-    doc.rect(margin + halfW, y, halfW, rowH, 'S');
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.6);
-    doc.setTextColor(...SLATE_600);
-    doc.text(`${k1}:`, margin + 2.4, y + 4.5);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(...SLATE_900);
-    doc.text(doc.splitTextToSize(v1, halfW - 31)[0] || v1, margin + 29, y + 4.5);
-
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(...SLATE_600);
-    doc.text(`${k2}:`, margin + halfW + 2.4, y + 4.5);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(...SLATE_900);
-    doc.text(doc.splitTextToSize(v2, halfW - 33)[0] || v2, margin + halfW + 31, y + 4.5);
-    y += rowH;
-  });
-
-  y += 5.5;
-
-  // 5. Seller Technical Description
-  const cleanDesc =
-    (truck.descricao || '').trim() || 'Veículo revisado e disponível para vistoria presencial.';
-  const descLines = doc.splitTextToSize(cleanDesc, contentW - 6);
-  const descBoxH = Math.max(14, Math.min(descLines.length, 14) * 4.2 + 5.5);
-
-  y = ensureSpace(y, descBoxH + 14);
-  y = drawSectionHeader(doc, '2. DESCRIÇÃO TÉCNICA E DIFERENCIAIS', y, margin, contentW);
-
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(...BORDER_GRAY);
-  doc.setLineWidth(0.25);
-  doc.roundedRect(margin, y, contentW, descBoxH, 1.8, 1.8, 'FD');
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.4);
-  doc.setTextColor(...SLATE_900);
-  doc.text(descLines.slice(0, 14), margin + 3, y + 5);
-  y += descBoxH + 4.5;
-
-  // Optional Seller Commercial Notes
-  if (options.customNotes && options.customNotes.trim()) {
-    const noteLines = doc.splitTextToSize(options.customNotes.trim(), contentW - 6).slice(0, 5);
-    const noteBoxH = Math.max(12, noteLines.length * 4 + 7);
-    y = ensureSpace(y, noteBoxH + 4);
-
-    doc.setFillColor(254, 252, 232);
-    doc.setDrawColor(234, 179, 8);
-    doc.setLineWidth(0.3);
-    doc.roundedRect(margin, y, contentW, noteBoxH, 1.8, 1.8, 'FD');
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.4);
-    doc.setTextColor(133, 77, 14);
-    doc.text('CONDIÇÕES E OBSERVAÇÕES DO VENDEDOR:', margin + 3, y + 4.6);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(...SLATE_900);
-    doc.text(noteLines, margin + 3, y + 9);
-    y += noteBoxH + 4.5;
-  }
-
-  // 6. Direct Listing Access + Scannable QR Code Card
-  const qrCardH = 40;
-  y = ensureSpace(y, qrCardH + 4);
-
-  doc.setFillColor(...SURFACE_LIGHT);
-  doc.setDrawColor(...BLUE);
-  doc.setLineWidth(0.45);
-  doc.roundedRect(margin, y, contentW, qrCardH, 2.2, 2.2, 'FD');
-
-  // Left navy accent stripe
-  doc.setFillColor(...NAVY);
-  doc.rect(margin, y, 2.6, qrCardH, 'F');
-
-  const qrPanelW = qrDataUrl ? 37 : 0;
-  const textAreaW = contentW - qrPanelW - 10;
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.2);
-  doc.setTextColor(...NAVY);
-  doc.text(
-    qrDataUrl
-      ? 'ACESSE O ANÚNCIO ONLINE PELO QR CODE'
-      : 'CONTATO DIRETO E LINK DO ANÚNCIO',
-    margin + 6,
-    y + 6.8
-  );
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(...SLATE_600);
-  const qrHelperText = qrDataUrl
-    ? 'Aponte a câmera do celular para o QR Code ao lado para abrir a página oficial deste veículo no site, conferir todas as fotos em alta definição e falar direto no WhatsApp.'
-    : 'Acesse o endereço abaixo no navegador para visualizar a oferta completa, fotos em alta definição e iniciar negociação direta.';
-  const helperLines = doc.splitTextToSize(qrHelperText, textAreaW);
-  doc.text(helperLines, margin + 6, y + 11.8);
-
-  const infoStartY = y + 23.2;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(...SLATE_900);
-  doc.text(
-    `Anunciante: ${doc.splitTextToSize(model.sellerDisplayName, textAreaW - 22)[0] || model.sellerDisplayName}`,
-    margin + 6,
-    infoStartY
-  );
-  doc.text(
-    `WhatsApp: ${model.sellerDisplayPhone}   •   Local: ${model.sellerDisplayLocation}`,
-    margin + 6,
-    infoStartY + 4.8
-  );
-
-  // Clickable direct URL to listing page
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.6);
-  doc.setTextColor(...BLUE);
-  const clippedUrlLabel = doc.splitTextToSize(model.listingUrl, textAreaW)[0] || model.listingUrl;
-  doc.textWithLink(clippedUrlLabel, margin + 6, infoStartY + 10.2, { url: model.listingUrl });
-
-  // Embedded scannable QR Code on the right
-  if (qrDataUrl) {
-    const qrBoxSize = 33;
-    const qrBoxX = margin + contentW - qrBoxSize - 3.5;
-    const qrBoxY = y + 3.5;
-
-    doc.setFillColor(255, 255, 255);
-    doc.setDrawColor(...BORDER_GRAY);
-    doc.setLineWidth(0.3);
-    doc.roundedRect(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize, 1.8, 1.8, 'FD');
-
-    const qrImgSize = 27.2;
-    doc.addImage(
-      qrDataUrl,
-      'PNG',
-      qrBoxX + (qrBoxSize - qrImgSize) / 2,
-      qrBoxY + 1.4,
-      qrImgSize,
-      qrImgSize
-    );
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(5.9);
-    doc.setTextColor(...NAVY);
-    doc.text('ESCANEIE O ANÚNCIO', qrBoxX + qrBoxSize / 2, qrBoxY + qrBoxSize - 1.3, {
-      align: 'center',
-    });
-
-    // Make the QR Code clickable inside PDF readers as well
-    doc.link(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize, { url: model.listingUrl });
-  }
-
-  addPageFooters(
-    doc,
-    `Ficha Técnica  •  ${truck.titulo}  •  ${model.displayUrl}  •  Sujeito à disponibilidade`
-  );
-
-  doc.save(model.filename);
-  return model.filename;
+  const { doc, filename } = await buildTruckListingPdfDoc(truck, siteSettings, options);
+  doc.save(filename);
+  return filename;
 }
 
 /**
@@ -913,7 +1302,7 @@ export async function generateTruckListingPdf(
 export async function generateCatalogListingsPdf(
   trucks: TruckItem[],
   siteSettings: { phone: string; email: string },
-  catalogTitle = 'Catálogo Atualizado de Estoque'
+  catalogTitle = 'Catálogo Atualizado de Anúncios'
 ): Promise<void> {
   const doc = await createA4Pdf();
   const pageW = doc.internal.pageSize.getWidth();
@@ -931,12 +1320,12 @@ export async function generateCatalogListingsPdf(
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14);
-  doc.text('CAMINHÕES À VENDA — CATÁLOGO DE ESTOQUE', margin, 12.5);
+  doc.text('CAMINHÕES À VENDA — CATÁLOGO DE ANÚNCIOS', margin, 12.5);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(203, 213, 225);
-  doc.text(`${catalogTitle}  •  ${trucks.length} veículo(s)  •  Estoque total: ${formatCurrencyBRL(totalValue)}`, margin, 19);
-  doc.text(`Atendimento: ${siteSettings.phone}  |  ${siteSettings.email}  |  Emitido em ${formatDateBR(new Date().toISOString())}`, margin, 24.5);
+  doc.text(`${catalogTitle}  •  ${trucks.length} anúncio(s)  •  Soma anunciada: ${formatCurrencyBRL(totalValue)}`, margin, 19);
+  doc.text(`Portal de divulgação: ${siteSettings.phone}  |  ${siteSettings.email}  |  Emitido em ${formatDateBR(new Date().toISOString())}`, margin, 24.5);
 
   let y = 37;
 
@@ -992,7 +1381,7 @@ export async function generateCatalogListingsPdf(
     doc.setFontSize(7.6);
     doc.setTextColor(...BLUE);
     doc.text(
-      `WhatsApp: ${t.whatsapp || siteSettings.phone}   |   ID: ${t.id}${t.verificado ? '   |   Verificado' : ''}${t.abaixo_fipe ? '   |   Abaixo da FIPE' : ''}`,
+      `WhatsApp do anunciante: ${t.whatsapp || siteSettings.phone}   |   ID: ${t.id}${t.verificado ? '   |   Cadastro conferido' : ''}${t.abaixo_fipe ? '   |   Abaixo da FIPE' : ''}`,
       textX,
       y + cardH - 4
     );
@@ -1002,7 +1391,7 @@ export async function generateCatalogListingsPdf(
 
   addPageFooters(
     doc,
-    `Catálogo Caminhões à Venda  •  ${trucks.length} anúncio(s)  •  ${siteSettings.phone}`
+    `Anúncios publicados por terceiros  •  ${trucks.length} anúncio(s)  •  Disponibilidade sujeita à confirmação com o anunciante`
   );
 
   doc.save(`catalogo-anuncios-${trucks.length}-veiculos.pdf`);
@@ -1049,7 +1438,7 @@ export async function generateSalesReceiptPdf(
   doc.setFontSize(8.2);
   doc.setTextColor(203, 213, 225);
   doc.text(
-    'Instrumento Particular de Quitação e Transferência de Posse  •  Modelo Oficial',
+    'Instrumento Particular de Quitação e Transferência de Posse  •  Minuta Auxiliar entre as Partes',
     margin,
     18.5
   );
@@ -1720,7 +2109,7 @@ export async function generateSalesContractPdf(
 
   addPageFooters(
     doc,
-    `Contrato ${contract.numeroContrato}  •  Veículo Pesado  •  Caminhões à Venda${siteSettings?.phone ? `  •  ${siteSettings.phone}` : ''}`
+    `Contrato ${contract.numeroContrato}  •  Minuta auxiliar entre comprador e vendedor (a plataforma não é parte do negócio)`
   );
 
   const filename = buildSalesContractFilename(contract);

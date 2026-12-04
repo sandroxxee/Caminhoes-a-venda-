@@ -1,5 +1,6 @@
 import { TruckItem } from '../types';
 import { BroadcastRecipient, formatBRL, normalizeBrPhone } from './massBroadcast';
+import { buildTruckListingUrl } from './smartShare';
 
 export type ExtraShareChannelId =
   | 'telegram'
@@ -65,7 +66,7 @@ export function buildShowcaseShareUrl(trucks: TruckItem[], baseUrl?: string): st
     return `${root}/caminhoes`;
   }
   if (trucks.length === 1) {
-    return `${root}/caminhoes/${encodeURIComponent(trucks[0].id)}`;
+    return buildTruckListingUrl(trucks[0], root);
   }
   const idsParam = trucks
     .slice(0, 25)
@@ -93,20 +94,20 @@ export function buildTelegramBroadcastText(
   const items = trucks.map((t, idx) => {
     const km = t.quilometragem > 0 ? `${t.quilometragem.toLocaleString('pt-BR')} km` : 'Zero km';
     const tags: string[] = [];
-    if (t.verificado) tags.push('Verificado');
+    if (t.verificado) tags.push('Cadastro conferido');
     if (t.abaixo_fipe) tags.push('Abaixo da FIPE');
     const tagLine = tags.length > 0 ? ` · ${tags.join(' · ')}` : '';
     return [
       `${idx + 1}. ${t.titulo} (${t.ano_fabricacao}/${t.ano_modelo})`,
       `   ${km} · ${t.cidade}/${t.estado}${tagLine}`,
       `   Valor: ${formatBRL(t.preco)}`,
-      `   Oferta: ${root}/caminhoes/${encodeURIComponent(t.id)}`,
+      `   Anúncio: ${buildTruckListingUrl(t, root)}`,
     ].join('\n');
   });
 
   return [
     title.toUpperCase(),
-    `${trucks.length} ${trucks.length === 1 ? 'veículo disponível' : 'veículos disponíveis'} no portal Caminhões à Venda`,
+    `${trucks.length} ${trucks.length === 1 ? 'veículo anunciado' : 'veículos anunciados'} no portal Caminhões à Venda`,
     '',
     items.join('\n\n'),
     '',
@@ -131,7 +132,7 @@ export function buildLinkedInB2BPost(
   baseUrl?: string
 ): string {
   const root = sanitizeBaseUrl(baseUrl);
-  const title = campaignTitle.trim() || 'Renovação de Frota Pesada — Estoque Disponível';
+  const title = campaignTitle.trim() || 'Renovação de Frota Pesada — Anúncios no Portal';
 
   if (trucks.length === 0) {
     return 'Selecione veículos no catálogo para gerar uma publicação B2B para frotistas e transportadoras no LinkedIn.';
@@ -147,14 +148,14 @@ export function buildLinkedInB2BPost(
   return [
     `${title}`,
     '',
-    `Disponibilizamos um lote selecionado de ${trucks.length} ${trucks.length === 1 ? 'ativo pesado' : 'ativos pesados'} (total estimado de ${formatBRL(totalValue)}) com procedência verificada para transportadoras, operadores logísticos e revendas:`,
+    `Reunimos uma seleção de ${trucks.length} ${trucks.length === 1 ? 'veículo pesado anunciado' : 'veículos pesados anunciados'} no portal (valor total anunciado de ${formatBRL(totalValue)}) por parceiros e anunciantes independentes para transportadoras, operadores logísticos e revendas:`,
     '',
     rows.join('\n'),
     '',
-    'Negociação direta com vendedores e concessionárias parceiras, possibilidade de vistoria técnica e carta de avaliação para financiamento bancário.',
+    'Negociação diretamente entre comprador e vendedor. Disponibilidade, vistoria presencial, documentação e eventuais condições de financiamento devem ser confirmadas diretamente com o anunciante.',
     '',
-    `Confira a vitrine completa do lote: ${buildShowcaseShareUrl(trucks, root)}`,
-    `Contato comercial: ${sitePhone}`,
+    `Confira a vitrine completa dos anúncios: ${buildShowcaseShareUrl(trucks, root)}`,
+    `Atendimento da plataforma: ${sitePhone}`,
     '',
     '#Logistica #TransporteRodoviario #GestaoDeFrotas #CaminhoesPesados #FrotaPesada #CaminhoesAVenda',
   ].join('\n');
@@ -187,7 +188,7 @@ export function buildTwitterXThread(
 
   const vehicleTweets = trucks.map((t, idx) => {
     const pos = `${idx + 2}/${totalPosts}`;
-    const url = `${root}/caminhoes/${encodeURIComponent(t.id)}`;
+    const url = buildTruckListingUrl(t, root);
     const body = `${pos} ${t.titulo} (${t.ano_fabricacao}/${t.ano_modelo}) · ${t.cidade}/${t.estado} · ${formatBRL(t.preco)} → ${url}`;
     return body.length <= 280 ? body : `${body.slice(0, 277)}...`;
   });
@@ -218,7 +219,7 @@ export function buildSmsBroadcastMessage(
   const showcaseUrl = buildShowcaseShareUrl(trucks, root);
 
   if (trucks.length === 0) {
-    const text = `Caminhoes a Venda: confira estoque atualizado em ${showcaseUrl} ou ligue ${sitePhone}.`;
+    const text = `Caminhoes a Venda: confira anuncios atualizados em ${showcaseUrl} ou fale em ${sitePhone}.`;
     return {
       text,
       chars: text.length,
@@ -293,12 +294,12 @@ export function buildClassifiedsPasteText(
       t.cambio ? `- Câmbio: ${t.cambio}` : null,
       t.carroceria ? `- Implemento/Carroceria: ${t.carroceria}` : null,
       `- Localização: ${t.cidade} - ${t.estado}`,
-      t.verificado ? '- Procedência verificada com documentação em dia' : null,
-      t.abaixo_fipe ? '- Oportunidade com valor abaixo da tabela FIPE' : null,
+      t.verificado ? '- Cadastro conferido no portal (confirme documentação e condições diretamente com o anunciante)' : null,
+      t.abaixo_fipe ? '- Valor informado abaixo da tabela FIPE' : null,
       '',
-      t.descricao ? `Observações: ${t.descricao}` : null,
+      t.descricao ? `Observações do anunciante: ${t.descricao}` : null,
       portal === 'olx' || portal === 'mercadolivre'
-        ? `Atendimento e agendamento de vistoria: ${sitePhone} (consulte condições de financiamento e troca).`
+        ? `Consulte disponibilidade, vistoria presencial e condições diretamente: ${sitePhone}.`
         : `Interessou? Envie mensagem no chat ou chame no telefone/WhatsApp ${sitePhone}.`,
     ].filter((line): line is string => line !== null);
 
@@ -339,7 +340,7 @@ export function buildPartnerCatalogJson(
       cambio: t.cambio || null,
       verificado: t.verificado,
       abaixo_fipe: t.abaixo_fipe,
-      url: `${root}/caminhoes/${encodeURIComponent(t.id)}`,
+      url: buildTruckListingUrl(t, root),
       imagem_principal: t.imagens?.[0]?.image_url || '',
     })),
   };
@@ -369,7 +370,7 @@ export function buildPartnerCatalogXml(
     <estado>${escapeXml(t.estado)}</estado>
     <verificado>${t.verificado ? 'true' : 'false'}</verificado>
     <abaixo_fipe>${t.abaixo_fipe ? 'true' : 'false'}</abaixo_fipe>
-    <url>${escapeXml(`${root}/caminhoes/${encodeURIComponent(t.id)}`)}</url>
+    <url>${escapeXml(buildTruckListingUrl(t, root))}</url>
     <imagem>${escapeXml(t.imagens?.[0]?.image_url || '')}</imagem>
   </veiculo>`
     )
@@ -416,7 +417,7 @@ export function buildPrintableShowcaseHtml(
   <div style="max-width:860px;margin:0 auto;background:#ffffff;border:1px solid #cbd5e1;border-radius:14px;overflow:hidden;">
     <div style="background:#0a1633;color:#ffffff;padding:24px 28px;display:flex;justify-content:space-between;align-items:center;gap:20px;">
       <div>
-        <div style="font-size:12px;letter-spacing:1.2px;text-transform:uppercase;color:#38bdf8;font-weight:700;">Caminhões à Venda · Vitrine Oficial</div>
+        <div style="font-size:12px;letter-spacing:1.2px;text-transform:uppercase;color:#38bdf8;font-weight:700;">Caminhões à Venda · Vitrine de Anúncios</div>
         <h1 style="margin:6px 0 6px;font-size:24px;line-height:1.2;">${escapeHtml(title)}</h1>
         <div style="font-size:13px;color:#cbd5e1;">${trucks.length} ${trucks.length === 1 ? 'veículo selecionado' : 'veículos selecionados'} · Atendimento: ${escapeHtml(sitePhone)}</div>
       </div>
@@ -442,6 +443,9 @@ export function buildPrintableShowcaseHtml(
       <div style="margin-top:20px;padding-top:14px;border-top:1px solid #e2e8f0;font-size:12px;color:#475569;display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;">
         <span>Aponte a câmera para o QR Code ou acesse: <strong>${escapeHtml(showcaseUrl)}</strong></span>
         <span>${escapeHtml(sitePhone)} · ${escapeHtml(siteEmail)}</span>
+      </div>
+      <div style="margin-top:10px;font-size:11px;color:#64748b;line-height:1.45;">
+        Anúncios publicados por anunciantes independentes. Informações, valores e disponibilidade são fornecidos pelos anunciantes e devem ser confirmados diretamente com o responsável pela venda.
       </div>
     </div>
   </div>

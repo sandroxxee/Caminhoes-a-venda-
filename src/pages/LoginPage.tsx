@@ -85,8 +85,10 @@ export const LoginPage: React.FC = () => {
     }
   };
 
-  const handleQuickRole = (role: UserRole) => {
-    switchRole(role);
+  const handleQuickRole = async (role: UserRole) => {
+    setSubmitting(true);
+    await switchRole(role);
+    setSubmitting(false);
     if (redirectTarget === '/painel/anuncios' && role === 'revenda') {
       navigate('/painel/anuncios');
       return;

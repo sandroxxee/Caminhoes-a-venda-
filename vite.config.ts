@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
 import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import { webpPreprocessPlugin } from './scripts/viteWebpPreprocessPlugin.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -179,12 +180,40 @@ export default defineConfig(() => {
   // HMR is disabled in AI Studio via DISABLE_HMR env var.
   // Do not modify—file watching is disabled to prevent flickering during agent edits.
   const hmrDisabled = process.env.DISABLE_HMR === 'true';
+  // Production PWA (`dist/sw.js`) remains fully enabled during `vite build`.
+  // In development behind cloud HTTPS proxies, opt in explicitly via VITE_PWA_DEV=true
+  // to avoid `/dev-sw.js` redirect errors and unnecessary SW rebuild restarts.
+  const pwaDevEnabled = process.env.VITE_PWA_DEV === 'true';
+  const hmrClientPort = Number(process.env.VITE_HMR_CLIENT_PORT) || undefined;
+  const hmrProtocol = process.env.VITE_HMR_PROTOCOL || undefined;
+  const hmrHost = process.env.VITE_HMR_HOST || undefined;
 
   return {
     cacheDir: 'node_modules/.vite',
     plugins: [
       react(),
       tailwindcss(),
+      webpPreprocessPlugin({
+        sourceDirs: ['src/assets/images'],
+        includeDistDir: true,
+        profiles: {
+          hero: {
+            breakpoints: [
+              { suffix: '-640w', maxWidth: 640, quality: 76 },
+              { suffix: '-1024w', maxWidth: 1024, quality: 80 },
+              { suffix: '', maxWidth: 1440, quality: 82 },
+            ],
+          },
+          listing: {
+            breakpoints: [
+              { suffix: '-320w', maxWidth: 320, quality: 72 },
+              { suffix: '-480w', maxWidth: 480, quality: 76 },
+              { suffix: '-768w', maxWidth: 768, quality: 80 },
+              { suffix: '', maxWidth: 1024, quality: 82 },
+            ],
+          },
+        },
+      }),
       VitePWA({
         strategies: 'injectManifest',
         srcDir: 'src',
@@ -236,7 +265,7 @@ export default defineConfig(() => {
           maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         },
         devOptions: {
-          enabled: true,
+          enabled: pwaDevEnabled,
           type: 'module',
           suppressWarnings: true,
         },
@@ -323,26 +352,32 @@ export default defineConfig(() => {
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
-      hmr: hmrDisabled
-        ? false
-        : {
-            overlay: false,
-            timeout: 30000,
-          },
+      hmr: hmrDisabled ? false : { overlay: false },
+      // Keep Vite's WebSocket transport attached to the HTTP server (not port 24678) so
+      // `@vite/client` connects cleanly over the HTTPS proxy without `[vite] failed to connect to websocket`.
+      ws: {
+        timeout: 30000,
+        ...(hmrClientPort ? { clientPort: hmrClientPort } : {}),
+        ...(hmrProtocol ? { protocol: hmrProtocol } : {}),
+        ...(hmrHost ? { host: hmrHost } : {}),
+      },
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: hmrDisabled
         ? null
         : {
             ignored: [
               '**/dist/**',
+              '**/dev-dist/**',
               '**/data/**',
+              '**/node_modules/**',
               '**/public/assets/aistudio/**',
+              '**/src/assets/images/**/*.webp',
               '**/*.test.ts',
               '**/.aistudio/**',
             ],
             awaitWriteFinish: {
-              stabilityThreshold: 80,
-              pollInterval: 20,
+              stabilityThreshold: 120,
+              pollInterval: 30,
             },
           },
       preTransformRequests: true,

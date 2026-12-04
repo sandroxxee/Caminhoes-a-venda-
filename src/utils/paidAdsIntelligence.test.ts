@@ -10,6 +10,10 @@ import {
   normalizePaidAdsAiResponse,
   formatPaidAdsBriefTxt,
   summarizeTruckForPaidAds,
+  buildSmartBudgetGuidance,
+  buildClickToWhatsAppKit,
+  buildInstantPaidAdsPack,
+  buildGoogleSearchImportCsv,
 } from './paidAdsIntelligence';
 
 const SAMPLE_TRUCK: TruckItem = {
@@ -198,3 +202,55 @@ test('normalizePaidAdsAiResponse enforces Google 30/90 and Meta 40/30 character 
   assert.match(txt, /YOUTUBE ADS/);
   assert.match(txt, /GOOGLE ADS/);
 });
+
+test('buildSmartBudgetGuidance avoids budget dilution on small daily spend and scales cleanly', () => {
+  const low = buildSmartBudgetGuidance(45, 'leads_whatsapp');
+  assert.equal(low.tier, 'focado_1_canal');
+  assert.equal(low.channelSplit.length, 1);
+  assert.equal(low.channelSplit[0].dailyBudgetBrl, 45);
+
+  const mid = buildSmartBudgetGuidance(100, 'leads_whatsapp');
+  assert.equal(mid.tier, 'dual_2_canais');
+  assert.equal(mid.channelSplit.length, 2);
+  assert.equal(
+    mid.channelSplit.reduce((acc, c) => acc + c.dailyBudgetBrl, 0),
+    100
+  );
+
+  const high = buildSmartBudgetGuidance(250, 'trafego_catalogo');
+  assert.equal(high.tier, 'multicanal');
+  assert.equal(high.channelSplit.length, 4);
+});
+
+test('buildClickToWhatsAppKit and buildInstantPaidAdsPack produce ready zero-API campaigns and Google CSV', () => {
+  const summary = summarizeTruckForPaidAds(SAMPLE_TRUCK);
+  const waKit = buildClickToWhatsAppKit(summary, 'https://caminhoesavenda.com.br', '41999990000');
+  assert.ok(waKit.waMeTestUrl.startsWith('https://wa.me/5541999990000?text='));
+  assert.equal(waKit.quickQuestions.length, 3);
+  assert.match(waKit.prefilledMessage, /Volvo FH 540/);
+
+  const pack = buildInstantPaidAdsPack({
+    scope: 'veiculos',
+    objective: 'leads_whatsapp',
+    angle: 'abaixo_fipe',
+    dailyBudgetBrl: 80,
+    targetStates: ['PR'],
+    campaignSlug: 'volvo-fh-pr',
+    portalUrl: 'https://caminhoesavenda.com.br',
+    whatsapp: '41999990000',
+    vehicles: [summary],
+  });
+  assert.equal(pack.model, 'pronto-imediato');
+  assert.ok(pack.metaAds.headline.length <= 40);
+  assert.ok(pack.googleAds.headlines.length >= 4);
+  assert.match(pack.metaAds.primaryText, /anunciante independente/i);
+
+  const searchCsv = buildGoogleSearchImportCsv(
+    pack.googleAds,
+    'https://caminhoesavenda.com.br/caminhoes/truck-1',
+    'Pesquisa Volvo FH'
+  );
+  assert.match(searchCsv, /^Campaign,Ad Group,Headline 1/);
+  assert.match(searchCsv, /Pesquisa Volvo FH/);
+});
+

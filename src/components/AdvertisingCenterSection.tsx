@@ -39,7 +39,10 @@ const CATEGORY_LABELS: Record<CategoriaVeiculo, string> = {
   caminhoes: 'Caminhões',
   carretas: 'Carretas',
   implementos: 'Implementos',
+  onibus: 'Ônibus',
+  utilitarios: 'Utilitários',
   maquinas: 'Máquinas',
+  agricola: 'Agrícola',
   pecas: 'Peças',
 };
 
@@ -762,7 +765,7 @@ export const AdvertisingCenterSection: React.FC<AdvertisingCenterSectionProps> =
                     {selectedTruck.views.toLocaleString('pt-BR')} visualizações ·{' '}
                     {selectedTruck.cliques_whatsapp.toLocaleString('pt-BR')} cliques no WhatsApp
                     {selectedTruck.destaque ? ' · Destaque ativo' : ''}
-                    {selectedTruck.verificado ? ' · Anúncio verificado' : ''}
+                    {selectedTruck.verificado ? ' · Cadastro conferido' : ''}
                   </div>
                 </div>
 
@@ -871,7 +874,7 @@ export const AdvertisingCenterSection: React.FC<AdvertisingCenterSectionProps> =
                     </span>
                   </button>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <button
                       type="button"
                       data-testid="ad-center-paid-ads-btn"
@@ -889,17 +892,7 @@ export const AdvertisingCenterSection: React.FC<AdvertisingCenterSectionProps> =
                       className="px-3 py-2.5 rounded-xl bg-white dark:bg-[#0b162f] hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-200 dark:border-blue-500/30 text-slate-800 dark:text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                     >
                       <ImageIcon className="w-3.5 h-3.5 text-emerald-600 dark:text-[#4ade80] shrink-0" />
-                      <span>Criar Arte</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      data-testid="ad-center-video-studio-btn"
-                      onClick={() => onOpenVideoStudio(selectedTruck, currentPhoto?.url)}
-                      className="px-3 py-2.5 rounded-xl bg-white dark:bg-[#0b162f] hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-200 dark:border-blue-500/30 text-slate-800 dark:text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                    >
-                      <Film className="w-3.5 h-3.5 text-amber-600 dark:text-[#facc15] shrink-0" />
-                      <span>Criar Vídeo</span>
+                      <span>Kit Foto + Legenda</span>
                     </button>
                   </div>
                 </div>

@@ -90,9 +90,10 @@ test('validateWhatsAppDispatchPayload normalizes Brazilian numbers and deduplica
   }
 });
 
-test('validateCampaignInput supports supabase segment and rejects invalid channels', () => {
+test('validateCampaignInput supports supabase segment, owner_user_id, and rejects invalid channels', () => {
   const ok = validateCampaignInput({
     nome: 'Disparo Supabase',
+    owner_user_id: ' user-123 ',
     canal: 'whatsapp',
     segmento: 'supabase',
     destinatarios_count: 14,
@@ -102,6 +103,9 @@ test('validateCampaignInput supports supabase segment and rejects invalid channe
     status: 'enviada',
   });
   assert.equal(ok.ok, true);
+  if (ok.ok) {
+    assert.equal(ok.value.owner_user_id, 'user-123');
+  }
 
   const bad = validateCampaignInput({
     nome: 'Inválida',

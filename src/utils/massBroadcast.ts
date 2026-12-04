@@ -1,4 +1,6 @@
 import { TruckItem, UserProfile, PartnerStore, BroadcastCampaign, AudienceSegment } from '../types';
+import { buildTruckCleanSlug, buildTruckListingUrl } from './smartShare';
+import { inferImplementFromTruckText } from './truckSpecIcons';
 
 export interface BroadcastRecipient {
   id: string;
@@ -16,7 +18,25 @@ export interface BroadcastFilterOptions {
   incluirVendidos?: boolean;
 }
 
-export type WhatsAppTemplateId = 'feirao' | 'abaixo_fipe' | 'novidades' | 'catalogo';
+export type WhatsAppTemplateId =
+  | 'feirao'
+  | 'ficha_individual'
+  | 'disponivel_estado'
+  | 'lista_rapida'
+  | 'abaixo_fipe'
+  | 'novidades'
+  | 'catalogo';
+
+export interface WhatsAppBroadcastFormatOptions {
+  templateId?: WhatsAppTemplateId;
+  showPrice?: boolean;
+  showKm?: boolean;
+  showCarroceria?: boolean;
+  showLocation?: boolean;
+  showCleanLink?: boolean;
+  showDisponivelBadge?: boolean;
+  customCommercialNote?: string;
+}
 
 export const WHATSAPP_TEMPLATES: Record<
   WhatsAppTemplateId,
@@ -24,23 +44,38 @@ export const WHATSAPP_TEMPLATES: Record<
 > = {
   feirao: {
     label: 'Feirão da Semana',
-    header: 'FEIRÃO DE PESADOS — OFERTAS SELECIONADAS DA SEMANA',
-    footer: 'Fale direto com nossa equipe comercial e negocie condições especiais de financiamento.',
+    header: 'FEIRÃO DE PESADOS — ANÚNCIOS SELECIONADOS DA SEMANA',
+    footer: 'Consulte diretamente o anunciante para confirmar disponibilidade, condições e negociação.',
+  },
+  ficha_individual: {
+    label: 'Ficha Essencial (Ano + Modelo + Carroceria + Disponível)',
+    header: 'VEÍCULOS DISPONÍVEIS À VENDA — CONFIRA AS FICHAS',
+    footer: 'Negociação direta com o anunciante. Clique no link limpo de cada caminhão para abrir as fotos.',
+  },
+  disponivel_estado: {
+    label: 'Disponíveis por Estado (SC / PR / RS / SP...)',
+    header: 'CAMINHÕES DISPONÍVEIS À VENDA POR ESTADO',
+    footer: 'Consulte disponibilidade e agende visita diretamente no estado do veículo.',
+  },
+  lista_rapida: {
+    label: 'Lista Rápida Compacta (1 Linha por Caminhão)',
+    header: 'LISTA RÁPIDA DE CAMINHÕES À VENDA',
+    footer: 'Chame no WhatsApp ou acesse o link direto do caminhão.',
   },
   abaixo_fipe: {
     label: 'Oportunidades Abaixo da FIPE',
-    header: 'OPORTUNIDADES VERIFICADAS ABAIXO DA TABELA FIPE',
-    footer: 'Estoque rotativo com laudo aprovado. Responda esta mensagem para reservar!',
+    header: 'ANÚNCIOS SELECIONADOS ABAIXO DA TABELA FIPE',
+    footer: 'Anúncios publicados por terceiros. Disponibilidade sujeita à confirmação direta com o anunciante.',
   },
   novidades: {
-    label: 'Novidades no Pátio',
-    header: 'RECÉM-CHEGADOS NO PORTAL CAMINHÕES À VENDA',
-    footer: 'Quer receber fotos extras ou vídeo do motor funcionando? Chame agora no WhatsApp.',
+    label: 'Novidades no Portal',
+    header: 'RECÉM-ANUNCIADOS NO PORTAL CAMINHÕES À VENDA',
+    footer: 'Acesse o anúncio para consultar fotos, detalhes e falar diretamente com o anunciante.',
   },
   catalogo: {
-    label: 'Catálogo Completo para Revendas',
-    header: 'REPASSE & CATÁLOGO ATUALIZADO PARA PARCEIROS',
-    footer: 'Condições exclusivas para lojistas, frotistas e revendas cadastradas.',
+    label: 'Catálogo de Anúncios para Revendas',
+    header: 'CATÁLOGO DE ANÚNCIOS ATUALIZADO PARA PARCEIROS',
+    footer: 'Veículos anunciados por parceiros e terceiros. Negociação diretamente entre comprador e vendedor.',
   },
 };
 
@@ -75,7 +110,13 @@ export function filterBroadcastTrucks(
   filters: BroadcastFilterOptions
 ): TruckItem[] {
   return trucks.filter((t) => {
-    if (t.status_publicacao === 'reprovado' || t.status_publicacao === 'arquivado') return false;
+    if (
+      t.status_publicacao === 'pendente' ||
+      t.status_publicacao === 'reprovado' ||
+      t.status_publicacao === 'arquivado'
+    ) {
+      return false;
+    }
     if (!filters.incluirVendidos && t.vendido) return false;
     if (filters.categoria && filters.categoria !== 'todos' && t.perfil !== filters.categoria) {
       return false;
@@ -218,7 +259,7 @@ export function getAudienceRecipients(
       pushUnique({
         id: `partner-${p.id}`,
         nome: p.nome,
-        email: `comercial@${p.slug}.com.br`,
+        email: '',
         whatsapp: p.whatsapp || p.telefone,
         origem: `Revenda (${p.estado})`,
       })
@@ -232,48 +273,272 @@ export function getAudienceRecipients(
   return results;
 }
 
+function getTruckCarroceriaLabel(t: TruckItem): string {
+  return (
+    t.carroceria?.trim() ||
+    inferImplementFromTruckText(`${t.titulo || ''} ${t.descricao || ''}`) ||
+    t.tracao ||
+    'Pesado'
+  );
+}
+
 export function buildWhatsAppBroadcastText(
   trucks: TruckItem[],
   headerText: string,
   footerText: string,
   sitePhone: string,
-  baseUrl = 'https://caminhoesavenda.com'
+  baseUrl = 'https://caminhoesavenda.com',
+  formatOptions: WhatsAppBroadcastFormatOptions = {}
 ): string {
-  const cleanHeader = headerText.trim() || WHATSAPP_TEMPLATES.feirao.header;
-  const cleanFooter = footerText.trim() || WHATSAPP_TEMPLATES.feirao.footer;
+  const {
+    templateId = 'feirao',
+    showPrice = true,
+    showKm = true,
+    showCarroceria = true,
+    showLocation = true,
+    showCleanLink = true,
+    showDisponivelBadge = true,
+    customCommercialNote = '',
+  } = formatOptions;
+
+  const cleanHeader = headerText.trim() || WHATSAPP_TEMPLATES[templateId]?.header || WHATSAPP_TEMPLATES.feirao.header;
+  const cleanFooter = footerText.trim() || WHATSAPP_TEMPLATES[templateId]?.footer || WHATSAPP_TEMPLATES.feirao.footer;
+  const commercialLine = customCommercialNote.trim();
 
   if (trucks.length === 0) {
     return `*${cleanHeader}*\n\nSelecione ao menos um veículo no catálogo para montar o disparo.\n\nAtendimento: ${sitePhone}`;
   }
 
+  if (templateId === 'lista_rapida') {
+    const compactRows = trucks.map((t, idx) => {
+      const parts: string[] = [
+        `*${idx + 1}.* ${t.titulo} (${t.ano_fabricacao}/${t.ano_modelo})`,
+      ];
+      if (showCarroceria) parts.push(getTruckCarroceriaLabel(t));
+      if (showLocation) parts.push(`${t.cidade}/${t.estado}`);
+      if (showPrice) parts.push(`*${formatBRL(t.preco)}*`);
+      if (showDisponivelBadge) parts.push('Disponível à venda');
+      const line1 = parts.join(' · ');
+      const line2 = showCleanLink ? `   Link: ${buildTruckListingUrl(t, baseUrl)}` : '';
+      return [line1, line2].filter(Boolean).join('\n');
+    });
+
+    return [
+      `*${cleanHeader}*`,
+      '',
+      compactRows.join('\n\n'),
+      commercialLine ? `\n*Condição:* ${commercialLine}` : '',
+      '',
+      cleanFooter,
+      `Atendimento: ${sitePhone}`,
+    ]
+      .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
+      .join('\n');
+  }
+
+  if (templateId === 'disponivel_estado') {
+    const groupedByUF = new Map<string, TruckItem[]>();
+    for (const t of trucks) {
+      const uf = (t.estado || 'BR').toUpperCase();
+      const list = groupedByUF.get(uf) || [];
+      list.push(t);
+      groupedByUF.set(uf, list);
+    }
+
+    const stateBlocks: string[] = [];
+    for (const [uf, ufTrucks] of groupedByUF.entries()) {
+      const items = ufTrucks.map((t) => {
+        const carroceria = getTruckCarroceriaLabel(t);
+        const detailTokens = [
+          `Ano ${t.ano_fabricacao}/${t.ano_modelo}`,
+          showCarroceria ? carroceria : '',
+          showKm ? (t.quilometragem > 0 ? `${t.quilometragem.toLocaleString('pt-BR')} km` : 'Zero km') : '',
+          showDisponivelBadge ? 'Disponível à venda' : '',
+          showLocation ? `${t.cidade}/${t.estado}` : '',
+        ].filter(Boolean);
+
+        return [
+          `• *${t.titulo}*`,
+          `  ${detailTokens.join(' | ')}`,
+          showPrice ? `  Valor: *${formatBRL(t.preco)}*` : '',
+          showCleanLink ? `  Link: ${buildTruckListingUrl(t, baseUrl)}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n');
+      });
+
+      stateBlocks.push(`*ESTADO ${uf} (${ufTrucks.length} ${ufTrucks.length === 1 ? 'veículo' : 'veículos'})*\n${items.join('\n\n')}`);
+    }
+
+    return [
+      `*${cleanHeader}*`,
+      `_${trucks.length} ${trucks.length === 1 ? 'caminhão disponível à venda' : 'caminhões disponíveis à venda'}_`,
+      '',
+      stateBlocks.join('\n\n'),
+      commercialLine ? `\n*Condição:* ${commercialLine}` : '',
+      '',
+      cleanFooter,
+      `Atendimento da plataforma: ${sitePhone}`,
+    ]
+      .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
+      .join('\n');
+  }
+
+  if (templateId === 'ficha_individual') {
+    const cards = trucks.map((t, idx) => {
+      const carroceria = getTruckCarroceriaLabel(t);
+      const kmStr = t.quilometragem > 0 ? `${t.quilometragem.toLocaleString('pt-BR')} km` : 'Novo / Sem uso';
+      return [
+        `*${idx + 1}. ${t.titulo.toUpperCase()}*`,
+        `• *Ano/Modelo:* ${t.ano_fabricacao}/${t.ano_modelo}`,
+        showCarroceria ? `• *Carroceria:* ${carroceria}` : '',
+        showDisponivelBadge ? `• *Situação:* Disponível à venda` : '',
+        showKm ? `• *KM:* ${kmStr}` : '',
+        showLocation ? `• *Local:* ${t.cidade}/${t.estado}` : '',
+        showPrice ? `• *Valor:* *${formatBRL(t.preco)}*` : '',
+        commercialLine ? `• *Observação:* ${commercialLine}` : '',
+        showCleanLink ? `Link direto: ${buildTruckListingUrl(t, baseUrl)}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
+    });
+
+    return [
+      `*${cleanHeader}*`,
+      `_${trucks.length} ${trucks.length === 1 ? 'anúncio selecionado' : 'anúncios selecionados'} no portal_`,
+      '',
+      cards.join('\n\n'),
+      '',
+      cleanFooter,
+      `Atendimento da plataforma: ${sitePhone}`,
+    ].join('\n');
+  }
+
   const lines = trucks.map((t, idx) => {
     const kmStr = t.quilometragem > 0 ? `${t.quilometragem.toLocaleString('pt-BR')} km` : 'Novo / Sem uso';
+    const carroceria = getTruckCarroceriaLabel(t);
     const badges: string[] = [];
-    if (t.verificado) badges.push('Verificado');
+    if (showDisponivelBadge) badges.push('Disponível à venda');
+    if (t.verificado) badges.push('Cadastro conferido');
     if (t.abaixo_fipe) badges.push('Abaixo da FIPE');
     const badgeLine = badges.length > 0 ? ` [${badges.join(' • ')}]` : '';
+
+    const specParts = [
+      `Ano: ${t.ano_fabricacao}/${t.ano_modelo}`,
+      showCarroceria ? carroceria : '',
+      showKm ? kmStr : '',
+      showLocation ? `${t.cidade}/${t.estado}` : '',
+    ].filter(Boolean);
+
     return [
       `*${idx + 1}. ${t.titulo}*${badgeLine}`,
-      `Ano: ${t.ano_fabricacao}/${t.ano_modelo} | ${kmStr} | ${t.cidade}/${t.estado}`,
-      `Valor: *${formatBRL(t.preco)}*`,
-      `Ver oferta: ${baseUrl}/caminhoes/${t.id}`,
-    ].join('\n');
+      specParts.join(' | '),
+      showPrice ? `Valor: *${formatBRL(t.preco)}*` : '',
+      showCleanLink ? `Ver anúncio: ${buildTruckListingUrl(t, baseUrl)}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
   });
 
   return [
     `*${cleanHeader}*`,
-    `_${trucks.length} ${trucks.length === 1 ? 'oferta disponível' : 'ofertas selecionadas'} hoje_`,
+    `_${trucks.length} ${trucks.length === 1 ? 'anúncio selecionado' : 'anúncios selecionados'} no portal_`,
     '',
     lines.join('\n\n'),
+    commercialLine ? `\n*Condição Comercial:* ${commercialLine}` : '',
     '',
     cleanFooter,
-    `Central de Atendimento: ${sitePhone}`,
-  ].join('\n');
+    `Atendimento da plataforma: ${sitePhone}`,
+  ]
+    .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
+    .join('\n');
+}
+
+/**
+ * Generates clean concatenated links in batch (without numbers or hyphens at the end),
+ * e.g. https://caminhoesavenda.com/caminhoes/fordcargo1119avendasc
+ */
+export function buildBatchCleanLinksText(
+  trucks: TruckItem[],
+  baseUrl = 'https://caminhoesavenda.com',
+  mode: 'urls_only' | 'with_title' = 'with_title'
+): string {
+  if (trucks.length === 0) return '';
+  return trucks
+    .map((t, idx) => {
+      const url = buildTruckListingUrl(t, baseUrl);
+      if (mode === 'urls_only') return url;
+      const carroceria = getTruckCarroceriaLabel(t);
+      return `${idx + 1}. ${t.titulo} (${t.ano_fabricacao}/${t.ano_modelo} · ${carroceria} · ${t.estado}) — ${formatBRL(t.preco)}\n${url}`;
+    })
+    .join(mode === 'urls_only' ? '\n' : '\n\n');
+}
+
+/**
+ * Generates individual ready-to-share cards for each selected truck so the user can
+ * copy or send 1 specific truck card or copy all cards at once in Mass Broadcast.
+ */
+export function buildIndividualTruckCards(
+  trucks: TruckItem[],
+  sitePhone: string,
+  baseUrl = 'https://caminhoesavenda.com',
+  options: WhatsAppBroadcastFormatOptions = {}
+): Array<{
+  truck: TruckItem;
+  cleanSlug: string;
+  cleanUrl: string;
+  carroceria: string;
+  text: string;
+}> {
+  const {
+    showPrice = true,
+    showKm = true,
+    showCarroceria = true,
+    showLocation = true,
+    showCleanLink = true,
+    showDisponivelBadge = true,
+    customCommercialNote = '',
+  } = options;
+
+  return trucks.map((t) => {
+    const cleanSlug = buildTruckCleanSlug(t);
+    const cleanUrl = buildTruckListingUrl(t, baseUrl);
+    const carroceria = getTruckCarroceriaLabel(t);
+    const kmStr = t.quilometragem > 0 ? `${t.quilometragem.toLocaleString('pt-BR')} km` : 'Zero km';
+    const phone = t.whatsapp || t.telefone || sitePhone;
+
+    const lines = [
+      `*${t.titulo.toUpperCase()}*`,
+      showDisponivelBadge ? `*DISPONÍVEL À VENDA — ${t.estado.toUpperCase()}*` : '',
+      '',
+      `• *Ano/Modelo:* ${t.ano_fabricacao}/${t.ano_modelo}`,
+      showCarroceria ? `• *Carroceria:* ${carroceria}` : '',
+      showKm ? `• *Quilometragem:* ${kmStr}` : '',
+      showLocation ? `• *Localização:* ${t.cidade}/${t.estado}` : '',
+      showPrice ? `• *Valor:* *${formatBRL(t.preco)}*` : '',
+      customCommercialNote.trim() ? `• *Destaque:* ${customCommercialNote.trim()}` : '',
+      '',
+      `WhatsApp: ${phone}`,
+      showCleanLink ? `Link direto: ${cleanUrl}` : '',
+    ].filter((line, idx, arr) => {
+      if (line === '' && (idx === 0 || arr[idx - 1] === '')) return false;
+      return line !== undefined;
+    });
+
+    return {
+      truck: t,
+      cleanSlug,
+      cleanUrl,
+      carroceria,
+      text: lines.join('\n').trim(),
+    };
+  });
 }
 
 export function buildSocialMediaPack(
   trucks: TruckItem[],
-  preset: 'instagram' | 'facebook' | 'stories'
+  preset: 'instagram' | 'facebook' | 'stories',
+  baseUrl = 'https://caminhoesavenda.com'
 ): string {
   if (trucks.length === 0) {
     return 'Selecione veículos no catálogo para gerar legendas prontas para redes sociais.';
@@ -284,8 +549,8 @@ export function buildSocialMediaPack(
       .map(
         (t, idx) =>
           `[SLIDE ${idx + 1}] ${t.titulo.toUpperCase()}\n` +
-          `${t.ano_fabricacao}/${t.ano_modelo} • ${t.cidade}/${t.estado}\n` +
-          `POR ${formatBRL(t.preco)} — Chame no direct ou clique no link da bio!`
+          `${t.ano_fabricacao}/${t.ano_modelo} • ${getTruckCarroceriaLabel(t)} • Disponível à venda (${t.cidade}/${t.estado})\n` +
+          `POR ${formatBRL(t.preco)} — Link: ${buildTruckListingUrl(t, baseUrl)}`
       )
       .join('\n\n---\n\n');
   }
@@ -293,7 +558,7 @@ export function buildSocialMediaPack(
   const listBlock = trucks
     .map(
       (t, idx) =>
-        `${idx + 1}) ${t.titulo} (${t.ano_fabricacao}/${t.ano_modelo}) — ${formatBRL(t.preco)} | ${t.cidade}/${t.estado}`
+        `${idx + 1}) ${t.titulo} (${t.ano_fabricacao}/${t.ano_modelo} · ${getTruckCarroceriaLabel(t)}) — ${formatBRL(t.preco)} | ${t.cidade}/${t.estado}\n   Link: ${buildTruckListingUrl(t, baseUrl)}`
     )
     .join('\n');
 
@@ -303,12 +568,12 @@ export function buildSocialMediaPack(
       : '#CaminhoesAVenda #ClassificadosDeCaminhoes #VeiculosPesados #CompraEVenda #Brasil';
 
   return [
-    `SELEÇÃO ESPECIAL — ${trucks.length} OPORTUNIDADES DISPONÍVEIS NO PORTAL`,
+    `SELEÇÃO ESPECIAL — ${trucks.length} ANÚNCIOS PUBLICADOS NO PORTAL`,
     '',
     listBlock,
     '',
-    'Procedência verificada, negociação direta com revendas e proprietários em todo o Brasil.',
-    'Acesse o link na bio ou envie uma mensagem para receber ficha técnica completa.',
+    'Anúncios publicados por parceiros e proprietários em todo o Brasil. Consulte disponibilidade e negocie diretamente com o anunciante.',
+    'Acesse o link limpo de cada caminhão ou o portal para ver detalhes fornecidos pelo anunciante.',
     '',
     hashtags,
   ].join('\n');
@@ -356,7 +621,7 @@ export function buildCatalogCsv(
     t.estado,
     t.destaque ? 'Sim' : 'Nao',
     t.verificado ? 'Sim' : 'Nao',
-    `${baseUrl}/caminhoes/${t.id}`,
+    buildTruckListingUrl(t, baseUrl),
     t.imagens?.[0]?.image_url || '',
   ]);
 
@@ -392,10 +657,10 @@ export function buildEmailNewsletterHtml(
         <td style="padding:16px;border-bottom:1px solid #e2e8f0;font-family:Arial,sans-serif;">
           <div style="font-size:16px;font-weight:700;color:#0f172a;margin-bottom:4px;">${escapeHtml(t.titulo)}</div>
           <div style="font-size:13px;color:#475569;margin-bottom:8px;">
-            ${t.ano_fabricacao}/${t.ano_modelo} · ${t.quilometragem.toLocaleString('pt-BR')} km · ${escapeHtml(t.cidade)}/${escapeHtml(t.estado)}
+            ${t.ano_fabricacao}/${t.ano_modelo} · ${escapeHtml(getTruckCarroceriaLabel(t))} · ${t.quilometragem.toLocaleString('pt-BR')} km · ${escapeHtml(t.cidade)}/${escapeHtml(t.estado)}
           </div>
           <div style="font-size:18px;font-weight:800;color:#15803d;margin-bottom:10px;">${escapeHtml(formatBRL(t.preco))}</div>
-          <a href="${baseUrl}/caminhoes/${encodeURIComponent(t.id)}" style="display:inline-block;background:#1d4ed8;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-size:13px;font-weight:700;">Ver Oferta Completa</a>
+          <a href="${escapeHtml(buildTruckListingUrl(t, baseUrl))}" style="display:inline-block;background:#1d4ed8;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-size:13px;font-weight:700;">Ver Oferta Completa</a>
         </td>
       </tr>`
     )
@@ -420,7 +685,8 @@ export function buildEmailNewsletterHtml(
     ${cardsHtml}
     <tr>
       <td style="padding:18px;background:#f8fafc;font-size:12px;color:#64748b;text-align:center;">
-        Atendimento: ${escapeHtml(sitePhone)} · ${escapeHtml(siteEmail)}
+        <div>Atendimento da plataforma: ${escapeHtml(sitePhone)} · ${escapeHtml(siteEmail)}</div>
+        <div style="margin-top:6px;font-size:11px;color:#94a3b8;">Anúncios publicados por terceiros. Informações, valores e disponibilidade são fornecidos pelos anunciantes e sujeitos à confirmação direta.</div>
       </td>
     </tr>
   </table>
@@ -432,11 +698,15 @@ export function computeCampaignSummary(campaigns: BroadcastCampaign[]) {
   const totalCampaigns = campaigns.length;
   const totalReach = campaigns.reduce((acc, c) => acc + c.destinatarios_count, 0);
   const totalTrucksPromoted = campaigns.reduce((acc, c) => acc + c.veiculos_count, 0);
+  const sentCount = campaigns.filter((c) => c.status === 'enviada').length;
+  const preparedCount = campaigns.filter((c) => c.status === 'ativa' || c.status === 'agendada').length;
   const activeCount = campaigns.filter((c) => c.status === 'enviada' || c.status === 'ativa').length;
   return {
     totalCampaigns,
     totalReach,
     totalTrucksPromoted,
     activeCount,
+    sentCount,
+    preparedCount,
   };
 }

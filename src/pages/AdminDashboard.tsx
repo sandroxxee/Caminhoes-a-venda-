@@ -31,12 +31,6 @@ export const AdminDashboard: React.FC = () => {
       path: '/admin/pendentes',
     },
     {
-      title: 'Estúdio de Artes, Status & Reels IA',
-      desc: 'Kit 4 formatos no mesmo padrão (Status 9:16, Instagram 1:1 / 4:5, WhatsApp) + Reels animado e textos IA',
-      icon: Icon3DSparklesAI,
-      path: '/painel/artes',
-    },
-    {
       title: 'Central de Publicidade & AdSense',
       desc: `${activeAdSlots}/${adSenseConfig.slots.length} slots AdSense (${adSenseConfig.habilitado ? 'ativo' : 'pausado'}) • campanhas e anúncios reais`,
       icon: Icon3DSparklesAI,
@@ -50,7 +44,7 @@ export const AdminDashboard: React.FC = () => {
     },
     {
       title: 'Carta de Avaliação & PDF',
-      desc: `${valuationLetters.length} laudos bancários • gerar PDF bancário e PDF de anúncios`,
+      desc: `${valuationLetters.length} minutas de avaliação • gerar PDF de avaliação e PDF de anúncios`,
       icon: Icon3DAdminShield,
       path: '/admin/carta-avaliacao',
     },
@@ -62,7 +56,7 @@ export const AdminDashboard: React.FC = () => {
     },
     {
       title: 'Revendas & Lojas',
-      desc: `${metrics.activePartnersCount} parceiros ativos e verificados`,
+      desc: `${metrics.activePartnersCount} parceiros ativos com cadastro conferido`,
       icon: Icon3DStore,
       path: '/admin/revendas',
     },
@@ -80,7 +74,7 @@ export const AdminDashboard: React.FC = () => {
     },
     {
       title: 'Métricas Reais',
-      desc: `${metrics.totalViews.toLocaleString('pt-BR')} views • ${metrics.totalWhatsappClicks} leads WhatsApp`,
+      desc: `${metrics.totalViews.toLocaleString('pt-BR')} views • ${metrics.totalWhatsappClicks} cliques WhatsApp`,
       icon: Icon3DChart,
       path: '/admin/metricas',
     },
@@ -89,18 +83,6 @@ export const AdminDashboard: React.FC = () => {
       desc: 'Chat executivo e estúdio de geração de imagens',
       icon: Icon3DSparklesAI,
       path: '/admin/assistente',
-    },
-    {
-      title: 'Estúdio Vídeo IA (16:9 / 9:16)',
-      desc: '4 motores locais sem API (MP4 H.264) + integração Gemini opcional',
-      icon: Icon3DVideoStudio,
-      path: '/animar-video',
-    },
-    {
-      title: 'Guia Técnico de Vídeo Social',
-      desc: 'FPS constante, MP4 H.264, duração, zona segura e validador para Facebook e WhatsApp',
-      icon: Icon3DTerminal,
-      path: '/admin/guia-video',
     },
     {
       title: 'Editor de Aparência',
@@ -178,7 +160,7 @@ export const AdminDashboard: React.FC = () => {
         <div className="bg-white dark:bg-[#0b162f] p-6 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm space-y-2">
           <span className="text-[13px] text-slate-600 dark:text-slate-200 font-bold">Veículos Vendidos</span>
           <div className="text-3xl font-black text-blue-600 dark:text-[#60a5fa] tabular-nums">{metrics.soldCount}</div>
-          <div className="text-xs text-slate-500 dark:text-slate-300 font-medium">Negócios fechados</div>
+          <div className="text-xs text-slate-500 dark:text-slate-300 font-medium">Marcados pelos anunciantes</div>
         </div>
 
         <div className="bg-white dark:bg-[#0b162f] p-6 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm space-y-2">

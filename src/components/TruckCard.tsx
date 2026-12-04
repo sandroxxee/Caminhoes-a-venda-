@@ -6,6 +6,7 @@ import { OptimizedImage } from './OptimizedImage';
 import { ListingImageLightbox } from './ListingImageLightbox';
 import { normalizeGalleryImages } from '../utils/lightboxGallery';
 import { getEffectiveNegotiationStatus } from '../utils/truckEdit';
+import { buildTruckListingPath } from '../utils/smartShare';
 
 interface TruckCardProps {
   truck: TruckItem;
@@ -26,7 +27,7 @@ export const TruckCard: React.FC<TruckCardProps> = memo(({
   const { navigate, prefetch } = useNavigateActions();
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const isFavorite = favoriteSet.has(truck.id);
-  const detailPath = `/caminhoes/${truck.id}`;
+  const detailPath = buildTruckListingPath(truck);
   const negotiationStatus = getEffectiveNegotiationStatus(truck);
 
   const principalImg =
@@ -51,16 +52,16 @@ export const TruckCard: React.FC<TruckCardProps> = memo(({
           : 'border-slate-200/95 dark:border-blue-500/35'
       }`}
     >
-      {/* Image Container — robust object-contain guarantees full uncropped view of any aspect ratio */}
-      <div className="relative aspect-[16/11] overflow-hidden bg-slate-900/95 dark:bg-[#040917]">
+      {/* Image Container — absolute inset-0 + object-contain guarantees 100% uncropped view of any aspect ratio */}
+      <div className="relative w-full aspect-[4/3] shrink-0 overflow-hidden bg-slate-100 dark:bg-[#040917]">
         <OptimizedImage
           src={principalImg}
           alt={truck.titulo}
           variant="card"
           fit="contain"
           ambientBackdrop
-          wrapperClassName="w-full h-full bg-slate-900/95 dark:bg-[#040917]"
-          className="truck-card-media w-full h-full object-contain object-center transform-gpu group-hover:scale-[1.02] transition-transform duration-200"
+          wrapperClassName="absolute inset-0 w-full h-full bg-slate-100 dark:bg-[#040917]"
+          className="truck-card-media w-full h-full object-contain object-center"
         />
 
         {/* Top Left Badges: Destaque + Negotiation Status */}
@@ -89,7 +90,7 @@ export const TruckCard: React.FC<TruckCardProps> = memo(({
           )}
         </div>
 
-        {/* Top Right Circular Heart Button */}
+        {/* Top Right Icon-Only Heart Button (borderless, no circular frame) */}
         <button
           type="button"
           onClick={(e) => {
@@ -97,13 +98,19 @@ export const TruckCard: React.FC<TruckCardProps> = memo(({
             toggleFavorite(truck.id);
           }}
           aria-label={isFavorite ? `Remover ${truck.titulo} dos favoritos` : `Favoritar ${truck.titulo}`}
-          className="btn-modern-icon absolute top-2.5 right-2.5 z-20 w-8 h-8 rounded-full bg-white/95 hover:bg-white text-slate-700 border border-slate-200/80 dark:border-transparent dark:bg-[#09152e]/88 dark:hover:bg-[#11244d] flex items-center justify-center shadow-md dark:text-white cursor-pointer"
-          title="Favoritar"
+          className="btn-modern-icon absolute top-2.5 right-2.5 z-20 p-1 bg-transparent border-0 shadow-none flex items-center justify-center cursor-pointer"
+          title={isFavorite ? 'Remover dos favoritos' : 'Favoritar'}
         >
-          <Heart className={`w-4 h-4 ${isFavorite ? 'text-red-500 fill-red-500' : 'text-slate-600 dark:text-slate-200'}`} />
+          <Heart
+            className={`w-5 h-5 drop-shadow-[0_1.5px_4px_rgba(0,0,0,0.85)] transition-colors ${
+              isFavorite
+                ? 'text-red-500 fill-red-500'
+                : 'text-white fill-black/25 hover:text-red-400'
+            }`}
+          />
         </button>
 
-        {/* Bottom Right Quick Lightbox Button */}
+        {/* Bottom Right Icon-Only Quick Lightbox Button (borderless, no box) */}
         <button
           type="button"
           data-testid={`card-lightbox-btn-${truck.id}`}
@@ -113,16 +120,15 @@ export const TruckCard: React.FC<TruckCardProps> = memo(({
           }}
           aria-label={`Ampliar fotos de ${truck.titulo}`}
           title={lightboxImages.length > 1 ? `Ampliar galeria (${lightboxImages.length} fotos)` : 'Ampliar foto'}
-          className="absolute bottom-2.5 right-2.5 z-20 h-8 px-2.5 rounded-lg bg-slate-950/75 hover:bg-slate-900 text-white border border-white/15 flex items-center gap-1.5 text-[11px] font-bold shadow-md opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer"
+          className="btn-modern-icon absolute bottom-2 right-2.5 z-20 p-1 bg-transparent border-0 shadow-none text-white hover:text-[#38bdf8] flex items-center gap-1 text-[11px] font-extrabold opacity-95 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer"
         >
-          <Maximize2 className="w-3.5 h-3.5 shrink-0" />
-          <span className="tabular-nums">
-            {lightboxImages.length > 1 ? lightboxImages.length : 'Ampliar'}
-          </span>
+          <Maximize2 className="w-4 h-4 shrink-0 drop-shadow-[0_1.5px_4px_rgba(0,0,0,0.9)]" />
+          {lightboxImages.length > 1 && (
+            <span className="tabular-nums drop-shadow-[0_1.5px_4px_rgba(0,0,0,0.9)]">
+              {lightboxImages.length}
+            </span>
+          )}
         </button>
-
-        {/* Bottom Subtle Gradient Overlay (dark theme only) */}
-        <div className="hidden dark:block absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#060f25] to-transparent pointer-events-none z-10" />
       </div>
 
       {lightboxOpen && (
@@ -177,17 +183,18 @@ export const TruckCard: React.FC<TruckCardProps> = memo(({
                   ? `Remover ${truck.titulo} da comparação`
                   : `Comparar ${truck.titulo}`
               }
+              title={isCompared ? 'Comparando' : 'Comparar'}
               onClick={(e) => {
                 e.stopPropagation();
                 onToggleCompare(truck.id);
               }}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold transition-colors cursor-pointer shrink-0 disabled:opacity-45 disabled:cursor-not-allowed ${
+              className={`btn-modern-icon inline-flex items-center gap-1 p-1 bg-transparent border-0 shadow-none text-[11px] font-extrabold transition-colors cursor-pointer shrink-0 disabled:opacity-45 disabled:cursor-not-allowed ${
                 isCompared
-                  ? 'bg-[#1d4ed8] text-white dark:bg-[#38bdf8] dark:text-slate-950 shadow-sm'
-                  : 'bg-slate-100 text-slate-700 hover:bg-blue-50 hover:text-[#1d4ed8] dark:bg-[#0b1836] dark:text-slate-100 dark:hover:bg-[#132856] dark:hover:text-[#38bdf8]'
+                  ? 'text-[#1d4ed8] dark:text-[#38bdf8]'
+                  : 'text-slate-500 hover:text-[#1d4ed8] dark:text-slate-300 dark:hover:text-[#38bdf8]'
               }`}
             >
-              {isCompared ? <Check className="w-3 h-3" /> : <GitCompareArrows className="w-3 h-3" />}
+              {isCompared ? <Check className="w-4 h-4" /> : <GitCompareArrows className="w-4 h-4" />}
               <span>{isCompared ? 'Comparando' : 'Comparar'}</span>
             </button>
           )}

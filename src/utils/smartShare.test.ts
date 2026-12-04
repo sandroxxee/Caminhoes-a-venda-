@@ -142,3 +142,34 @@ test('builds structured non-repeating dealership specs for multi-photo share car
   assert.ok(items.includes('São Paulo/SP'));
   assert.equal(new Set(items).size, items.length);
 });
+
+test('buildTruckCleanSlug and findTruckBySlugOrId generate and resolve clean no-hyphen URLs (e.g. fordcargo1119avendasc)', async () => {
+  const {
+    buildTruckCleanSlug,
+    buildTruckListingPath,
+    buildTruckListingUrl,
+    findTruckBySlugOrId,
+  } = await import('./smartShare');
+
+  const fordCargo: TruckItem = {
+    ...SAMPLE_TRUCK,
+    id: 'ford-cargo-1119-1794670547112',
+    titulo: 'Ford Cargo 1119',
+    marca: 'Ford',
+    modelo: 'Cargo 1119',
+    estado: 'SC',
+  };
+
+  assert.equal(buildTruckCleanSlug(fordCargo), 'fordcargo1119avendasc');
+  assert.equal(buildTruckListingPath(fordCargo), '/caminhoes/fordcargo1119avendasc');
+  assert.equal(
+    buildTruckListingUrl(fordCargo, 'https://caminhoesavenda.com'),
+    'https://caminhoesavenda.com/caminhoes/fordcargo1119avendasc'
+  );
+
+  const catalog = [SAMPLE_TRUCK, fordCargo];
+  assert.equal(findTruckBySlugOrId(catalog, 'fordcargo1119avendasc')?.id, fordCargo.id);
+  assert.equal(findTruckBySlugOrId(catalog, 'ford-cargo-1119-1794670547112')?.id, fordCargo.id);
+  assert.equal(findTruckBySlugOrId(catalog, 'mercedesbenzactros26516x4avendasp')?.id, SAMPLE_TRUCK.id);
+});
+

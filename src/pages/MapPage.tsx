@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { OptimizedImage } from '../components/OptimizedImage';
 import { MapPin, ArrowLeft, Search, RotateCcw, ArrowRight, Compass } from 'lucide-react';
 import type { CategoriaVeiculo } from '../types';
+import { VEHICLE_CATEGORIES } from '../data/vehicleCatalog';
 import {
   BRAZIL_REGIONS,
   computeUfInventoryStats,
@@ -69,7 +70,7 @@ export const MapPage: React.FC = () => {
             <MapPin className="w-6 h-6 text-red-500 dark:text-red-400" /> Mapa Interativo por Estado &amp; Região
           </h1>
           <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-            {summary.totalVehicles} veículo(s) publicados em {summary.activeUfsCount} estado(s). Clique em qualquer UF para filtrar o estoque ao lado.
+            {summary.totalVehicles} veículo(s) anunciados em {summary.activeUfsCount} estado(s). Clique em qualquer UF para filtrar os anúncios ao lado.
           </p>
         </div>
 
@@ -119,11 +120,11 @@ export const MapPage: React.FC = () => {
           className="w-full bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-white cursor-pointer"
         >
           <option value="todos">Todas as Categorias</option>
-          <option value="caminhoes">Caminhões</option>
-          <option value="carretas">Carretas</option>
-          <option value="implementos">Implementos</option>
-          <option value="maquinas">Máquinas</option>
-          <option value="pecas">Peças</option>
+          {VEHICLE_CATEGORIES.map((cat) => (
+            <option key={cat.id} value={cat.id}>
+              {cat.label}
+            </option>
+          ))}
         </select>
 
         <div className="flex flex-wrap items-center gap-1.5">

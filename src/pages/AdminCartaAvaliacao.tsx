@@ -218,7 +218,7 @@ export const AdminCartaAvaliacao: React.FC = () => {
               Carta de Avaliação Bancária & PDF de Anúncios
             </h1>
             <p className="text-[13px] text-slate-600 dark:text-slate-200 font-medium max-w-2xl">
-              Emita laudos de avaliação aceitos por bancos e consórcios em PDF/Impressão e exporte fichas individuais ou catálogo completo dos anúncios.
+              Gere minutas comerciais de avaliação em PDF/Impressão para preenchimento e assinatura por avaliador responsável (aceitação sujeita aos critérios e vistoria de cada instituição financeira), além de fichas informativas dos anúncios.
             </p>
           </div>
         </div>
@@ -923,7 +923,7 @@ export const AdminCartaAvaliacao: React.FC = () => {
                   {/* Section 4: Declaration & Signatures */}
                   <div className="space-y-3 pt-1">
                     <p className="text-[10.5px] text-slate-700 text-justify">
-                      Declaramos, para os devidos fins de análise de crédito, financiamento bancário, carta de crédito/consórcio ou constituição de garantia real, que o veículo acima identificado foi avaliado com base em pesquisa de mercado regional, tabela FIPE vigente e estado aparente de conservação, com validade de {form.validadeDias} dias. {form.observacoesTecnicas}
+                      O avaliador identificado ({form.avaliadoraNome}) declara, sob sua responsabilidade, que os valores de referência acima foram estimados com base em pesquisa de mercado regional, tabela FIPE vigente e informações/vistoria realizadas pelo signatário, com validade de referência de {form.validadeDias} dias, sujeitos aos critérios, análise de crédito e vistoria própria da instituição destinatária. O portal Caminhões à Venda atua apenas como ferramenta de formatação e divulgação de anúncios, sem assumir responsabilidade técnica, documental ou financeira. {form.observacoesTecnicas}
                     </p>
                     <div className="font-bold text-slate-900">
                       {form.localEmissao}, {formatDateBR(form.dataEmissao)}.
@@ -957,7 +957,7 @@ export const AdminCartaAvaliacao: React.FC = () => {
                   Cartas de Avaliação Emitidas ({valuationLetters.length})
                 </h2>
                 <p className="text-xs text-slate-600 dark:text-slate-300">
-                  Reabra, imprima ou baixe novamente o PDF de qualquer laudo bancário salvo
+                  Reabra, imprima ou baixe novamente o PDF de qualquer minuta de avaliação salva
                 </p>
               </div>
               <button

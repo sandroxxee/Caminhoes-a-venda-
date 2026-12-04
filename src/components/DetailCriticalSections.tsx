@@ -44,8 +44,11 @@ export const DetailTitlePriceCard: React.FC<{
           </span>
         )}
         {truck.verificado && (
-          <span className="bg-[#1877f2] text-white text-[10px] font-black px-3 py-1 rounded-full uppercase">
-            Verificado
+          <span
+            title="Cadastro conferido editorialmente pela plataforma. Não substitui vistoria mecânica ou documental presencial."
+            className="bg-[#1877f2] text-white text-[10px] font-black px-3 py-1 rounded-full uppercase"
+          >
+            Cadastro Conferido
           </span>
         )}
         {truck.abaixo_fipe && (
@@ -85,10 +88,13 @@ export const DetailTitlePriceCard: React.FC<{
           </div>
         </div>
         <div>
-          <span className="text-xs text-slate-400">Preço do Anúncio:</span>
+          <span className="text-xs text-slate-400">Preço Informado pelo Anunciante:</span>
           <div className="text-2xl sm:text-3xl font-black text-[#1877f2]">
             {formatDetailPriceBrl(truck.preco)}
           </div>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+            Disponibilidade e condições sujeitas à confirmação com o anunciante.
+          </p>
           {priceMonitor?.isWatched && priceMonitor.totalSavingsFromBaseline > 0 && (
             <div className="mt-1 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-500/20 border border-emerald-300 dark:border-emerald-400/50 text-emerald-700 dark:text-emerald-200 text-[11px] font-extrabold">
               <TrendingDown className="w-3.5 h-3.5" />
@@ -111,76 +117,95 @@ export const DetailTitlePriceCard: React.FC<{
 
 DetailTitlePriceCard.displayName = 'DetailTitlePriceCard';
 
-export const DetailSpecificationsCard: React.FC<{ truck: TruckItem }> = memo(({ truck }) => (
-  <div className="bg-white dark:bg-slate-800 rounded-3xl p-6 border border-slate-200 dark:border-slate-700 shadow-sm space-y-4">
-    <h3 className="text-base font-bold text-slate-900 dark:text-white">Especificações Técnicas</h3>
-    <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 text-xs">
-      <div className="bg-slate-50 dark:bg-slate-900/60 p-3.5 rounded-2xl space-y-1">
-        <span className="text-slate-400 font-medium">Marca / Modelo</span>
-        <p className="font-bold text-slate-900 dark:text-white">
-          {truck.marca} {truck.modelo}
-        </p>
+const CATEGORY_DISPLAY_LABELS: Record<string, string> = {
+  caminhoes: 'Caminhões',
+  carretas: 'Carretas',
+  implementos: 'Implementos',
+  maquinas: 'Máquinas',
+  onibus: 'Ônibus',
+  utilitarios: 'Utilitários',
+  pecas: 'Peças',
+  acessorios: 'Acessórios',
+};
+
+export const DetailSpecificationsCard: React.FC<{ truck: TruckItem }> = memo(({ truck }) => {
+  const cleanVal = (v?: string | null) => {
+    if (!v || typeof v !== 'string') return '';
+    const t = v.trim();
+    if (/^(n[aã]o\s+informad[oa]|sem\s+informa[cç][aã]o|novo\s*\/\s*zero|-|n\/a)$/i.test(t)) {
+      return '';
+    }
+    return t;
+  };
+
+  const brandModel = `${cleanVal(truck.marca)} ${cleanVal(truck.modelo)}`.trim();
+  const categoryLabel = truck.perfil ? CATEGORY_DISPLAY_LABELS[truck.perfil] || cleanVal(truck.perfil) : '';
+  const hasKm = Number.isFinite(truck.quilometragem) && truck.quilometragem > 0;
+  const carroceria = cleanVal(truck.carroceria);
+  const tracao = cleanVal(truck.tracao);
+  const cambio = cleanVal(truck.cambio);
+  const motor = cleanVal(truck.motor);
+  const combustivel = cleanVal(truck.combustivel);
+  const cor = cleanVal(truck.cor);
+  const localizacao = [cleanVal(truck.cidade), cleanVal(truck.estado)].filter(Boolean).join('/');
+
+  const specCells: Array<{ label: string; value: string }> = [
+    brandModel ? { label: 'Marca / Modelo', value: brandModel } : null,
+    categoryLabel ? { label: 'Categoria', value: categoryLabel } : null,
+    truck.ano_fabricacao || truck.ano_modelo
+      ? {
+          label: 'Ano Fab/Mod',
+          value: `${truck.ano_fabricacao || truck.ano_modelo}/${truck.ano_modelo || truck.ano_fabricacao}`,
+        }
+      : null,
+    hasKm
+      ? {
+          label: 'Quilometragem',
+          value: `${Math.round(truck.quilometragem).toLocaleString('pt-BR')} km`,
+        }
+      : null,
+    carroceria ? { label: 'Carroceria', value: carroceria } : null,
+    tracao ? { label: 'Tração', value: tracao } : null,
+    cambio ? { label: 'Transmissão / Câmbio', value: cambio } : null,
+    motor ? { label: 'Potência / Motor', value: motor } : null,
+    combustivel ? { label: 'Combustível', value: combustivel } : null,
+    cor ? { label: 'Cor', value: cor } : null,
+    localizacao ? { label: 'Localização', value: localizacao } : null,
+  ].filter((item): item is { label: string; value: string } => item !== null);
+
+  return (
+    <div className="bg-white dark:bg-slate-800 rounded-3xl p-6 border border-slate-200 dark:border-slate-700 shadow-sm space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-base font-bold text-slate-900 dark:text-white">Especificações Técnicas</h3>
+        {!hasKm && (
+          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Quilometragem sob consulta com o anunciante
+          </span>
+        )}
       </div>
-      <div className="bg-slate-50 dark:bg-slate-900/60 p-3.5 rounded-2xl space-y-1">
-        <span className="text-slate-400 font-medium">Ano Fab/Mod</span>
-        <p className="font-bold text-slate-900 dark:text-white">
-          {truck.ano_fabricacao}/{truck.ano_modelo}
-        </p>
-      </div>
-      <div className="bg-slate-50 dark:bg-slate-900/60 p-3.5 rounded-2xl space-y-1">
-        <span className="text-slate-400 font-medium">Quilometragem</span>
-        <p className="font-bold text-slate-900 dark:text-white">
-          {truck.quilometragem > 0
-            ? `${truck.quilometragem.toLocaleString('pt-BR')} km`
-            : 'Novo / Zero'}
-        </p>
-      </div>
-      <div className="bg-slate-50 dark:bg-slate-900/60 p-3.5 rounded-2xl space-y-1">
-        <span className="text-slate-400 font-medium">Carroceria</span>
-        <p className="font-bold text-slate-900 dark:text-white">
-          {truck.carroceria || 'Não informada'}
-        </p>
-      </div>
-      <div className="bg-slate-50 dark:bg-slate-900/60 p-3.5 rounded-2xl space-y-1">
-        <span className="text-slate-400 font-medium">Tração</span>
-        <p className="font-bold text-slate-900 dark:text-white">
-          {truck.tracao || 'Não informada'}
-        </p>
-      </div>
-      <div className="bg-slate-50 dark:bg-slate-900/60 p-3.5 rounded-2xl space-y-1">
-        <span className="text-slate-400 font-medium">Câmbio</span>
-        <p className="font-bold text-slate-900 dark:text-white">
-          {truck.cambio || 'Não informado'}
-        </p>
-      </div>
-      <div className="bg-slate-50 dark:bg-slate-900/60 p-3.5 rounded-2xl space-y-1">
-        <span className="text-slate-400 font-medium">Combustível</span>
-        <p className="font-bold text-slate-900 dark:text-white">
-          {truck.combustivel || 'Diesel'}
-        </p>
-      </div>
-      <div className="bg-slate-50 dark:bg-slate-900/60 p-3.5 rounded-2xl space-y-1">
-        <span className="text-slate-400 font-medium">Cor</span>
-        <p className="font-bold text-slate-900 dark:text-white">
-          {truck.cor || 'Não informada'}
-        </p>
-      </div>
-      <div className="bg-slate-50 dark:bg-slate-900/60 p-3.5 rounded-2xl space-y-1">
-        <span className="text-slate-400 font-medium">Localização</span>
-        <p className="font-bold text-slate-900 dark:text-white">
-          {truck.cidade}/{truck.estado}
-        </p>
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 text-xs">
+        {specCells.map((cell) => (
+          <div key={cell.label} className="bg-slate-50 dark:bg-slate-900/60 p-3.5 rounded-2xl space-y-1">
+            <span className="text-slate-400 font-medium">{cell.label}</span>
+            <p className="font-bold text-slate-900 dark:text-white">{cell.value}</p>
+          </div>
+        ))}
       </div>
     </div>
-  </div>
-));
+  );
+});
 
 DetailSpecificationsCard.displayName = 'DetailSpecificationsCard';
 
 export const DetailSellerDescriptionCard: React.FC<{ descricao: string }> = memo(
   ({ descricao }) => (
     <div className="bg-white dark:bg-slate-800 rounded-3xl p-6 border border-slate-200 dark:border-slate-700 shadow-sm space-y-4">
-      <h3 className="text-base font-bold text-slate-900 dark:text-white">Descrição do Vendedor</h3>
+      <div className="space-y-1">
+        <h3 className="text-base font-bold text-slate-900 dark:text-white">Descrição Fornecida pelo Anunciante</h3>
+        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+          Informações, fotografias, preços e características fornecidos pelo anunciante independente.
+        </p>
+      </div>
       <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
         {descricao}
       </p>
@@ -224,11 +249,14 @@ export const DetailSellerSidebar: React.FC<DetailSellerSidebarProps> = memo(
           <div className="w-12 h-12 bg-blue-100 dark:bg-blue-950 text-[#1877f2] rounded-2xl flex items-center justify-center font-black text-lg">
             {truck.marca.substring(0, 2).toUpperCase()}
           </div>
-          <div>
-            <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-              Anunciante Verificado
+          <div className="min-w-0">
+            <h4 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+              {sellerProfile?.empresa_nome || sellerProfile?.nome || 'Anunciante Independente'}
             </h4>
-            <p className="text-xs text-slate-500 flex items-center gap-1">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Anúncio publicado por terceiro{truck.verificado ? ' · Cadastro conferido' : ''}
+            </p>
+            <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
               <MapPin className="w-3 h-3 text-red-500" /> {truck.cidade}/{truck.estado}
             </p>
           </div>
@@ -333,13 +361,12 @@ export const DetailSellerSidebar: React.FC<DetailSellerSidebarProps> = memo(
           )}
         </div>
 
-        <div className="bg-slate-50 dark:bg-slate-900/60 p-4 rounded-2xl border border-slate-100 dark:border-slate-800 space-y-2 text-xs text-slate-500">
-          <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300 font-semibold">
-            <ShieldCheck className="w-4 h-4 text-[#1877f2]" /> Dicas de Segurança
+        <div className="bg-slate-50 dark:bg-slate-900/60 p-4 rounded-2xl border border-slate-100 dark:border-slate-800 space-y-2 text-[11px] text-slate-600 dark:text-slate-300">
+          <div className="flex items-center gap-2 text-slate-800 dark:text-slate-200 font-bold text-xs">
+            <ShieldCheck className="w-4 h-4 text-[#1877f2]" /> Aviso de Responsabilidade e Segurança
           </div>
           <p className="leading-relaxed">
-            Nunca pague nenhum valor antecipado antes de vistoriar o veículo pessoalmente. A
-            plataforma conecta as partes e não garante a negociação financeira.
+            Anúncio publicado por anunciante independente. Informações, fotos, preços e características são fornecidos pelo anunciante. Verifique pessoalmente o estado do veículo, documentação, procedência e disponibilidade, e trate negociação e pagamento diretamente com as partes responsáveis pela comercialização. A plataforma atua na divulgação dos anúncios e na aproximação entre interessados.
           </p>
         </div>
 

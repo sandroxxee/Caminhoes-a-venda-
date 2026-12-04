@@ -111,14 +111,14 @@ export const TruckCompareModal: React.FC<TruckCompareModalProps> = ({
                     return (
                       <th key={truck.id} className="p-2 text-left align-top min-w-[200px]">
                         <div className="bg-slate-50 dark:bg-[#0b162f] border border-slate-200 dark:border-blue-500/25 rounded-2xl p-2.5 space-y-2">
-                          <div className="relative h-28 rounded-xl overflow-hidden bg-slate-900 dark:bg-[#040917]">
+                          <div className="relative h-28 rounded-xl overflow-hidden bg-slate-100 dark:bg-[#040917]">
                             <OptimizedImage
                               src={thumb}
                               alt={truck.titulo}
                               variant="card"
                               fit="contain"
                               ambientBackdrop
-                              wrapperClassName="w-full h-full bg-slate-900 dark:bg-[#040917]"
+                              wrapperClassName="absolute inset-0 w-full h-full bg-slate-100 dark:bg-[#040917]"
                               className="w-full h-full object-contain object-center"
                             />
                             <button
@@ -126,9 +126,9 @@ export const TruckCompareModal: React.FC<TruckCompareModalProps> = ({
                               onClick={() => onRemoveTruck(truck.id)}
                               aria-label={`Remover ${truck.titulo} da comparação`}
                               title="Remover da comparação"
-                              className="absolute top-1.5 right-1.5 p-1.5 rounded-lg bg-slate-950/85 hover:bg-red-600 text-white border border-white/15 cursor-pointer"
+                              className="btn-modern-icon absolute top-1.5 right-1.5 z-20 p-1 bg-transparent border-0 shadow-none text-white hover:text-red-400 cursor-pointer"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 className="w-4 h-4 drop-shadow-[0_1.5px_4px_rgba(0,0,0,0.9)]" />
                             </button>
                           </div>
                           <div>

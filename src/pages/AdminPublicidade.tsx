@@ -192,15 +192,8 @@ export const AdminPublicidade: React.FC = () => {
             setShareModalTruckId(truck.id);
           }}
           onOpenVideoStudio={(truck, photoUrl) => {
-            const targetPhoto = photoUrl || truck.imagens?.[0]?.image_url;
-            if (targetPhoto) {
-              try {
-                sessionStorage.setItem('cv_video_studio_photo', targetPhoto);
-              } catch {
-                // ignore storage quota errors
-              }
-            }
-            navigate('/animar-video');
+            setShareModalPhotoUrl(photoUrl);
+            setShareModalTruckId(truck.id);
           }}
           onOpenListing={(truckId) => navigate(`/caminhoes/${truckId}`)}
           onOpenPublishListing={() => navigate('/anunciar')}
@@ -222,16 +215,6 @@ export const AdminPublicidade: React.FC = () => {
                 setShareModalPhotoUrl(undefined);
               }}
               onNotify={(msg, type = 'info') => showToast(msg, type)}
-              onOpenVideoStudio={(photoUrl) => {
-                try {
-                  sessionStorage.setItem('cv_video_studio_photo', photoUrl);
-                } catch {
-                  // ignore storage restrictions
-                }
-                setShareModalTruckId(null);
-                setShareModalPhotoUrl(undefined);
-                navigate('/animar-video');
-              }}
             />
           );
         })()}

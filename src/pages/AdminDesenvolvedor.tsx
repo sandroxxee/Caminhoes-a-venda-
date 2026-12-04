@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { ArrowLeft, CheckCircle2, Server, Zap, ShieldCheck, Globe, Clock, RefreshCw, AlertTriangle } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Server, Zap, ShieldCheck, Globe, Clock, RefreshCw, AlertTriangle, Share2 } from 'lucide-react';
 import { Icon3DTerminal } from '../components/Icons3D';
 import { SupabaseProfileImporter } from '../components/SupabaseProfileImporter';
 import { GeminiErrorDiagnosticPanel } from '../components/GeminiErrorDiagnosticPanel';
@@ -225,6 +225,25 @@ export const AdminDesenvolvedor: React.FC = () => {
               className="px-3.5 py-2 rounded-xl bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               Abrir Guia Técnico de Vídeo
+            </button>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-slate-50 dark:bg-[#071024] rounded-2xl border border-slate-200 dark:border-blue-500/20">
+            <div className="flex items-center gap-3">
+              <Share2 className="w-5 h-5 text-[#1877f2] dark:text-[#38bdf8] shrink-0" />
+              <div>
+                <p className="font-bold text-slate-900 dark:text-white">Central Multicanal &amp; Google OAuth</p>
+                <p className="text-slate-600 dark:text-slate-300">
+                  GOOGLE_OAUTH_CLIENT_ID / SECRET · YouTube Data API v3 &amp; Google Ads (/admin/divulgacao)
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/admin/divulgacao')}
+              className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Abrir Central Multicanal
             </button>
           </div>
         </div>

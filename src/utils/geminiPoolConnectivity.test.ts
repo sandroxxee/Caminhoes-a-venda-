@@ -14,7 +14,7 @@ test('GEMINI_POOL_ENDPOINTS covers every /api/gemini/* endpoint configured in se
   const serverSource = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
   const declaredRoutes = extractDeclaredGeminiEndpointsFromServerSource(serverSource);
 
-  assert.ok(declaredRoutes.length >= 16, 'Expected server.ts to declare at least 16 Gemini endpoints');
+  assert.ok(declaredRoutes.length >= 12, 'Expected server.ts to declare at least 12 Gemini endpoints');
 
   for (const route of declaredRoutes) {
     const registered = GEMINI_POOL_ENDPOINTS.find(

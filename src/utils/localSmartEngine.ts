@@ -11,32 +11,32 @@ import type {
 let creativeVariationCounter = 0;
 
 const OBJECTIVE_KICKERS: Record<CreativeObjectiveId, readonly string[]> = {
-  'venda-rapida': ['PRONTO PARA RODAR', 'DISPONÍVEL HOJE', 'OPORTUNIDADE IMEDIATA'],
-  'abaixo-fipe': ['ABAIXO DA TABELA FIPE', 'PREÇO DE OPORTUNIDADE', 'ECONOMIA REAL NA FIPE'],
-  'revenda-premium': ['ESTOQUE SELECIONADO', 'PROCEDÊNCIA VERIFICADA', 'REVISADO E GARANTIDO'],
-  financiamento: ['FACILIDADE NA NEGOCIAÇÃO', 'ACEITAMOS TROCA', 'FINANCIAMENTO FACILITADO'],
+  'venda-rapida': ['VEÍCULO ANUNCIADO', 'ANÚNCIO NO PORTAL', 'OPORTUNIDADE ANUNCIADA'],
+  'abaixo-fipe': ['ABAIXO DA TABELA FIPE', 'PREÇO ANUNCIADO', 'ABAIXO DA FIPE'],
+  'revenda-premium': ['ANÚNCIO EM DESTAQUE', 'DESTAQUE DO PORTAL', 'NEGOCIAÇÃO DIRETA'],
+  financiamento: ['CONSULTE CONDIÇÕES', 'NEGOCIAÇÃO DIRETA', 'FALE COM O ANUNCIANTE'],
 };
 
 const OBJECTIVE_CTAS: Record<CreativeObjectiveId, readonly string[]> = {
   'venda-rapida': [
-    'Chame no WhatsApp e agende sua visita',
-    'Fale agora no WhatsApp e reserve já',
-    'Entre em contato pelo WhatsApp hoje',
+    'Chame o anunciante no WhatsApp',
+    'Confirme disponibilidade no WhatsApp',
+    'Entre em contato pelo WhatsApp',
   ],
   'abaixo-fipe': [
-    'Chame no WhatsApp e garanta esse valor',
-    'Negocie direto no WhatsApp agora',
-    'Solicite vídeo e laudo pelo WhatsApp',
+    'Consulte este valor no WhatsApp',
+    'Negocie diretamente no WhatsApp',
+    'Solicite fotos e informações no WhatsApp',
   ],
   'revenda-premium': [
-    'Fale com nosso consultor no WhatsApp',
-    'Agende sua vistoria presencial pelo WhatsApp',
+    'Fale diretamente com o anunciante no WhatsApp',
+    'Combine uma visita presencial pelo WhatsApp',
     'Peça fotos detalhadas e histórico no WhatsApp',
   ],
   financiamento: [
-    'Simule seu financiamento direto no WhatsApp',
-    'Envie seu usado para avaliação no WhatsApp',
-    'Consulte entrada e parcelas no WhatsApp',
+    'Consulte condições diretamente no WhatsApp',
+    'Consulte possibilidade de troca no WhatsApp',
+    'Fale com o anunciante no WhatsApp',
   ],
 };
 
@@ -101,12 +101,12 @@ export function buildLocalCreativeStudioPack(
       ? 'Documentação em dia'
       : facts.isSingleOwner
         ? 'Único dono'
-        : 'Pronta entrega';
+        : 'Consulte disponibilidade';
 
   const subVariations = [
     `${brandModel} · ${location} · ${safeFeatureNote}`,
-    `${req.yearText ? `Ano ${req.yearText} · ` : ''}${location} · Disponível no pátio`,
-    `${req.fipeText || (facts.isSingleOwner ? 'Único dono' : 'Atendimento direto')} · ${location}`,
+    `${req.yearText ? `Ano ${req.yearText} · ` : ''}${location} · Anúncio no portal`,
+    `${req.fipeText || (facts.isSingleOwner ? 'Único dono (informado)' : 'Negociação direta')} · ${location}`,
   ];
   const subheadline = subVariations[idx % subVariations.length];
 
@@ -137,22 +137,22 @@ export function buildLocalCreativeStudioPack(
 
   const sceneVariants: string[][] = [
     [
-      req.fipeText || (facts.isDocReady ? 'Documentação apta para transferência' : 'Confira os detalhes deste veículo'),
-      'Confira os ângulos reais das fotos',
-      facts.isReviewed ? 'Veículo revisado com histórico' : 'Disponível para avaliação no pátio',
+      req.fipeText || (facts.isDocReady ? 'Documentação informada pelo anunciante' : 'Confira os detalhes deste anúncio'),
+      'Confira as fotos enviadas pelo anunciante',
+      facts.isReviewed ? 'Revisões informadas pelo anunciante' : 'Consulte disponibilidade e agende visita',
       contactSceneAction,
     ],
     [
-      `Em ${location} · Pronta entrega`,
-      'Confira cabine, estrutura e conservação',
-      'Aceitamos análise de proposta e negociação',
+      `Em ${location} · Consulte disponibilidade`,
+      'Confira cabine, estrutura e detalhes informados',
+      'Negociação direta entre comprador e vendedor',
       phone ? `Fale direto no WhatsApp: ${phone}` : `${ctaText}`,
     ],
     [
-      'Estoque selecionado para entrega imediata',
-      'Fotos reais do veículo anunciado',
-      req.fipeText || 'Condição especial para fechar negócio',
-      phone ? `Atendimento imediato: ${phone}` : 'Envie sua mensagem e agende uma visita',
+      'Anúncio publicado no portal',
+      'Fotos fornecidas pelo anunciante',
+      req.fipeText || 'Consulte condições diretamente com o anunciante',
+      phone ? `Contato direto: ${phone}` : 'Envie sua mensagem e agende uma visita',
     ],
   ];
   const reelsScenes = sceneVariants[idx % sceneVariants.length];
@@ -176,7 +176,7 @@ export function buildLocalCreativeStudioPack(
     '',
     `📋 ${safeSpecs.join(' • ')}`,
     `💰 *Valor:* ${req.priceText}`,
-    req.fipeText ? `✅ ${req.fipeText}` : facts.isReviewed ? '✅ Revisado e pronto para trabalhar' : '',
+    req.fipeText ? `✅ ${req.fipeText}` : facts.isReviewed ? '✅ Revisões informadas pelo anunciante' : '',
     '',
     `📲 ${ctaText}`,
     phone ? `📞 WhatsApp: ${phone}` : '',
@@ -246,10 +246,10 @@ export function buildLocalSmartSocialCopy(payload: {
   contactPhone?: string;
 }) {
   const hookByTone = {
-    direto: `Disponível hoje: ${payload.titulo}`,
-    oferta: `Oportunidade especial: ${payload.titulo}`,
-    'curto-foto': `${payload.titulo} pronto para trabalhar`,
-    premium: `Estoque selecionado: ${payload.titulo}`,
+    direto: `Veículo anunciado: ${payload.titulo}`,
+    oferta: `Anúncio em destaque: ${payload.titulo}`,
+    'curto-foto': `${payload.titulo} anunciado no portal`,
+    premium: `Seleção do portal: ${payload.titulo}`,
   };
   const hook = hookByTone[payload.tone] || hookByTone.direto;
   const priceLine = payload.preco ? `Valor: ${payload.preco}` : 'Valor sob consulta';
@@ -307,8 +307,8 @@ export function buildLocalPromoKitCaptions(payload: {
   highlight?: string;
   listingUrl?: string;
 }) {
-  const badge = payload.badge || (payload.tone === 'oferta' ? 'OFERTA ESPECIAL' : 'DISPONÍVEL HOJE');
-  const price = payload.priceText || 'Consulte condição especial';
+  const badge = payload.badge || (payload.tone === 'oferta' ? 'ANÚNCIO EM DESTAQUE' : 'ANÚNCIO NO PORTAL');
+  const price = payload.priceText || 'Consulte o anunciante';
   const rawPhone = (payload.whatsapp || '').trim();
   const hasPhone = rawPhone.replace(/\D/g, '').length >= 8;
   const phone = hasPhone ? rawPhone : '';
@@ -319,10 +319,10 @@ export function buildLocalPromoKitCaptions(payload: {
     `${badge} — ${payload.title}`,
     payload.subtitle || '',
     payload.highlight ? `Destaque: ${payload.highlight}` : '',
-    `Valor: ${price}`,
+    `Valor anunciado: ${price}`,
     phone
-      ? `Chame no WhatsApp ${phone} para fotos, vídeo e negociação direta.`
-      : 'Envie uma mensagem direta para fotos, vídeo e negociação.',
+      ? `Chame no WhatsApp ${phone} para fotos, vídeo e negociação direta com o anunciante.`
+      : 'Envie uma mensagem direta para fotos, vídeo e negociação com o anunciante.',
     payload.listingUrl ? `Ficha completa: ${payload.listingUrl}` : '',
   ]
     .filter(Boolean)
@@ -330,8 +330,8 @@ export function buildLocalPromoKitCaptions(payload: {
 
   const igBody = [
     `${payload.title} · ${price}`,
-    payload.subtitle || 'Veículo disponível para avaliação e negociação no pátio.',
-    payload.highlight || 'Atendimento transparente e direto com o anunciante.',
+    payload.subtitle || 'Consulte disponibilidade e detalhes diretamente com o anunciante.',
+    payload.highlight || 'Negociação direta entre comprador e vendedor.',
     phone ? `Chame no Direct ou WhatsApp ${phone}.` : 'Envie uma mensagem no Direct para agendar sua visita.',
   ]
     .filter(Boolean)
@@ -380,18 +380,18 @@ export function buildLocalTruckDescription(promptText: string): string {
   const clean = (promptText || '').trim();
   const baseLine = clean
     ? `Veículo anunciado: ${clean.slice(0, 180)}.`
-    : 'Veículo pesado disponível em estoque.';
+    : 'Veículo pesado anunciado para consulta.';
 
   return [
     baseLine,
     '',
-    'Informações do veículo:',
-    '• Motor e câmbio disponíveis para vistoria mecânica presencial',
-    '• Cabine conservada conforme imagens reais do anúncio',
-    '• Documentação apta para consulta e transferência',
-    '• Excelente opção para trabalho imediato ou renovação de frota',
+    'Informações fornecidas pelo anunciante:',
+    '• Motor, câmbio e estrutura disponíveis para vistoria presencial',
+    '• Estado geral conforme fotos enviadas no anúncio',
+    '• Documentação e histórico disponíveis para conferência com o anunciante',
+    '• Disponibilidade, condições de pagamento e eventual troca sujeitas à confirmação com o anunciante',
     '',
-    'Consulte opções de negociação e proposta. Entre em contato para agendar visita ou tirar dúvidas sobre o veículo.',
+    'Entre em contato diretamente com o anunciante para agendar visita ou tirar dúvidas sobre o veículo.',
   ].join('\n');
 }
 
@@ -535,19 +535,19 @@ export function buildLocalPaidAdsCampaign(
   payload: PaidAdsCampaignRequestPayload
 ): PaidAdsAiCampaignResult {
   const leadTruck = payload.vehicles[0];
-  const title = leadTruck?.titulo || 'Caminhões Selecionados em Estoque';
+  const title = leadTruck?.titulo || 'Veículos Pesados Anunciados na Plataforma';
   const price =
     leadTruck && leadTruck.preco > 0
       ? `R$ ${Math.round(leadTruck.preco).toLocaleString('pt-BR')}`
-      : 'Condições especiais';
+      : 'Consulte o anunciante';
   const region =
     payload.targetStates.length > 0 ? payload.targetStates.join(', ') : 'Todo o Brasil';
   const rawPhone = (payload.whatsapp || '').trim();
   const hasPhone = rawPhone.replace(/\D/g, '').length >= 8;
   const phone = hasPhone ? rawPhone : '';
   const waContactAction = phone
-    ? `📲 Toque em "Enviar mensagem" e fale agora pelo WhatsApp ${phone} para receber vídeo completo e simular negociação.`
-    : '📲 Toque em "Enviar mensagem" para falar direto com o anunciante e receber vídeo completo.';
+    ? `📲 Toque em "Enviar mensagem" e fale pelo WhatsApp ${phone} para confirmar disponibilidade e negociar diretamente com o anunciante.`
+    : '📲 Toque em "Enviar mensagem" para falar diretamente com o anunciante e consultar detalhes.';
 
   return {
     strategySummary: {
@@ -555,17 +555,17 @@ export function buildLocalPaidAdsCampaign(
         payload.objective === 'leads_whatsapp'
           ? 'Mensagens diretas no WhatsApp (Click-to-WhatsApp) com filtro de compradores de pesados'
           : 'Tráfego qualificado + Remarketing de catálogo para motoristas e frotistas',
-      targetAudienceSummary: `Motoristas autônomos, transportadoras e revendedores em ${region} interessados em ${leadTruck?.marca || 'caminhões seminovos'}.`,
+      targetAudienceSummary: `Motoristas autônomos, transportadoras e revendedores em ${region} interessados em ${leadTruck?.marca || 'caminhões anunciados'}.`,
       abTestHookTip:
-        'Teste criativo A com foco no preço em destaque (faixa amarela) vs. criativo B destacando conservação real e detalhes do pátio.',
+        'Teste criativo A com foco no preço informado pelo anunciante vs. criativo B destacando fotos reais do veículo anunciado.',
       conversionSetupTip:
-        'Configure evento de clique no botão de contato + UTM da campanha para medir custo por conversa qualificada.',
+        'Configure evento de clique no botão de contato + UTM da campanha para medir custo por conversa.',
     },
     metaAds: {
-      primaryText: `🚛 ${title} — ${price}\n\nVeículo anunciado em ${leadTruck?.cidadeEstado || region}. Fotos e detalhes reais do estoque.\n\n${waContactAction}`,
-      primaryTextAlt: `Procurando ${leadTruck?.marca || 'caminhão'} com negociação transparente? Confira o ${title} (${price}). Atendimento direto. Chame agora!`,
+      primaryText: `🚛 ${title} — ${price}\n\nVeículo anunciado em ${leadTruck?.cidadeEstado || region}. Informações fornecidas pelo anunciante.\n\n${waContactAction}`,
+      primaryTextAlt: `Procurando ${leadTruck?.marca || 'caminhão'} com negociação direta? Confira o anúncio ${title} (${price}) e confirme disponibilidade com o anunciante.`,
       headline: `${title} · ${price}`,
-      linkDescription: `Estoque em ${leadTruck?.cidadeEstado || region} · Atendimento direto`,
+      linkDescription: `Anunciado em ${leadTruck?.cidadeEstado || region} · Negociação direta`,
       ctaButton: phone ? 'Enviar mensagem no WhatsApp' : 'Falar com Anunciante',
       interests: [
         'Transporte rodoviário de cargas',
@@ -577,13 +577,13 @@ export function buildLocalPaidAdsCampaign(
       placements: ['Instagram Reels', 'Instagram Stories', 'Feed Facebook', 'Facebook Marketplace'],
     },
     youtubeAds: {
-      hook0to5s: `Atenção motorista e frotista: ${title} disponível hoje por ${price}!`,
-      body5to20s: `Confira os detalhes reais: ${leadTruck?.ano || 'ano selecionado'}${leadTruck?.tracao ? `, tração ${leadTruck.tracao}` : ''} em ${leadTruck?.cidadeEstado || region}.`,
+      hook0to5s: `Atenção motorista e frotista: ${title} anunciado por ${price}!`,
+      body5to20s: `Confira os detalhes informados pelo anunciante: ${leadTruck?.ano || 'veículo anunciado'}${leadTruck?.tracao ? `, tração ${leadTruck.tracao}` : ''} em ${leadTruck?.cidadeEstado || region}.`,
       cta20to30s: phone
-        ? `Clique no link na tela ou chame no WhatsApp ${phone} agora mesmo para agendar sua visita.`
-        : 'Clique no link na tela e fale diretamente com o anunciante agora mesmo.',
-      videoTitle: `${title} à Venda — ${price} | Disponível no Estoque`,
-      shortsTitle: `Oferta ${title} (${price}) #caminhoes`,
+        ? `Clique no link na tela ou chame no WhatsApp ${phone} para confirmar disponibilidade diretamente com o anunciante.`
+        : 'Clique no link na tela e fale diretamente com o anunciante.',
+      videoTitle: `${title} — ${price} | Veículo Anunciado no Portal`,
+      shortsTitle: `Anúncio ${title} (${price}) #caminhoes`,
       companionBannerText: `${title} · ${price}${phone ? ` · WhatsApp ${phone}` : ''}`,
       targetingChannelsAndKeywords: [
         `comprar ${leadTruck?.marca || 'caminhão'} usado`,
@@ -595,14 +595,14 @@ export function buildLocalPaidAdsCampaign(
     googleAds: {
       headlines: [
         `${title.slice(0, 28)}`,
-        `Oferta ${price}`,
-        'Disponível no Pátio',
-        'Atendimento Direto',
+        `Anúncio ${price}`,
+        'Veículo Anunciado',
+        'Negociação Direta',
         phone ? 'Fale no WhatsApp' : 'Consulte Detalhes',
       ],
       descriptions: [
-        `${title} disponível em ${leadTruck?.cidadeEstado || region}. Veja fotos reais e fale direto com o vendedor.`,
-        'Negociação transparente e condições facilitadas. Consulte nosso estoque atualizado.',
+        `${title} anunciado em ${leadTruck?.cidadeEstado || region}. Veja fotos e fale diretamente com o anunciante.`,
+        'Anúncios publicados por terceiros e parceiros. Consulte disponibilidade e negocie diretamente.',
       ],
       keywordsExact: [
         `[${(leadTruck?.marca || 'caminhao').toLowerCase()} ${(leadTruck?.modelo || 'usado').toLowerCase()}]`,
@@ -610,11 +610,11 @@ export function buildLocalPaidAdsCampaign(
         '[comprar caminhao seminovo]',
       ],
       negativeKeywords: ['brinquedo', 'miniatura', 'aluguel', 'peças usadas', 'sucata', 'leilão'],
-      sitelinks: ['Ver Estoque Completo', 'Falar com Vendedor', 'Abaixo da FIPE', 'Anunciar Grátis'],
+      sitelinks: ['Ver Anúncios no Portal', 'Falar com Anunciante', 'Abaixo da FIPE', 'Anunciar Grátis'],
     },
     tiktokAds: {
-      sparkHook: `Olha os detalhes desse ${title} que está disponível no pátio!`,
-      caption: `${title} — ${price}${phone ? ` · Chame no WhatsApp ${phone}.` : ' · Fale com o anunciante.'}`,
+      sparkHook: `Confira os detalhes deste ${title} anunciado no portal!`,
+      caption: `${title} — ${price}${phone ? ` · Consulte o anunciante no WhatsApp ${phone}.` : ' · Consulte diretamente o anunciante.'}`,
       hashtags: ['#caminhoes', '#caminhoesavenda', '#estrada', '#motorista', '#frota'],
     },
     model: 'motor-local',
@@ -636,13 +636,13 @@ export function buildLocalAssistantReply(question: string): string {
     return [
       'Estratégia comercial recomendada:',
       '• Anúncios com preço aberto e comparativo claro frente à Tabela FIPE recebem até 3x mais cliques no WhatsApp.',
-      '• Destaque revisão recente, pneus, documentação pronta e possibilidade de troca/financiamento logo nas primeiras linhas.',
+      '• Destaque informações reais e comprováveis sobre manutenção, pneus, documentação e condições de negociação logo nas primeiras linhas.',
     ].join('\n');
   }
   return [
     'Assistente comercial em modo local ativo (funciona 100% sem conta de IA):',
     '• Para criar artes e Reels animados prontos para WhatsApp/Instagram, acesse Painel > Estúdio de Artes.',
-    '• Para disparos em massa e legendas prontas, utilize o módulo de Divulgação.',
+    '• Para distribuição multicanal e legendas prontas, utilize a Central de Divulgação.',
     '• Informe o modelo, ano e preço do veículo se quiser uma sugestão específica de abordagem comercial.',
   ].join('\n');
 }

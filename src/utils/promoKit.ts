@@ -51,7 +51,7 @@ export interface PromoKitAiRequestPayload {
 export const PROMO_KIT_TONES: Record<PromoKitTone, { label: string; desc: string }> = {
   direto: { label: 'Direto', desc: 'Objetivo, claro e focado em ficha e valor' },
   oferta: { label: 'Oferta', desc: 'Destaca oportunidade para fechar negócio rápido' },
-  premium: { label: 'Revenda', desc: 'Tom consultivo com foco em revisão e confiança' },
+  premium: { label: 'Revenda', desc: 'Tom consultivo com foco em clareza e transparência' },
 };
 
 function slugToken(raw: string): string {
@@ -100,7 +100,7 @@ export function buildLocalPromoKitCaptions(
   input: PromoKitVehicleInput,
   tone: PromoKitTone = 'direto'
 ): PromoKitCaptions {
-  const title = cleanField(input.title) || 'Caminhão Disponível para Negociação';
+  const title = cleanField(input.title) || 'Caminhão Anunciado na Plataforma';
   const price = cleanField(input.priceText);
   const subtitle = cleanField(input.subtitle);
   const whatsapp = cleanField(input.whatsapp) || '(11) 4002-8922';
@@ -113,18 +113,18 @@ export function buildLocalPromoKitCaptions(
 
   const fbHeadline =
     tone === 'oferta'
-      ? `OPORTUNIDADE DISPONÍVEL: ${title}${price ? ` — ${price}` : ''}`
+      ? `ANÚNCIO EM DESTAQUE: ${title}${price ? ` — ${price}` : ''}`
       : tone === 'premium'
-        ? `SELEÇÃO VERIFICADA: ${title}${price ? ` · ${price}` : ''}`
+        ? `SELEÇÃO DE ANÚNCIOS: ${title}${price ? ` · ${price}` : ''}`
         : `${title}${price ? ` — ${price}` : ''}`;
 
   const fbIntro =
     highlight ||
     (tone === 'oferta'
-      ? 'Condição comercial diferenciada para fechamento rápido. Assista ao vídeo e confira os detalhes:'
+      ? 'Confira no vídeo os detalhes informados pelo anunciante:'
       : tone === 'premium'
-        ? 'Veículo com procedência verificada, documentação em dia e pronto para entrar em operação.'
-        : 'Confira no vídeo todos os detalhes deste veículo disponível para vistoria e negociação direta:');
+        ? 'Anúncio publicado por parceiro na plataforma. Consulte disponibilidade e condições diretamente com o anunciante.'
+        : 'Confira no vídeo os detalhes deste veículo anunciado para negociação direta com o anunciante:');
 
   const fbBullets = [
     `• Modelo: ${title}`,
@@ -149,9 +149,9 @@ export function buildLocalPromoKitCaptions(
 
   const igHeadline =
     tone === 'oferta'
-      ? `Oportunidade na pista: ${title}${price ? ` por ${price}` : ''}`
+      ? `Anúncio em destaque: ${title}${price ? ` por ${price}` : ''}`
       : tone === 'premium'
-        ? `Qualidade e procedência: ${title}`
+        ? `Destaque do portal: ${title}`
         : `${title}${price ? ` · ${price}` : ''}`;
 
   const igBody = [
@@ -159,13 +159,13 @@ export function buildLocalPromoKitCaptions(
     '',
     highlight ||
       (tone === 'oferta'
-        ? 'Assista ao vídeo até o final — veículo revisado, pronto para trabalhar e com negociação facilitada.'
-        : 'Assista ao vídeo completo e confira o padrão de conservação para sua frota.'),
+        ? 'Assista ao vídeo até o final e consulte disponibilidade e condições diretamente com o anunciante.'
+        : 'Assista ao vídeo completo e consulte os detalhes fornecidos pelo anunciante.'),
     '',
-    subtitle || 'Documentação em dia · Pronto para rodar',
-    price ? `Investimento: ${price}` : '',
+    subtitle || 'Consulte disponibilidade e detalhes com o anunciante',
+    price ? `Valor anunciado: ${price}` : '',
     '',
-    `Envie "QUERO" no Direct ou chame agora no WhatsApp ${whatsapp}.`,
+    `Envie "QUERO" no Direct ou chame no WhatsApp ${whatsapp}.`,
   ]
     .filter((line, i, arr) => !(line === '' && arr[i - 1] === ''))
     .join('\n')
@@ -173,9 +173,9 @@ export function buildLocalPromoKitCaptions(
 
   const waHeadline =
     tone === 'oferta'
-      ? `*OFERTA DISPONÍVEL: ${title}*`
+      ? `*ANÚNCIO EM DESTAQUE: ${title}*`
       : tone === 'premium'
-        ? `*SELEÇÃO REVISADA: ${title}*`
+        ? `*SELEÇÃO DO PORTAL: ${title}*`
         : `*${title}*`;
 
   const waBody = [

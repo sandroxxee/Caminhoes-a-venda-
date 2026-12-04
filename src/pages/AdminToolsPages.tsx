@@ -23,6 +23,7 @@ import { computePlatformMetrics, getTopPerformingTrucks } from '../utils/adminMe
 import { generateTruckListingPdf, generateCatalogListingsPdf } from '../utils/pdfDocuments';
 import { OptimizedImage } from '../components/OptimizedImage';
 import { EditTruckModal } from '../components/EditTruckModal';
+import { AdminAppearanceEditor } from '../components/AdminAppearanceEditor';
 import { getEffectiveNegotiationStatus } from '../utils/truckEdit';
 import { TruckItem, UserRole } from '../types';
 import {
@@ -110,7 +111,7 @@ export const AdminAnunciosPage: React.FC = () => {
     <div className="site-container py-8 space-y-6">
       <AdminBackHeader
         title="Todos os Anúncios do Portal"
-        subtitle="Gerencie destaques, selo verificado, aprovação, vendas e exclusão de qualquer anúncio"
+        subtitle="Gerencie destaques, selo de cadastro conferido, moderação editorial, status e exclusão de anúncios"
         icon={<Icon3DCaminhoes className="w-14 h-12" />}
       />
 
@@ -162,7 +163,7 @@ export const AdminAnunciosPage: React.FC = () => {
             onClick={() => navigate('/admin/divulgacao')}
             className="w-full sm:w-auto bg-[#16a34a] hover:bg-[#15803d] text-white px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
           >
-            <Megaphone className="w-3.5 h-3.5" /> Divulgar em Massa
+            <Megaphone className="w-3.5 h-3.5" /> Central de Divulgação
           </button>
         </div>
       </div>
@@ -312,7 +313,7 @@ export const AdminAnunciosPage: React.FC = () => {
                       : 'bg-slate-50 dark:bg-[#060f24] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-blue-500/25'
                   }`}
                 >
-                  <ShieldCheck className="w-3.5 h-3.5" /> {truck.verificado ? 'Verificado' : 'Verificar'}
+                  <ShieldCheck className="w-3.5 h-3.5" /> {truck.verificado ? 'Cadastro Conferido' : 'Conferir Cadastro'}
                 </button>
 
                 {truck.status_publicacao !== 'aprovado' && (
@@ -452,7 +453,7 @@ export const AdminMetricasPage: React.FC = () => {
     <div className="site-container py-8 space-y-8">
       <AdminBackHeader
         title="Métricas Reais da Plataforma"
-        subtitle="Indicadores calculados em tempo real a partir do estoque, visualizações e leads WhatsApp"
+        subtitle="Indicadores calculados em tempo real a partir dos anúncios cadastrados, visualizações e cliques no WhatsApp"
         icon={<Icon3DChart className="w-13 h-13" />}
       />
 
@@ -466,11 +467,11 @@ export const AdminMetricasPage: React.FC = () => {
         <div className="bg-white dark:bg-[#0b162f] p-6 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm space-y-1.5">
           <span className="text-[13px] text-slate-600 dark:text-slate-200 font-bold">Cliques no WhatsApp</span>
           <div className="text-3xl font-black text-emerald-600 dark:text-[#25d366] tabular-nums">{metrics.totalWhatsappClicks}</div>
-          <span className="text-xs text-slate-600 dark:text-slate-300 font-medium">Contatos diretos gerados</span>
+          <span className="text-xs text-slate-600 dark:text-slate-300 font-medium">Cliques no botão de contato</span>
         </div>
 
         <div className="bg-white dark:bg-[#0b162f] p-6 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm space-y-1.5">
-          <span className="text-[13px] text-slate-600 dark:text-slate-200 font-bold">Taxa de Conversão</span>
+          <span className="text-[13px] text-slate-600 dark:text-slate-200 font-bold">Taxa de Cliques</span>
           <div className="text-3xl font-black text-[#1877f2] dark:text-[#38bdf8] tabular-nums">{metrics.whatsappConversionRate}%</div>
           <span className="text-xs text-slate-600 dark:text-slate-300 font-medium">Views → WhatsApp</span>
         </div>
@@ -478,7 +479,7 @@ export const AdminMetricasPage: React.FC = () => {
         <div className="bg-white dark:bg-[#0b162f] p-6 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm space-y-1.5">
           <span className="text-[13px] text-slate-600 dark:text-slate-200 font-bold">Estoque Anunciado</span>
           <div className="text-2xl font-black text-amber-600 dark:text-[#facc15] tabular-nums">{formatPrice(metrics.inventoryValue)}</div>
-          <span className="text-xs text-slate-600 dark:text-slate-300 font-medium">{metrics.publishedCount} veículos ativos</span>
+          <span className="text-xs text-slate-600 dark:text-slate-300 font-medium">{metrics.publishedCount} veículos anunciados ativos</span>
         </div>
       </div>
 
@@ -506,7 +507,7 @@ export const AdminMetricasPage: React.FC = () => {
               </div>
               <div className="text-right text-xs tabular-nums">
                 <div className="font-bold text-slate-900 dark:text-white">{t.views.toLocaleString('pt-BR')} views</div>
-                <div className="text-emerald-600 dark:text-[#25d366] font-bold">{t.cliques_whatsapp} leads WhatsApp</div>
+                <div className="text-emerald-600 dark:text-[#25d366] font-bold">{t.cliques_whatsapp} cliques WhatsApp</div>
               </div>
             </div>
           ))}
@@ -517,89 +518,18 @@ export const AdminMetricasPage: React.FC = () => {
 };
 
 /* --------------------------------------------------------------------------
-   4. /admin/aparencia — Live Site Appearance & Institutional Text Editor
+   4. /admin/aparencia — Live Site Appearance, Cover & Installable Icon Packs
    -------------------------------------------------------------------------- */
 export const AdminAparenciaPage: React.FC = () => {
-  const { siteSettings, updateSiteSettings } = useApp();
-  const [form, setForm] = useState(siteSettings);
-
-  const handleSave = (e: React.FormEvent) => {
-    e.preventDefault();
-    updateSiteSettings(form);
-  };
-
   return (
     <div className="site-container py-8 space-y-6">
       <AdminBackHeader
-        title="Editor de Aparência & Identidade"
-        subtitle="Altere telefone, e-mail, slogan e subtítulos exibidos no cabeçalho e página inicial"
+        title="Editor de Aparência, Capa & Pacotes de Ícones"
+        subtitle="Troque a foto de capa da Home, instale novos pacotes de ícones, personalize ícones individuais e sincronize com o Supabase"
         icon={<Icon3DAppearance className="w-13 h-13" />}
       />
 
-      <form onSubmit={handleSave} className="bg-white dark:bg-[#0b162f] p-6 sm:p-8 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm space-y-5">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Telefone de Atendimento</label>
-            <input
-              type="text"
-              value={form.phone}
-              onChange={(e) => setForm({ ...form, phone: e.target.value })}
-              className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/25 rounded-xl px-4 py-3 text-xs text-slate-900 dark:text-white"
-              required
-            />
-          </div>
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-slate-700 dark:text-slate-300">E-mail de Contato</label>
-            <input
-              type="email"
-              value={form.email}
-              onChange={(e) => setForm({ ...form, email: e.target.value })}
-              className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/25 rounded-xl px-4 py-3 text-xs text-slate-900 dark:text-white"
-              required
-            />
-          </div>
-        </div>
-
-        <div className="space-y-1.5">
-          <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Frase da Barra Superior</label>
-          <input
-            type="text"
-            value={form.tagline}
-            onChange={(e) => setForm({ ...form, tagline: e.target.value })}
-            className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/25 rounded-xl px-4 py-3 text-xs text-slate-900 dark:text-white"
-            required
-          />
-        </div>
-
-        <div className="space-y-1.5">
-          <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Subtítulo da Marca (Logo)</label>
-          <input
-            type="text"
-            value={form.brandSubtitle}
-            onChange={(e) => setForm({ ...form, brandSubtitle: e.target.value })}
-            className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/25 rounded-xl px-4 py-3 text-xs text-slate-900 dark:text-white"
-            required
-          />
-        </div>
-
-        <div className="space-y-1.5">
-          <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Subtítulo do Banner Principal (Hero)</label>
-          <textarea
-            rows={2}
-            value={form.heroSubtitle}
-            onChange={(e) => setForm({ ...form, heroSubtitle: e.target.value })}
-            className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/25 rounded-xl p-4 text-xs text-slate-900 dark:text-white"
-            required
-          />
-        </div>
-
-        <button
-          type="submit"
-          className="bg-[#1877f2] hover:bg-[#0f5fc8] text-white px-6 py-3 rounded-2xl text-xs font-bold shadow flex items-center gap-2 cursor-pointer"
-        >
-          <Save className="w-4 h-4" /> Salvar Alterações em Tempo Real
-        </button>
-      </form>
+      <AdminAppearanceEditor />
     </div>
   );
 };

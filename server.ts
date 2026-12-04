@@ -1,4 +1,5 @@
 import express from 'express';
+import http from 'node:http';
 import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import os from 'os';
@@ -56,7 +57,14 @@ import {
 import {
   validateRegistrationPayload,
   validateProfileUpdatePayload,
+  validateSellerActivationRequirements,
 } from './src/utils/accessControl';
+import {
+  DEFAULT_SITE_SETTINGS,
+  validateSiteSettingsInput,
+  validateUploadedImagePayload,
+  type SiteSettings,
+} from './src/utils/siteAppearance';
 import { ActiveSessionRegistry } from './src/utils/authSessions';
 import {
   validateFacebookAdUrl,
@@ -100,6 +108,15 @@ import { evaluateProductionReadiness } from './src/utils/runtimeMode';
 import { INITIAL_TRUCKS } from './src/data/mockData';
 import { SwrCache } from './src/utils/supabaseCatalogCache';
 import { SlidingWindowRateLimiter } from './src/utils/authRateLimit';
+import { registerMultichannelRoutes } from './src/utils/multichannelServerHandler';
+import {
+  BoundedTtlCache,
+  applyHttpConnectionOptimizations,
+  compressPayloadBuffer,
+  createDynamicCompressionMiddleware,
+  createPrecompressedStaticMiddleware,
+  selectBestEncoding,
+} from './src/utils/serverPerformance';
 
 const execFileAsync = promisify(execFile);
 const AUTH_ATTEMPT_WINDOW_MS = 15 * 60_000;
@@ -525,6 +542,29 @@ function hashPasswordScrypt(plain: string): string {
   return `scrypt$${salt}$${derived}`;
 }
 
+// Optional real admin bootstrap via environment Secrets (works in dev & production without hardcoding secrets)
+const bootstrapAdminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+const bootstrapAdminPassword = process.env.ADMIN_PASSWORD || '';
+if (bootstrapAdminEmail && bootstrapAdminPassword.length >= 8) {
+  const nowIso = new Date().toISOString();
+  const adminProfile: UserProfile = {
+    id: 'user-admin-env',
+    email: bootstrapAdminEmail,
+    nome: 'Administrador Principal',
+    telefone: '',
+    role: 'admin',
+    ativo: true,
+    created_at: nowIso,
+    updated_at: nowIso,
+  };
+  const record: StoredServerAccount = {
+    profile: adminProfile,
+    passwordHash: hashPasswordScrypt(bootstrapAdminPassword),
+  };
+  serverAccountsByEmail.set(bootstrapAdminEmail, record);
+  serverAccountsById.set(adminProfile.id, record);
+}
+
 function verifyPasswordScrypt(plain: string, storedHash: string): boolean {
   const parts = storedHash.split('$');
   if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
@@ -610,6 +650,7 @@ const requireRoles = (...allowedRoles: UserRole[]): express.RequestHandler => (r
   next();
 };
 const requireAdmin = requireRoles('admin');
+const requireBroadcastUser = requireRoles('admin', 'vendedor', 'revenda');
 
 async function persistProfileToSupabase(
   profile: UserProfile
@@ -676,7 +717,32 @@ async function startServer() {
   const app = express();
   const PORT = 3000;
 
+  app.disable('x-powered-by');
+  app.set('etag', 'weak');
+
+  // Keep-Alive hint + dynamic Brotli/Gzip compression for JSON/HTML/XML/SVG responses
+  app.use((req, res, next) => {
+    if (req.path.startsWith('/api/')) {
+      res.setHeader('Keep-Alive', 'timeout=60, max=1000');
+    }
+    next();
+  });
+  app.use(createDynamicCompressionMiddleware());
   app.use(express.json({ limit: '30mb' }));
+
+  // Fast zero-I/O health & memory probe for browser/proxy connection checks
+  app.get('/api/health', (_req, res) => {
+    const mem = process.memoryUsage();
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({
+      ok: true,
+      uptimeSec: Math.round(process.uptime()),
+      memoryMb: {
+        rss: Math.round(mem.rss / 1048576),
+        heapUsed: Math.round(mem.heapUsed / 1048576),
+      },
+    });
+  });
 
   // Generate vehicle description with Gemini
   app.post('/api/gemini/description', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
@@ -685,21 +751,21 @@ async function startServer() {
       const ai = getAiClient();
       if (!ai) {
         return res.json({
-          text: 'Veículo em excelente estado de conservação, revisado em concessionária, documentação 100% em dia, pneus em ótimo estado, único dono e pronto para trabalhar.',
+          text: 'Veículo anunciado para consulta e negociação direta com o anunciante. Agende visita presencial para conferir pessoalmente estado mecânico, documentação e condições comerciais.',
         });
       }
 
       const response = await ai.models.generateContent({
         model: 'gemini-4-hydrogen',
-        contents: `Escreva uma descrição comercial profissional, atraente e detalhada para um anúncio de veículo pesado no Brasil com base nestas informações: ${promptText}. Destaque pontos fortes como revisões, estado dos pneus, documentação e conforto.`,
+        contents: `Escreva uma descrição comercial profissional, clara e objetiva para um anúncio de veículo pesado publicado por terceiro no Brasil com base APENAS nestas informações fornecidas pelo anunciante: ${promptText}. Regra obrigatória: NÃO invente revisões, estado de pneus, único dono, documentação em dia, garantia ou propriedade pela plataforma; mencione apenas fatos informados e convide o interessado a conferir pessoalmente com o anunciante.`,
       });
 
-      return res.json({ text: response.text || 'Veículo em excelente estado.' });
+      return res.json({ text: response.text || 'Veículo anunciado para consulta e negociação direta com o anunciante.' });
     } catch (error: any) {
       console.error('Erro ao gerar descrição com Gemini:', error);
       return res.status(500).json({
         error: error?.message || 'Erro ao gerar descrição com Gemini.',
-        text: 'Veículo revisado, documentação em dia e pronto para uso.',
+        text: 'Veículo anunciado para consulta direta com o anunciante. Confirme disponibilidade, documentação e condições pessoalmente.',
       });
     }
   });
@@ -1155,13 +1221,13 @@ async function startServer() {
       const ai = getAiClient();
       if (!ai) {
         return res.json({
-          text: 'Como administrador do Caminhões à Venda, recomendo verificar a moderação pendente diariamente, destacar anúncios com laudo aprovado e manter o contato rápido pelo WhatsApp.',
+          text: 'Como administrador do portal Caminhões à Venda, recomendo revisar a fila de moderação editorial diariamente, destacar anúncios com fotos nítidas e informações completas e manter o atendimento do portal atualizado.',
         });
       }
 
       const response = await ai.models.generateContent({
         model: 'gemini-4-hydrogen',
-        contents: `Você é o Assistente IA Executivo da plataforma brasileira Caminhões à Venda. Responda à pergunta do administrador ou usuário de forma objetiva, profissional e útil: ${question}`,
+        contents: `Você é o Assistente IA Executivo do portal brasileiro de classificados Caminhões à Venda (plataforma de divulgação de anúncios de terceiros, que não vende nem garante veículos anunciados). Responda à pergunta do administrador ou usuário de forma objetiva, profissional e útil: ${question}`,
       });
 
       return res.json({ text: response.text || 'Operação normalizada.' });
@@ -1203,15 +1269,15 @@ async function startServer() {
         : d.tone === 'curto-foto'
           ? 'texto ultracurto de 2 a 4 linhas ideal para acompanhar foto no Status/Stories'
           : d.tone === 'premium'
-            ? 'tom consultivo de concessionária destacando procedência e revisão'
+            ? 'tom consultivo destacando clareza das informações e negociação direta com o anunciante'
             : 'tom direto e técnico para compradores de caminhões e frotistas';
 
     const promptText = [
-      'Você é um especialista brasileiro em vendas digitais de caminhões e veículos pesados.',
+      'Você é um especialista brasileiro em divulgação digital de anúncios de caminhões e veículos pesados para um portal de classificados.',
       `Crie um pacote de compartilhamento para ${channelInstruction}, usando ${toneInstruction}.`,
       d.imageDataUrl
-        ? 'Analise visualmente a foto anexada do veículo (cor, estado da cabine, carroceria, iluminação e apresentação geral) e cite apenas detalhes reais visíveis ou informados abaixo, sem inventar especificações não informadas.'
-        : 'Baseie-se apenas nas especificações reais informadas abaixo, sem inventar dados.',
+        ? 'Analise visualmente a foto anexada do veículo (cor, estado aparente da cabine, carroceria, iluminação) e cite apenas detalhes reais visíveis ou informados abaixo, sem inventar especificações, revisões, documentação em dia, procedência garantida ou propriedade pela plataforma.'
+        : 'Baseie-se apenas nas especificações reais informadas abaixo, sem inventar dados, garantias, procedência verificada, documentação pronta ou propriedade pela plataforma.',
       `Veículo: ${d.titulo}`,
       d.ano ? `Ano: ${d.ano}` : '',
       d.preco ? `Preço: ${d.preco}` : '',
@@ -1325,22 +1391,22 @@ async function startServer() {
       d.objective === 'abaixo-fipe'
         ? 'Destaque economia real, oportunidade comercial e valor abaixo da média de mercado/FIPE.'
         : d.objective === 'revenda-premium'
-          ? 'Tom consultivo de concessionária destacando procedência, revisão, confiança e atendimento especializado.'
+          ? 'Tom consultivo destacando clareza das informações fornecidas pelo anunciante e negociação direta.'
           : d.objective === 'financiamento'
-            ? 'Enfatize facilidade de negociação, simulação de financiamento e possibilidade de entrada/troca sem prometer taxas fixas.'
-            : 'Tom direto e persuasivo para fechar negócio rápido via WhatsApp e Instagram.';
+            ? 'Enfatize consulta direta de condições com o anunciante sem prometer aprovação de crédito, taxas fixas ou financiamento garantido.'
+            : 'Tom direto e objetivo para incentivar o contato direto com o anunciante via WhatsApp e Instagram.';
 
     const promptText = [
       'Você é um diretor de criação e especialista brasileiro em anúncios de caminhões e veículos pesados para WhatsApp Status, Instagram Feed (1:1 e 4:5) e Reels (9:16).',
       objectiveGuide,
-      'Use estritamente os dados reais abaixo. Nunca invente ano, quilometragem, preço ou acessórios inexistentes.',
+      'Use estritamente os dados reais abaixo. Nunca invente ano, quilometragem, preço, revisões, procedência garantida, documentação em dia, disponibilidade garantida ou propriedade pela plataforma.',
       'Regras de comprimento para caber perfeitamente em artes visuais:',
-      '- kicker: 2 a 4 palavras curtas em português (máx 28 caracteres), ex: "OPORTUNIDADE VERIFICADA"',
+      '- kicker: 2 a 4 palavras curtas em português (máx 28 caracteres), ex: "VEÍCULO ANUNCIADO"',
       '- headline: título forte e limpo para arte (máx 42 caracteres)',
       '- subheadline: linha complementar objetiva (máx 68 caracteres)',
-      '- specChips: exatamente 4 itens técnicos ultracurtos (máx 16 caracteres cada), ex: ["Ano 2020", "Tração 6x2", "Chapecó/SC", "Revisado"]',
-      '- ctaText: chamada direta para WhatsApp (máx 38 caracteres)',
-      '- reelsScenes: exatamente 4 frases curtas de impacto para aparecerem na tela durante o vídeo Reels (máx 40 caracteres cada): Cena 1 gancho visual, Cena 2 diferenciais, Cena 3 preço/oportunidade, Cena 4 CTA WhatsApp.',
+      '- specChips: exatamente 4 itens técnicos ultracurtos (máx 16 caracteres cada), ex: ["Ano 2020", "Tração 6x2", "Chapecó/SC", "Diesel"]',
+      '- ctaText: chamada direta para falar com o anunciante no WhatsApp (máx 38 caracteres)',
+      '- reelsScenes: exatamente 4 frases curtas de impacto para aparecerem na tela durante o vídeo Reels (máx 40 caracteres cada): Cena 1 gancho visual, Cena 2 dados informados, Cena 3 preço anunciado, Cena 4 CTA WhatsApp.',
       '- captions: 3 legendas prontas para copiar e colar: whatsapp (com *negrito*, sem hashtags), instagramFeed (gancho na 1ª linha + bullets + 6 hashtags), reelsStatus (curta para Reels/Status com 4 hashtags).',
       '',
       `Veículo: ${d.title}`,
@@ -1499,15 +1565,15 @@ async function startServer() {
       d.tone === 'oferta'
         ? 'tom comercial de oportunidade e urgência para fechamento rápido'
         : d.tone === 'premium'
-          ? 'tom consultivo de concessionária destacando procedência, revisão e confiabilidade'
+          ? 'tom consultivo destacando clareza das informações e negociação direta com o anunciante'
           : 'tom direto e técnico voltado a caminhoneiros, transportadoras e frotistas';
 
     const promptText = [
-      'Você é um especialista brasileiro em marketing digital e vendas de caminhões e veículos pesados.',
+      'Você é um especialista brasileiro em divulgação digital de anúncios de caminhões e veículos pesados para um portal de classificados.',
       `Crie um Pacote de Divulgação completo para acompanhar um vídeo de anúncio (${d.videoFormatLabel || 'MP4 otimizado para redes sociais'}), usando ${toneDesc}.`,
       d.imageDataUrl
-        ? 'Analise visualmente a foto do veículo anexada (cor, cabine, carroceria, estado visual) e mencione apenas atributos reais visíveis ou informados abaixo, sem inventar dados.'
-        : 'Use estritamente os dados informados abaixo, sem inventar especificações.',
+        ? 'Analise visualmente a foto do veículo anexada (cor, cabine, carroceria, estado visual aparente) e mencione apenas atributos reais visíveis ou informados abaixo, sem inventar revisões, documentação em dia, garantias ou propriedade pela plataforma.'
+        : 'Use estritamente os dados informados abaixo, sem inventar especificações, revisões, procedência garantida ou propriedade pela plataforma.',
       'Regras por rede social:',
       '1) Facebook: abertura forte, lista escaneável com marcadores (•), chamada para assistir ao vídeo e chamar no WhatsApp/link, mais 4 a 6 hashtags.',
       '2) Instagram: gancho curto na 1ª linha (antes do "ver mais"), texto envolvente para Reels/Feed sem links clicáveis no meio, CTA para Direct/WhatsApp e 6 a 10 hashtags brasileiras.',
@@ -1661,14 +1727,14 @@ async function startServer() {
       d.angle === 'abaixo_fipe'
         ? 'Foco em oportunidade real abaixo da Tabela FIPE e transparência de valor'
         : d.angle === 'frota_revenda'
-          ? 'Foco em frotistas, transportadoras, procedência verificada e estoque pronto'
+          ? 'Foco em frotistas, transportadoras, revendas parceiras e negociação direta com o anunciante'
           : d.angle === 'urgencia_feirao'
-            ? 'Foco em feirão comercial, disponibilidade imediata e fechamento rápido'
-            : 'Foco institucional no maior portal especializado em veículos pesados do Brasil';
+            ? 'Foco em feirão de anúncios e consulta direta de disponibilidade com o anunciante'
+            : 'Foco institucional no portal brasileiro especializado em anúncios de veículos pesados';
 
     const vehiclesSummary =
       d.scope === 'portal'
-        ? 'Campanha institucional do portal Caminhões à Venda (compra, venda, FIPE e contato direto sem intermediários para caminhões, carretas e máquinas pesadas).'
+        ? 'Campanha institucional do portal de classificados Caminhões à Venda (divulgação de anúncios de terceiros, referência FIPE e negociação direta entre comprador e anunciante para caminhões, carretas e máquinas pesadas).'
         : d.vehicles
             .map((v, idx) => {
               const precoFmt = v.preco > 0 ? `R$ ${v.preco.toLocaleString('pt-BR')}` : 'Sob consulta';
@@ -1678,25 +1744,26 @@ async function startServer() {
             .join('\n');
 
     const promptText = [
-      'Você é um Gestor de Tráfego Pago Sênior e Copywriter Brasileiro especializado em caminhões, carretas, implementos e veículos pesados.',
+      'Você é um Gestor de Tráfego Pago Sênior e Copywriter Brasileiro especializado em divulgação de anúncios de caminhões, carretas, implementos e veículos pesados.',
       'Gere uma campanha completa de anúncios patrocinados pronta para rodar no Meta Ads (Facebook/Instagram), YouTube Ads (In-Stream Pulável e Shorts), Google Ads (Pesquisa) e TikTok Ads.',
+      'Regra jurídica obrigatória: o portal Caminhões à Venda atua apenas na divulgação de anúncios publicados por terceiros e parceiros. NÃO atribua propriedade, venda direta, garantia de procedência, laudo aprovado, revisão garantida, documentação garantida ou disponibilidade imediata à plataforma.',
       d.primaryImageDataUrl
         ? 'Analise visualmente a foto do veículo anexada para enriquecer o roteiro visual e os ganchos sem inventar dados técnicos não informados.'
         : 'Baseie-se exclusivamente nos dados reais abaixo, sem inventar características inexistentes.',
       '',
-      `Escopo da Campanha: ${d.scope === 'portal' ? 'Divulgação Nacional do Portal' : `Estoque Selecionado (${d.vehicles.length} veículo(s))`}`,
+      `Escopo da Campanha: ${d.scope === 'portal' ? 'Divulgação Nacional do Portal' : `Anúncios Selecionados (${d.vehicles.length} veículo(s))`}`,
       `Objetivo Principal: ${objectiveDesc}`,
       `Ângulo Criativo: ${angleDesc}`,
       `Orçamento Diário: R$ ${d.dailyBudgetBrl.toLocaleString('pt-BR')}/dia`,
       `Regiões-Alvo: ${d.targetStates.length > 0 ? d.targetStates.join(', ') : 'Todo o Brasil'}`,
       `Portal / URL Base: ${d.portalUrl}`,
-      d.whatsapp ? `WhatsApp de Atendimento: ${d.whatsapp}` : '',
-      'Dados dos Veículos / Oferta:',
+      d.whatsapp ? `WhatsApp de Contato: ${d.whatsapp}` : '',
+      'Dados dos Veículos Anunciados:',
       vehiclesSummary,
       '',
       'REGRAS OBRIGATÓRIAS POR PLATAFORMA:',
-      '- Meta Ads: headline até 40 caracteres, linkDescription até 30 caracteres, 2 variações de primaryText altamente persuasivas (A direta comercial, B prova + oportunidade FIPE), interesses reais de transporte/caminhoneiros.',
-      '- YouTube Ads: hook0to5s impactante nos primeiros 5 segundos antes do botão Pular Anúncio, body5to20s com ficha técnica/valor/procedência, cta20to30s claro apontando para o botão/link.',
+      '- Meta Ads: headline até 40 caracteres, linkDescription até 30 caracteres, 2 variações de primaryText claras e objetivas (A direta comercial, B destaque FIPE + negociação direta com o anunciante), interesses reais de transporte/caminhoneiros.',
+      '- YouTube Ads: hook0to5s impactante nos primeiros 5 segundos antes do botão Pular Anúncio, body5to20s com ficha técnica/valor informado pelo anunciante, cta20to30s claro apontando para o botão/link.',
       '- Google Ads: 5 headlines com NO MÁXIMO 30 caracteres cada; 3 descriptions com NO MÁXIMO 90 caracteres cada; keywordsExact com correspondência exata; negativeKeywords evitando miniaturas/jogos/vagas.',
       '- TikTok Ads: gancho visual curto para vídeo vertical, legenda objetiva e hashtags brasileiras.',
       'Responda estritamente em português do Brasil no JSON estruturado solicitado.',
@@ -2971,6 +3038,69 @@ async function startServer() {
     return res.status(204).end();
   });
 
+  // Auth (DEV ONLY): Issue a real signed server session for local quick-profile testing.
+  // Strictly disabled in production so demo buttons can NEVER grant privileges in production.
+  app.post('/api/auth/dev-session', (req, res) => {
+    if (process.env.NODE_ENV === 'production') {
+      return res.status(404).json({ error: 'Endpoint indisponível em produção.' });
+    }
+    const requestedRole = typeof req.body?.role === 'string' ? req.body.role.trim().toLowerCase() : '';
+    const allowedDevRoles: Record<
+      UserRole,
+      { id: string; email: string; nome: string; telefone: string; role: UserRole }
+    > = {
+      comprador: {
+        id: 'user-comprador-1',
+        email: 'marcos.comprador@fretebr.com.br',
+        nome: 'Marcos Oliveira',
+        telefone: '11988887777',
+        role: 'comprador',
+      },
+      vendedor: {
+        id: 'user-vendedor-1',
+        email: 'joao.transportes@gmail.com',
+        nome: 'João da Silva Transportes',
+        telefone: '11999998888',
+        role: 'vendedor',
+      },
+      revenda: {
+        id: 'user-revenda-1',
+        email: 'contato@transparana.com.br',
+        nome: 'TransParaná Caminhões',
+        telefone: '41997776666',
+        role: 'revenda',
+      },
+      admin: {
+        id: 'user-admin-1',
+        email: 'admin@caminhoesavenda.com',
+        nome: 'Administrador Caminhões à Venda',
+        telefone: '1140028922',
+        role: 'admin',
+      },
+    };
+
+    const devTemplate = allowedDevRoles[requestedRole as UserRole];
+    if (!devTemplate) {
+      return res.status(400).json({ error: 'Perfil de desenvolvimento inválido.' });
+    }
+
+    const nowIso = new Date().toISOString();
+    const devUser: UserProfile = {
+      ...devTemplate,
+      ativo: true,
+      created_at: nowIso,
+      updated_at: nowIso,
+      ultimo_acesso: 'Agora',
+    };
+
+    const token = issueSessionToken(devUser);
+    if (!token) {
+      return res.status(503).json({ error: 'Capacidade de sessões temporariamente esgotada.' });
+    }
+
+    return res.json({ user: devUser, token, devSession: true });
+  });
+
   // Profile: Authenticated user updates own profile & social links (owner-only, blocks role escalation)
   app.put('/api/profile/me', async (req, res) => {
     const auth = verifySessionToken(req.headers.authorization);
@@ -3004,6 +3134,16 @@ async function startServer() {
       email: auth.email,
       updated_at: nowIso,
     };
+
+    if (
+      baseProfile.role === 'comprador' &&
+      (nextProfile.role === 'vendedor' || nextProfile.role === 'revenda')
+    ) {
+      const activationCheck = validateSellerActivationRequirements(nextProfile);
+      if (!activationCheck.ok) {
+        return res.status(400).json({ error: activationCheck.error });
+      }
+    }
 
     const syncResult = await persistProfileToSupabase(nextProfile);
     nextProfile.supabase_synced = syncResult.synced;
@@ -3040,12 +3180,14 @@ async function startServer() {
     result: LiveCatalogResult;
     jsonBuffer: Buffer;
     gzipBuffer: Buffer;
+    brBuffer: Buffer | null;
     etag: string;
   }
 
   const catalogSwrCache = new SwrCache<CachedCatalogPayload>({
     freshTtlMs: 60_000, // 60s fresh instant cache (< 2ms response)
     staleTtlMs: 10 * 60_000, // 10 min stale-while-revalidate (instant + background refresh)
+    maxEntries: 16, // Cap memory footprint across distinct query variations
   });
 
   async function fetchSupabaseCatalogFresh(options?: {
@@ -3204,8 +3346,10 @@ async function startServer() {
         });
         const jsonBuffer = Buffer.from(JSON.stringify(result), 'utf8');
         const gzipBuffer = gzipSync(jsonBuffer, { level: 6 });
+        const brCompressed = compressPayloadBuffer(jsonBuffer, 'br');
+        const brBuffer = brCompressed.encoding === 'br' ? brCompressed.buffer : null;
         const etag = `"cat-${crypto.createHash('sha1').update(jsonBuffer).digest('base64url').slice(0, 16)}"`;
-        return { result, jsonBuffer, gzipBuffer, etag };
+        return { result, jsonBuffer, gzipBuffer, brBuffer, etag };
       },
       { forceRefresh: options?.forceRefresh }
     );
@@ -3266,7 +3410,7 @@ async function startServer() {
   // -------------------------------------------------------------------------
   // Consulta / Estimativa Tabela FIPE Caminhões & Pesados (com Cache TTL)
   // -------------------------------------------------------------------------
-  const fipeCache = new Map<string, { expiresAt: number; payload: ReturnType<typeof estimateHeavyVehicleFipe> }>();
+  const fipeCache = new BoundedTtlCache<ReturnType<typeof estimateHeavyVehicleFipe>>(250);
 
   app.get('/api/fipe/estimate', async (req, res) => {
     const marca = String(req.query.marca || '').trim();
@@ -3276,8 +3420,9 @@ async function startServer() {
 
     const cacheKey = `${perfil}:${marca.toLowerCase()}:${modelo.toLowerCase()}:${ano || ''}`;
     const cached = fipeCache.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now()) {
-      return res.json(cached.payload);
+    if (cached) {
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      return res.json(cached);
     }
 
     const fallback = estimateHeavyVehicleFipe({
@@ -3357,7 +3502,8 @@ async function startServer() {
                           matchedModel: fipeData.Modelo || matchedModel.nome,
                           confidence: 'alta' as const,
                         };
-                        fipeCache.set(cacheKey, { expiresAt: Date.now() + 1000 * 60 * 30, payload: liveResult });
+                        fipeCache.set(cacheKey, liveResult, 1000 * 60 * 30);
+                        res.setHeader('Cache-Control', 'public, max-age=300');
                         return res.json(liveResult);
                       }
                     }
@@ -3372,7 +3518,8 @@ async function startServer() {
       }
     }
 
-    fipeCache.set(cacheKey, { expiresAt: Date.now() + 1000 * 60 * 10, payload: fallback });
+    fipeCache.set(cacheKey, fallback, 1000 * 60 * 10);
+    res.setHeader('Cache-Control', 'public, max-age=300');
     return res.json(fallback);
   });
 
@@ -3423,8 +3570,14 @@ async function startServer() {
       }
 
       const acceptEncoding = String(req.headers['accept-encoding'] || '');
+      const negotiated = selectBestEncoding(acceptEncoding);
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      if (acceptEncoding.includes('gzip')) {
+      if (negotiated === 'br' && payload.brBuffer) {
+        res.setHeader('Content-Encoding', 'br');
+        res.setHeader('Content-Length', String(payload.brBuffer.length));
+        return res.status(200).send(payload.brBuffer);
+      }
+      if (negotiated === 'gzip' || acceptEncoding.includes('gzip')) {
         res.setHeader('Content-Encoding', 'gzip');
         res.setHeader('Content-Length', String(payload.gzipBuffer.length));
         return res.status(200).send(payload.gzipBuffer);
@@ -3533,16 +3686,34 @@ async function startServer() {
     campaigns: BroadcastCampaign[];
     globalBanner: GlobalBannerConfig | null;
     adSenseConfig: AdSenseSettings | null;
+    siteSettings: SiteSettings | null;
   }
 
   const BROADCAST_DATA_DIR = path.resolve(__dirname, 'data');
   const BROADCAST_STORE_FILE = path.resolve(BROADCAST_DATA_DIR, 'broadcast-store.json');
+  const SITE_ASSETS_DIR = path.resolve(BROADCAST_DATA_DIR, 'site-assets');
   const isStorePathSafe =
     BROADCAST_STORE_FILE.startsWith(__dirname + path.sep) &&
     path.dirname(BROADCAST_STORE_FILE) === BROADCAST_DATA_DIR;
 
+  let cachedBroadcastStore: BroadcastLocalStore | null = null;
+
+  function cloneBroadcastStore(store: BroadcastLocalStore): BroadcastLocalStore {
+    return {
+      campaigns: [...store.campaigns],
+      globalBanner: store.globalBanner ? { ...store.globalBanner } : null,
+      adSenseConfig: store.adSenseConfig ? { ...store.adSenseConfig } : null,
+      siteSettings: store.siteSettings ? { ...store.siteSettings } : null,
+    };
+  }
+
   async function readBroadcastStore(): Promise<BroadcastLocalStore> {
-    if (!isStorePathSafe) return { campaigns: [], globalBanner: null, adSenseConfig: null };
+    if (!isStorePathSafe) {
+      return { campaigns: [], globalBanner: null, adSenseConfig: null, siteSettings: null };
+    }
+    if (cachedBroadcastStore) {
+      return cloneBroadcastStore(cachedBroadcastStore);
+    }
     try {
       const raw = await fs.readFile(BROADCAST_STORE_FILE, 'utf8');
       const parsed = JSON.parse(raw) as Partial<BroadcastLocalStore>;
@@ -3550,41 +3721,44 @@ async function startServer() {
         parsed.adSenseConfig && typeof parsed.adSenseConfig === 'object'
           ? validateAdSenseSettings(parsed.adSenseConfig)
           : null;
-      return {
+      const parsedSiteSettings =
+        parsed.siteSettings && typeof parsed.siteSettings === 'object'
+          ? validateSiteSettingsInput(parsed.siteSettings, DEFAULT_SITE_SETTINGS)
+          : null;
+      cachedBroadcastStore = {
         campaigns: Array.isArray(parsed.campaigns) ? parsed.campaigns.slice(0, 100) : [],
         globalBanner:
           parsed.globalBanner && typeof parsed.globalBanner === 'object'
             ? (parsed.globalBanner as GlobalBannerConfig)
             : null,
         adSenseConfig: parsedAdSense && parsedAdSense.ok ? parsedAdSense.value : null,
+        siteSettings:
+          parsedSiteSettings && parsedSiteSettings.ok ? parsedSiteSettings.value : null,
       };
+      return cloneBroadcastStore(cachedBroadcastStore);
     } catch {
-      return { campaigns: [], globalBanner: null, adSenseConfig: null };
+      cachedBroadcastStore = { campaigns: [], globalBanner: null, adSenseConfig: null, siteSettings: null };
+      return cloneBroadcastStore(cachedBroadcastStore);
     }
   }
 
   async function writeBroadcastStore(store: BroadcastLocalStore): Promise<void> {
     if (!isStorePathSafe) return;
     await fs.mkdir(BROADCAST_DATA_DIR, { recursive: true });
+    const normalizedStore: BroadcastLocalStore = {
+      campaigns: store.campaigns.slice(0, 100),
+      globalBanner: store.globalBanner,
+      adSenseConfig: store.adSenseConfig,
+      siteSettings: store.siteSettings,
+    };
     const tmpFile = path.resolve(
       BROADCAST_DATA_DIR,
       `broadcast-store.${process.pid}.${Date.now()}.tmp`
     );
     if (!tmpFile.startsWith(BROADCAST_DATA_DIR + path.sep)) return;
-    await fs.writeFile(
-      tmpFile,
-      JSON.stringify(
-        {
-          campaigns: store.campaigns.slice(0, 100),
-          globalBanner: store.globalBanner,
-          adSenseConfig: store.adSenseConfig,
-        },
-        null,
-        2
-      ),
-      'utf8'
-    );
+    await fs.writeFile(tmpFile, JSON.stringify(normalizedStore, null, 2), 'utf8');
     await fs.rename(tmpFile, BROADCAST_STORE_FILE);
+    cachedBroadcastStore = cloneBroadcastStore(normalizedStore);
   }
 
   function getBroadcastProvidersConfig() {
@@ -3620,7 +3794,27 @@ async function startServer() {
     };
   }
 
-  app.get('/api/broadcast/providers', requireAdmin, async (_req, res) => {
+  app.get('/api/broadcast/providers', requireBroadcastUser, async (req, res) => {
+    const auth = verifySessionToken(req.headers.authorization || undefined);
+    const isAdmin = auth?.role === 'admin';
+    if (!isAdmin) {
+      return res.json({
+        email: {
+          configured: false,
+          provider: 'assisted',
+        },
+        whatsapp: {
+          configured: false,
+          provider: 'assisted',
+        },
+        persistence: {
+          serverStore: isStorePathSafe,
+          supabaseConfigured: false,
+          supabaseCampaignsTable: null,
+        },
+      });
+    }
+
     const cfg = getServerSupabaseConfig();
     const providers = getBroadcastProvidersConfig();
     let supabaseCampaignsTable: string | null = null;
@@ -3655,13 +3849,15 @@ async function startServer() {
     });
   });
 
-  app.get('/api/broadcast/state', requireAdmin, async (_req, res) => {
+  app.get('/api/broadcast/state', requireBroadcastUser, async (req, res) => {
+    const auth = verifySessionToken(req.headers.authorization || undefined);
+    const isAdmin = auth?.role === 'admin';
     const localStore = await readBroadcastStore();
     const cfg = getServerSupabaseConfig();
     let campaigns = localStore.campaigns;
     let source: 'supabase' | 'server-store' = 'server-store';
 
-    if (cfg.configured && cfg.client) {
+    if (isAdmin && cfg.configured && cfg.client) {
       try {
         const tables = await discoverSupabasePublicTables(cfg);
         const campTable = tables.find(
@@ -3698,8 +3894,12 @@ async function startServer() {
       }
     }
 
-    let adSenseConfig = localStore.adSenseConfig;
-    if (!adSenseConfig && cfg.configured && cfg.client) {
+    if (!isAdmin) {
+      campaigns = campaigns.filter((c) => Boolean(auth?.uid && c.owner_user_id === auth.uid));
+    }
+
+    let adSenseConfig = isAdmin ? localStore.adSenseConfig : null;
+    if (isAdmin && !adSenseConfig && cfg.configured && cfg.client) {
       try {
         const tables = await discoverSupabasePublicTables(cfg);
         const cfgTable = tables.find((t) => t.name === 'portal_config');
@@ -3722,17 +3922,31 @@ async function startServer() {
     return res.json({
       campaigns,
       globalBanner: localStore.globalBanner,
-      adSenseConfig,
+      ...(isAdmin ? { adSenseConfig } : {}),
       source,
     });
   });
 
-  app.post('/api/broadcast/campaigns', requireAdmin, async (req, res) => {
+  app.post('/api/broadcast/campaigns', requireBroadcastUser, async (req, res) => {
+    const auth = verifySessionToken(req.headers.authorization || undefined);
+    if (!auth) {
+      return res.status(401).json({ error: 'Sessão expirada ou não autenticada.' });
+    }
+    const isAdmin = auth.role === 'admin';
     const validated = validateCampaignInput(req.body);
     if (!validated.ok) {
       return res.status(400).json({ error: validated.error });
     }
-    const campaign = validated.value;
+
+    if (!isAdmin && validated.value.canal === 'portal') {
+      return res.status(403).json({ error: 'Apenas administradores podem registrar campanhas globais do portal.' });
+    }
+
+    const campaign: BroadcastCampaign = {
+      ...validated.value,
+      owner_user_id: auth.uid,
+      segmento: isAdmin ? validated.value.segmento : 'personalizada',
+    };
 
     try {
       const store = await readBroadcastStore();
@@ -3744,16 +3958,17 @@ async function startServer() {
 
       let syncedToSupabase = false;
       const cfg = getServerSupabaseConfig();
-      if (cfg.configured && cfg.client) {
+      if (isAdmin && cfg.configured && cfg.client) {
         try {
           const tables = await discoverSupabasePublicTables(cfg);
           const campTable = tables.find(
             (t) => t.name === 'campanhas_divulgacao' || t.name === 'broadcast_campaigns'
           );
           if (campTable) {
+            const { owner_user_id: _owner, ...supabasePayload } = campaign;
             const { error } = await cfg.client
               .from(campTable.name)
-              .upsert(campaign, { onConflict: 'id' });
+              .upsert(supabasePayload, { onConflict: 'id' });
             if (!error) syncedToSupabase = true;
           }
         } catch {
@@ -3769,7 +3984,12 @@ async function startServer() {
     }
   });
 
-  app.delete('/api/broadcast/campaigns/:id', requireAdmin, async (req, res) => {
+  app.delete('/api/broadcast/campaigns/:id', requireBroadcastUser, async (req, res) => {
+    const auth = verifySessionToken(req.headers.authorization || undefined);
+    if (!auth) {
+      return res.status(401).json({ error: 'Sessão expirada ou não autenticada.' });
+    }
+    const isAdmin = auth.role === 'admin';
     const rawId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
     if (!/^[a-zA-Z0-9_-]{3,80}$/.test(rawId)) {
       return res.status(400).json({ error: 'ID de campanha inválido.' });
@@ -3777,11 +3997,21 @@ async function startServer() {
 
     try {
       const store = await readBroadcastStore();
+      const target = store.campaigns.find((c) => c.id === rawId);
+      if (!isAdmin) {
+        if (!target) {
+          return res.status(404).json({ error: 'Campanha não encontrada.' });
+        }
+        if (target.owner_user_id !== auth.uid) {
+          return res.status(403).json({ error: 'Você só pode excluir campanhas criadas pela sua conta.' });
+        }
+      }
+
       store.campaigns = store.campaigns.filter((c) => c.id !== rawId);
       await writeBroadcastStore(store);
 
       const cfg = getServerSupabaseConfig();
-      if (cfg.configured && cfg.client) {
+      if (isAdmin && cfg.configured && cfg.client) {
         try {
           const tables = await discoverSupabasePublicTables(cfg);
           const campTable = tables.find(
@@ -3799,6 +4029,46 @@ async function startServer() {
     } catch (err: any) {
       return res.status(500).json({
         error: err?.message || 'Erro ao remover campanha.',
+      });
+    }
+  });
+
+  app.get('/api/broadcast/banner', async (_req, res) => {
+    try {
+      const store = await readBroadcastStore();
+      let globalBanner = store.globalBanner ?? null;
+
+      if (!globalBanner) {
+        const cfg = getServerSupabaseConfig();
+        if (cfg.configured && cfg.client) {
+          try {
+            const tables = await discoverSupabasePublicTables(cfg);
+            const cfgTable = tables.find((t) => t.name === 'portal_config');
+            if (cfgTable) {
+              const { data } = await cfg.client
+                .from(cfgTable.name)
+                .select('value')
+                .eq('key', 'global_banner')
+                .maybeSingle();
+              if (data?.value) {
+                const validated = validateGlobalBannerInput(data.value);
+                if (validated.ok) {
+                  globalBanner = validated.value;
+                }
+              }
+            }
+          } catch {
+            // Best-effort fallback to local server store
+          }
+        }
+      }
+
+      res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
+      return res.json({ ok: true, globalBanner });
+    } catch (err: any) {
+      return res.status(500).json({
+        ok: false,
+        error: err?.message || 'Erro ao ler faixa promocional.',
       });
     }
   });
@@ -3846,6 +4116,7 @@ async function startServer() {
   app.get('/api/adsense/config', async (_req, res) => {
     try {
       const store = await readBroadcastStore();
+      res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
       return res.json({ ok: true, adSenseConfig: store.adSenseConfig });
     } catch (err: any) {
       return res.status(500).json({
@@ -3906,6 +4177,224 @@ async function startServer() {
       return res.status(500).json({
         error: err?.message || 'Erro ao salvar configuração do Google AdSense.',
       });
+    }
+  });
+
+  // ============================================================================
+  // SITE APPEARANCE, HERO COVER & ICON PACKS (/api/site-settings*)
+  // ============================================================================
+  app.get('/api/site-settings', async (_req, res) => {
+    try {
+      const store = await readBroadcastStore();
+      let siteSettings: SiteSettings = store.siteSettings || DEFAULT_SITE_SETTINGS;
+      let source: 'supabase' | 'server-store' | 'default' = store.siteSettings
+        ? 'server-store'
+        : 'default';
+      let supabaseTableReady = false;
+      let supabaseBucketReady = false;
+
+      const cfg = getServerSupabaseConfig();
+      if (cfg.configured && cfg.client) {
+        try {
+          const tables = await discoverSupabasePublicTables(cfg);
+          const cfgTable = tables.find((t) => t.name === 'portal_config');
+          if (cfgTable) {
+            supabaseTableReady = true;
+            const { data } = await cfg.client
+              .from(cfgTable.name)
+              .select('value')
+              .eq('key', 'site_settings')
+              .maybeSingle();
+            if (data?.value && typeof data.value === 'object') {
+              const validated = validateSiteSettingsInput(data.value, DEFAULT_SITE_SETTINGS);
+              if (validated.ok) {
+                siteSettings = validated.value;
+                source = 'supabase';
+              }
+            }
+          }
+        } catch {
+          // Fallback silently to local store
+        }
+        try {
+          const { data: buckets } = await cfg.client.storage.listBuckets();
+          if (Array.isArray(buckets) && buckets.some((b) => b.id === 'site-assets' || b.name === 'site-assets')) {
+            supabaseBucketReady = true;
+          }
+        } catch {
+          // Storage check is best-effort
+        }
+      }
+
+      res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
+      return res.json({
+        ok: true,
+        siteSettings,
+        source,
+        supabaseConfigured: Boolean(cfg.configured && cfg.client),
+        supabaseTableReady,
+        supabaseBucketReady,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        error: err?.message || 'Erro ao carregar configurações de aparência do site.',
+      });
+    }
+  });
+
+  app.put('/api/site-settings', requireAdmin, async (req, res) => {
+    try {
+      const store = await readBroadcastStore();
+      const validated = validateSiteSettingsInput(
+        req.body,
+        store.siteSettings || DEFAULT_SITE_SETTINGS
+      );
+      if (!validated.ok) {
+        return res.status(400).json({ error: validated.error });
+      }
+      const siteSettings = validated.value;
+      store.siteSettings = siteSettings;
+      await writeBroadcastStore(store);
+
+      let syncedToSupabase = false;
+      let supabaseWarning: string | undefined;
+      const cfg = getServerSupabaseConfig();
+      if (cfg.configured && cfg.client) {
+        try {
+          const tables = await discoverSupabasePublicTables(cfg);
+          const cfgTable = tables.find((t) => t.name === 'portal_config');
+          if (cfgTable) {
+            const { error } = await cfg.client
+              .from(cfgTable.name)
+              .upsert(
+                {
+                  key: 'site_settings',
+                  value: siteSettings,
+                  updated_at: new Date().toISOString(),
+                },
+                { onConflict: 'key' }
+              );
+            if (!error) {
+              syncedToSupabase = true;
+            } else {
+              supabaseWarning = `Tabela portal_config retornou erro: ${error.message}`;
+            }
+          } else {
+            supabaseWarning =
+              'Tabela public.portal_config ainda não foi criada no Supabase. Execute o SQL na aba Supabase.';
+          }
+        } catch (err: any) {
+          supabaseWarning = err?.message || 'Falha ao sincronizar com Supabase.';
+        }
+      }
+
+      return res.json({
+        ok: true,
+        siteSettings,
+        syncedToSupabase,
+        supabaseConfigured: Boolean(cfg.configured && cfg.client),
+        warning: supabaseWarning,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        error: err?.message || 'Erro ao salvar aparência do site.',
+      });
+    }
+  });
+
+  app.post('/api/site-settings/upload-asset', requireAdmin, async (req, res) => {
+    const validated = validateUploadedImagePayload(req.body);
+    if (!validated.ok) {
+      return res.status(400).json({ error: validated.error });
+    }
+    const { mimeType, extension, buffer, folder } = validated.value;
+    const filename = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}.${extension}`;
+    const storagePath = `appearance/${folder}/${filename}`;
+
+    const cfg = getServerSupabaseConfig();
+    if (cfg.configured && cfg.client) {
+      try {
+        const { error: uploadError } = await cfg.client.storage
+          .from('site-assets')
+          .upload(storagePath, buffer, {
+            contentType: mimeType,
+            upsert: false,
+            cacheControl: '31536000',
+          });
+        if (!uploadError) {
+          const { data: publicUrlData } = cfg.client.storage
+            .from('site-assets')
+            .getPublicUrl(storagePath);
+          if (publicUrlData?.publicUrl) {
+            return res.json({
+              ok: true,
+              url: publicUrlData.publicUrl,
+              storage: 'supabase',
+              bucket: 'site-assets',
+              path: storagePath,
+            });
+          }
+        }
+      } catch {
+        // Fall through to local server asset storage with clear notice
+      }
+    }
+
+    try {
+      const targetDir = path.resolve(SITE_ASSETS_DIR, folder);
+      if (!targetDir.startsWith(SITE_ASSETS_DIR + path.sep)) {
+        return res.status(400).json({ error: 'Pasta de destino inválida.' });
+      }
+      await fs.mkdir(targetDir, { recursive: true });
+      const targetFile = path.resolve(targetDir, filename);
+      if (!targetFile.startsWith(targetDir + path.sep)) {
+        return res.status(400).json({ error: 'Nome de arquivo inválido.' });
+      }
+      await fs.writeFile(targetFile, buffer);
+
+      return res.json({
+        ok: true,
+        url: `/api/site-assets/${folder}/${filename}`,
+        storage: 'server-local',
+        warning:
+          cfg.configured && cfg.client
+            ? 'Bucket "site-assets" não disponível no Supabase Storage; imagem salva no servidor local.'
+            : 'Supabase Storage não configurado; imagem salva no servidor local.',
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        error: err?.message || 'Erro ao gravar arquivo de imagem.',
+      });
+    }
+  });
+
+  app.get('/api/site-assets/:folder/:filename', async (req, res) => {
+    const folder = typeof req.params.folder === 'string' ? req.params.folder.trim() : '';
+    const filename = typeof req.params.filename === 'string' ? req.params.filename.trim() : '';
+    if (folder !== 'covers' && folder !== 'icons') {
+      return res.status(404).end();
+    }
+    if (!/^[a-z0-9-]+\.(png|jpg|webp)$/.test(filename)) {
+      return res.status(404).end();
+    }
+
+    const targetDir = path.resolve(SITE_ASSETS_DIR, folder);
+    const targetFile = path.resolve(targetDir, filename);
+    if (!targetFile.startsWith(targetDir + path.sep)) {
+      return res.status(403).end();
+    }
+
+    try {
+      const bytes = await fs.readFile(targetFile);
+      const ext = path.extname(filename).toLowerCase();
+      const contentType =
+        ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      return res.send(bytes);
+    } catch {
+      return res.status(404).end();
     }
   });
 
@@ -4354,6 +4843,15 @@ async function startServer() {
     }
   });
 
+  // Central Multicanal de Divulgação (OAuth Oficial, Fila, Status, Webhooks e Campanhas Pagas)
+  registerMultichannelRoutes(app, {
+    dataDir: path.resolve(__dirname, 'data'),
+    sessionSecret: SESSION_SIGNING_SECRET,
+    requireAdmin,
+    requireBroadcastUser,
+    verifySessionToken,
+  });
+
   // Cache static images and 3D WebP icons so browsing doesn't re-download media
   app.use((req, res, next) => {
     if (
@@ -4371,14 +4869,49 @@ async function startServer() {
     next();
   });
 
+  const httpServer = http.createServer(app);
+  applyHttpConnectionOptimizations(httpServer);
+
+  let viteDevServer: Awaited<ReturnType<typeof createViteServer>> | null = null;
+
   if (process.env.NODE_ENV !== 'production') {
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
+    const hmrDisabled = process.env.DISABLE_HMR === 'true';
+    const hmrClientPort = Number(process.env.VITE_HMR_CLIENT_PORT) || undefined;
+    const hmrProtocol = process.env.VITE_HMR_PROTOCOL || undefined;
+    const hmrHost = process.env.VITE_HMR_HOST || undefined;
+
+    viteDevServer = await createViteServer({
+      server: {
+        middlewareMode: true,
+        hmr: hmrDisabled ? false : { overlay: false },
+        ws: {
+          server: httpServer,
+          timeout: 30000,
+          ...(hmrClientPort ? { clientPort: hmrClientPort } : {}),
+          ...(hmrProtocol ? { protocol: hmrProtocol } : {}),
+          ...(hmrHost ? { host: hmrHost } : {}),
+        },
+      },
       appType: 'spa',
     });
-    app.use(vite.middlewares);
+    app.use(viteDevServer.middlewares);
   } else {
     const distPath = path.join(__dirname, 'dist');
+
+    // Serve pre-compressed Brotli (.br) / Gzip (.gz) bundles built by Vite before static fallback
+    app.use(createPrecompressedStaticMiddleware(distPath));
+
+    // Serve Service Worker & Web App Manifest directly with no-cache and zero redirect
+    for (const swAsset of ['/sw.js', '/registerSW.js', '/manifest.webmanifest']) {
+      app.get(swAsset, (_req, res, next) => {
+        const filePath = path.join(distPath, swAsset.slice(1));
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        res.sendFile(filePath, (err) => {
+          if (err) next();
+        });
+      });
+    }
+
     app.use(
       '/src/assets/images',
       express.static(path.join(__dirname, 'src/assets/images'), {
@@ -4389,7 +4922,7 @@ async function startServer() {
     app.use(
       '/assets',
       express.static(path.join(distPath, 'assets'), {
-        maxAge: '30d',
+        maxAge: '365d',
         immutable: true,
       })
     );
@@ -4404,6 +4937,7 @@ async function startServer() {
       try {
         const origin = resolveRequestOrigin(req);
         const rawHtml = await fs.readFile(indexFile, 'utf8');
+        res.setHeader('Cache-Control', 'no-cache');
         if (req.path.startsWith('/caminhoes/')) {
           const truckId = decodeURIComponent(req.path.split('/')[2] || '').trim();
           const catalog = await loadPublicCatalogForServer();
@@ -4426,7 +4960,33 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  // Periodic memory sweep (unref'd so it never blocks shutdown) to release expired cache entries
+  const memorySweepTimer = setInterval(() => {
+    const now = Date.now();
+    catalogSwrCache.pruneExpired(now);
+    discoveredTablesCache.pruneExpired(now);
+    fipeCache.pruneExpired(now);
+    for (const [key, ts] of sponsorEventCooldown.entries()) {
+      if (now - ts > 60_000) sponsorEventCooldown.delete(key);
+    }
+  }, 5 * 60_000);
+  memorySweepTimer.unref();
+
+  let shuttingDown = false;
+  const gracefulShutdown = () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    clearInterval(memorySweepTimer);
+    void viteDevServer?.close().catch(() => {});
+    httpServer.close(() => {
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 5_000).unref();
+  };
+  process.once('SIGTERM', gracefulShutdown);
+  process.once('SIGINT', gracefulShutdown);
+
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Server running on http://localhost:${PORT}`);
     // Pre-warm Supabase catalog cache in the background so the very first visitor gets instant <5ms responses
     const cfg = getServerSupabaseConfig();

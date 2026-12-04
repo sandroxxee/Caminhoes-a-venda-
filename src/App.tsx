@@ -2,6 +2,8 @@ import React, { useState, useEffect, useCallback, useMemo, Suspense, lazy } from
 import { AppProvider, useApp } from './context/AppContext';
 import { Header } from './components/Header';
 import { Navbar } from './components/Navbar';
+import { NavigationBackBar } from './components/NavigationBackBar';
+import { GestureNavigationLayer } from './components/GestureNavigationLayer';
 import { Footer } from './components/Footer';
 import { ToastContainer } from './components/ToastContainer';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -13,6 +15,8 @@ import { applyDynamicSeoMeta, resolveRouteSeoMeta } from './utils/dynamicSeo';
 import { COOKIE_CONSENT_EVENT, ensureAdSenseScriptLoaded } from './utils/adSenseLoader';
 import { isValidAdSlotId, isValidPublisherId } from './utils/adSenseSlots';
 import { DetailPrerenderBoundary } from './components/DetailPrerenderBoundary';
+import { SellerOnboardingForm } from './components/SellerOnboardingForm';
+import { findTruckBySlugOrId } from './utils/smartShare';
 
 // Keep Home eager for fastest initial paint; lazy-load all other routes on demand
 import { Home } from './pages/Home';
@@ -20,9 +24,6 @@ import { Home } from './pages/Home';
 const ListingsPage = lazy(() => routeLoaders.listings().then((m) => ({ default: m.ListingsPage })));
 const DetailPage = lazy(() => routeLoaders.detail().then((m) => ({ default: m.DetailPage })));
 const PublishPage = lazy(() => routeLoaders.publish().then((m) => ({ default: m.PublishPage })));
-const VideoStudioPage = lazy(() =>
-  routeLoaders['video-studio']().then((m) => ({ default: m.VideoStudioPage }))
-);
 const PlanosPage = lazy(() => routeLoaders.planos().then((m) => ({ default: m.PlanosPage })));
 const MapPage = lazy(() => routeLoaders.map().then((m) => ({ default: m.MapPage })));
 const PartnerDirectoryPage = lazy(() =>
@@ -33,9 +34,6 @@ const RegisterPage = lazy(() => routeLoaders.register().then((m) => ({ default: 
 const PanelPage = lazy(() => routeLoaders.panel().then((m) => ({ default: m.PanelPage })));
 const PanelAnunciosPage = lazy(() =>
   routeLoaders['panel-anuncios']().then((m) => ({ default: m.PanelAnunciosPage }))
-);
-const PanelCreativeStudioPage = lazy(() =>
-  routeLoaders['panel-artes']().then((m) => ({ default: m.PanelCreativeStudioPage }))
 );
 const PanelAiImageLabPage = lazy(() =>
   routeLoaders['panel-estudio-ia']().then((m) => ({ default: m.PanelAiImageLabPage }))
@@ -58,9 +56,6 @@ const AdminPublicidade = lazy(() =>
 );
 const AdminCartaAvaliacao = lazy(() =>
   routeLoaders['admin-carta-avaliacao']().then((m) => ({ default: m.AdminCartaAvaliacao }))
-);
-const AdminVideoGuide = lazy(() =>
-  routeLoaders['admin-guia-video']().then((m) => ({ default: m.AdminVideoGuide }))
 );
 const AdminAnunciosPage = lazy(() =>
   routeLoaders['admin-tools']().then((m) => ({ default: m.AdminAnunciosPage }))
@@ -87,6 +82,7 @@ const RouterContent: React.FC = () => {
   const {
     activeRoute,
     navigate,
+    syncFromPopState,
     showToast,
     globalBanner,
     adSenseConfig,
@@ -107,12 +103,12 @@ const RouterContent: React.FC = () => {
   }, [globalBanner.updated_at, globalBanner.ativo]);
 
   useEffect(() => {
-    const handlePopState = () => {
-      navigate(window.location.pathname + window.location.search, { skipClickTracking: true });
+    const handlePopState = (event: PopStateEvent) => {
+      syncFromPopState(window.location.pathname + window.location.search, event.state);
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [navigate]);
+  }, [syncFromPopState]);
 
   // Warm routes dynamically using historical user click-rate weights + role permissions
   useEffect(() => {
@@ -159,7 +155,7 @@ const RouterContent: React.FC = () => {
   const activeDetailTruck = useMemo(() => {
     if (!currentPath.startsWith('/caminhoes/')) return null;
     const id = currentPath.split('/')[2];
-    return id ? trucks.find((t) => t.id === id) ?? null : null;
+    return id ? findTruckBySlugOrId(trucks, id) ?? null : null;
   }, [currentPath, trucks]);
 
   // Dynamic SEO engine: deferred to browser idle time so navigation and catalog sync stay 60fps
@@ -209,6 +205,32 @@ const RouterContent: React.FC = () => {
           >
             <div className="w-8 h-8 mx-auto rounded-full border-3 border-blue-500/30 border-t-[#38bdf8] animate-spin" />
             <p className="text-xs font-bold">Redirecionando para a página de login...</p>
+          </div>
+        );
+      }
+
+      if (
+        currentPath === '/anunciar' &&
+        routeAccess.reason === 'forbidden_role' &&
+        currentUser &&
+        userRole === 'comprador'
+      ) {
+        return (
+          <div className="max-w-3xl mx-auto px-4 py-10 space-y-4">
+            <button
+              type="button"
+              onClick={() => navigate('/painel')}
+              className="text-xs font-bold text-[#1d4ed8] dark:text-[#38bdf8] hover:underline inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> Voltar ao Meu Painel
+            </button>
+            <SellerOnboardingForm
+              title="Complete seus Dados para Anunciar"
+              subtitle="Você entrou com o cadastro rápido de Usuário Comum. Informe agora seu WhatsApp, cidade e escolha se deseja anunciar como Vendedor Particular ou Loja / Revenda."
+              submitLabel="Salvar Dados e Liberar Publicação"
+              onSuccess={() => navigate('/anunciar', { skipClickTracking: true })}
+              onCancel={() => navigate('/painel')}
+            />
           </div>
         );
       }
@@ -290,7 +312,6 @@ const RouterContent: React.FC = () => {
       return <ListingsPage />;
     }
     if (currentPath === '/anunciar') return <PublishPage />;
-    if (currentPath === '/animar-video') return <VideoStudioPage />;
     if (currentPath === '/planos' || currentPath === '/admin/planos') return <PlanosPage />;
     if (currentPath === '/mapa') return <MapPage />;
     if (currentPath === '/parcerias/revendas' || currentPath === '/admin/revendas') return <PartnerDirectoryPage />;
@@ -298,13 +319,6 @@ const RouterContent: React.FC = () => {
     if (currentPath === '/cadastro') return <RegisterPage />;
     if (currentPath === '/painel') return <PanelPage />;
     if (currentPath === '/painel/anuncios') return <PanelAnunciosPage />;
-    if (
-      currentPath === '/painel/artes' ||
-      currentPath === '/estudio-artes' ||
-      currentPath === '/artes-reels'
-    ) {
-      return <PanelCreativeStudioPage />;
-    }
     if (currentPath === '/painel/estudio-ia' || currentPath === '/laboratorio-ia') {
       return <PanelAiImageLabPage />;
     }
@@ -323,7 +337,6 @@ const RouterContent: React.FC = () => {
     if (currentPath === '/admin/divulgacao') return <AdminDivulgacao />;
     if (currentPath === '/admin/publicidade') return <AdminPublicidade />;
     if (currentPath === '/admin/carta-avaliacao') return <AdminCartaAvaliacao />;
-    if (currentPath === '/admin/guia-video') return <AdminVideoGuide />;
     if (currentPath.startsWith('/institucional/')) {
       const sub = currentPath.split('/')[2];
       return <InstitutionalPage subpage={sub} />;
@@ -377,10 +390,12 @@ const RouterContent: React.FC = () => {
         </div>
       )}
       {currentPath !== '/' && <Navbar />}
+      {currentPath !== '/' && <NavigationBackBar />}
       <main className="flex-1">
         <Suspense fallback={<RouteLoadingSkeleton pathname={currentPath} />}>{renderPage()}</Suspense>
       </main>
       <Footer cookiesAccepted={cookiesAccepted} onAcceptCookies={handleAcceptCookies} />
+      <GestureNavigationLayer />
       <DetailPrerenderBoundary
         currentPath={currentPath}
         trucks={trucks}

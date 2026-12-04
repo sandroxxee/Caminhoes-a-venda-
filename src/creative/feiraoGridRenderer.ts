@@ -167,7 +167,7 @@ export function buildFeiraoCatalogCaption(
 
   const lines: string[] = [
     `🚛 *${title} — ${brand}*`,
-    `Seleção especial com ${list.length} veículo${list.length === 1 ? '' : 's'} pronto${list.length === 1 ? '' : 's'} para rodar:`,
+    `Seleção com ${list.length} veículo${list.length === 1 ? '' : 's'} anunciado${list.length === 1 ? '' : 's'} na plataforma:`,
     '',
   ];
 
@@ -187,8 +187,9 @@ export function buildFeiraoCatalogCaption(
     lines.push(`📲 *Chame no WhatsApp:* ${phone}`);
   }
   if (config.catalogUrl) {
-    lines.push(`🌐 Estoque completo: ${config.catalogUrl}`);
+    lines.push(`🌐 Veja os anúncios: ${config.catalogUrl}`);
   }
+  lines.push('ℹ️ Informações e disponibilidade sujeitas à confirmação diretamente com o anunciante.');
   lines.push('');
   lines.push('#caminhoesavenda #feirao #caminhoes #transportes #diesel #seminovos');
 

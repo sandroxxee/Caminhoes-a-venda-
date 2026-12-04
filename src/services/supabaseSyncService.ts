@@ -31,6 +31,8 @@ export interface LiveListingsResponse {
   totalCount: number;
   availableTables: DiscoveredSupabaseTable[];
   listings: TruckItem[];
+  offlineCache?: boolean;
+  cachedAt?: string;
   error?: string;
 }
 
@@ -101,7 +103,11 @@ export async function fetchLiveSupabaseListings(params?: {
 
   const requestPromise = (async (): Promise<LiveListingsResponse> => {
     try {
-      const resp = await fetch(url);
+      const signal =
+        typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+          ? AbortSignal.timeout(12_000)
+          : undefined;
+      const resp = await fetch(url, { signal });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) {
         return {

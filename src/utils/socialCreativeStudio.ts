@@ -31,6 +31,18 @@ import {
   computeMinimalistLayoutMetrics,
   type PremiumTheme,
 } from '../creative/minimalistLayoutEngine';
+import {
+  SOCIAL_EXPORT_PRESETS,
+  getSocialExportPreset,
+  resolveSocialExportPresetForFormat,
+  resolveEffectiveExportDimensions,
+  computeAutoCropAdjustment,
+  computeSafeZoneGeometry,
+  drawSocialSafeZoneOverlay,
+  buildSocialExportFilename,
+  type SocialExportPresetId,
+  type SocialExportPresetSpec,
+} from '../creative/socialExportFormats';
 
 export {
   hitTestAnuncioOficialElement,
@@ -38,7 +50,17 @@ export {
   PREMIUM_THEMES,
   getPremiumTheme,
   computeMinimalistLayoutMetrics,
+  SOCIAL_EXPORT_PRESETS,
+  getSocialExportPreset,
+  resolveSocialExportPresetForFormat,
+  resolveEffectiveExportDimensions,
+  computeAutoCropAdjustment,
+  computeSafeZoneGeometry,
+  drawSocialSafeZoneOverlay,
+  buildSocialExportFilename,
   type PremiumTheme,
+  type SocialExportPresetId,
+  type SocialExportPresetSpec,
   type CreativeDraggableElementId,
   type CreativeElementTransform,
   type ReelsAspectFillMode,
@@ -66,6 +88,12 @@ import {
   type AttentionBadgeId,
   type PhotoFrameAdjustment,
 } from '../creative/truckVisibilityEnhance';
+import {
+  resolveUnifiedArtPipeline,
+  type CinematicColorGradeId,
+  type UnifiedArtProfileId,
+  type UnifiedReflectionMode,
+} from '../creative/unifiedArtEngine';
 
 export type CreativeFormatId =
   | 'status-reels'
@@ -181,24 +209,24 @@ export const CREATIVE_OBJECTIVES: Record<
   { label: string; description: string; defaultKicker: string }
 > = {
   'venda-rapida': {
-    label: 'Venda Rápida',
-    description: 'Foco em urgência, disponibilidade imediata e contato direto',
-    defaultKicker: 'PRONTO PARA RODAR',
+    label: 'Destaque Rápido',
+    description: 'Foco em visibilidade do anúncio e contato direto com o anunciante',
+    defaultKicker: 'VEÍCULO ANUNCIADO',
   },
   'abaixo-fipe': {
     label: 'Oportunidade / FIPE',
-    description: 'Destaque comercial para valor competitivo e economia real',
-    defaultKicker: 'OPORTUNIDADE DE COMPRA',
+    description: 'Destaque comercial para valor anunciado abaixo da referência FIPE',
+    defaultKicker: 'ABAIXO DA FIPE',
   },
   'revenda-premium': {
-    label: 'Procedência & Loja',
-    description: 'Posicionamento consultivo destacando revisão e confiança',
-    defaultKicker: 'ESTOQUE SELECIONADO',
+    label: 'Apresentação & Loja',
+    description: 'Posicionamento consultivo destacando transparência e negociação direta',
+    defaultKicker: 'DESTAQUE DO PORTAL',
   },
   financiamento: {
-    label: 'Facilidade & Troca',
-    description: 'Chamada voltada a simulação de financiamento e negociação',
-    defaultKicker: 'FACILIDADE NA NEGOCIAÇÃO',
+    label: 'Condições & Troca',
+    description: 'Chamada voltada a consulta direta de condições e eventual troca',
+    defaultKicker: 'CONSULTE CONDIÇÕES',
   },
 };
 
@@ -422,6 +450,8 @@ export function reorderPhotoList<T>(items: readonly T[], fromIndex: number, toIn
 
 export interface CreativeStudioConfig {
   format: CreativeFormatId;
+  socialExportPreset?: SocialExportPresetId;
+  autoCropEnabled?: boolean;
   theme: CreativeThemeId;
   accentColor: string;
   kicker: string;
@@ -474,6 +504,9 @@ export interface CreativeStudioConfig {
   customOverlayText?: string;
   elementTransforms?: Partial<Record<CreativeDraggableElementId, CreativeElementTransform>>;
   selectedElementId?: CreativeDraggableElementId | null;
+  unifiedProfileId?: UnifiedArtProfileId;
+  cinematicColorGrade?: CinematicColorGradeId;
+  reflectionMode?: UnifiedReflectionMode;
 }
 
 export interface CreativeAiCaptions {
@@ -597,7 +630,7 @@ export function buildDefaultCreativeConfig(
     fipeDiff >= 2000
       ? `${formatBRL(fipeDiff)} abaixo da FIPE`
       : truck.verificado
-        ? 'Procedência verificada'
+        ? 'Cadastro conferido'
         : '';
 
   const headline = (truck.titulo || `${truck.marca} ${truck.modelo}`.trim()).trim();
@@ -670,6 +703,8 @@ export function buildDefaultCreativeConfig(
 
   return {
     format: 'status-reels',
+    socialExportPreset: 'instagram-reels',
+    autoCropEnabled: true,
     theme: 'showroom-obsidian',
     accentColor: '#d4af37',
     kicker: truck.abaixo_fipe ? 'ABAIXO DA FIPE' : '',
@@ -704,6 +739,9 @@ export function buildDefaultCreativeConfig(
     selectedPhotoUrls: photos.slice(0, 4),
     visibilityMode: 'equilibrado',
     photoEnhancement: 'showroom',
+    unifiedProfileId: 'showroom-cinema',
+    cinematicColorGrade: 'showroom',
+    reflectionMode: 'showroom',
     attentionBadge: 'none',
     photoZoom: 1,
     photoOffsetX: 0,
@@ -1694,23 +1732,48 @@ export function drawCreativeFrame(
   height: number,
   config: CreativeStudioConfig,
   assets: CreativeRenderAssets,
-  anim?: CreativeAnimationFrameState
+  anim?: CreativeAnimationFrameState,
+  renderOptions?: { showSafeZoneOverlay?: boolean; forExport?: boolean }
 ): void {
   const theme = getThemeSpec(config.theme);
+  const activePreset = config.socialExportPreset
+    ? getSocialExportPreset(config.socialExportPreset)
+    : resolveSocialExportPresetForFormat(config.format);
+  const autoCropEnabled = config.autoCropEnabled !== false;
+  const effectiveAspectFillMode: ReelsAspectFillMode =
+    activePreset.baseFormat === 'status-reels'
+      ? config.reelsAspectFillMode || activePreset.autoCrop.aspectFillMode
+      : autoCropEnabled
+        ? activePreset.autoCrop.aspectFillMode
+        : config.reelsAspectFillMode || 'cover-crop';
 
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
 
   const perPhotoAdjustments = config.selectedPhotoUrls
     .slice(0, MAX_CREATIVE_PHOTOS)
-    .map((url, idx) => getPhotoAdjustment(config, url, idx));
+    .map((url, idx) =>
+      computeAutoCropAdjustment(activePreset, getPhotoAdjustment(config, url, idx), autoCropEnabled)
+    );
+
+  const rootEffectiveAdj = computeAutoCropAdjustment(
+    activePreset,
+    {
+      zoom: clampPhotoZoom(config.photoZoom),
+      offsetX: clampPhotoOffset(config.photoOffsetX),
+      offsetY: clampPhotoOffset(config.photoOffsetY),
+    },
+    autoCropEnabled
+  );
+
+  const unifiedPipeline = resolveUnifiedArtPipeline(config);
 
   activePhotoRenderStyle = {
-    filterCss: computeTruckPhotoFilterCss(config.photoEnhancement),
-    zoom: clampPhotoZoom(config.photoZoom),
-    offsetX: clampPhotoOffset(config.photoOffsetX),
-    offsetY: clampPhotoOffset(config.photoOffsetY),
-    aspectFillMode: config.reelsAspectFillMode || 'depth-3d-smart',
+    filterCss: unifiedPipeline.combinedCssFilter,
+    zoom: clampPhotoZoom(rootEffectiveAdj.zoom),
+    offsetX: clampPhotoOffset(rootEffectiveAdj.offsetX),
+    offsetY: clampPhotoOffset(rootEffectiveAdj.offsetY),
+    aspectFillMode: effectiveAspectFillMode,
     perPhotoAdjustments,
   };
 
@@ -1722,7 +1785,11 @@ export function drawCreativeFrame(
       ? Math.min(Math.max(0, anim.photoIndex ?? anim.slideIndex ?? 0), Math.max(0, assets.photos.length - 1))
       : 0;
     const activePhotoUrl = config.selectedPhotoUrls[activePhotoIdx] || config.selectedPhotoUrls[0];
-    const heroAdj = getPhotoAdjustment(config, activePhotoUrl, activePhotoIdx);
+    const heroAdj = computeAutoCropAdjustment(
+      activePreset,
+      getPhotoAdjustment(config, activePhotoUrl, activePhotoIdx),
+      autoCropEnabled
+    );
     const extraAdj = config.selectedPhotoUrls
       .slice(1, 4)
       .map((u, i) => getPhotoAdjustment(config, u, i + 1));
@@ -1730,6 +1797,9 @@ export function drawCreativeFrame(
     const scale = width > height * 1.25 ? height / 675 : width / 1080;
     const s = (n: number) => Math.round(n * scale);
     const accentHex = config.accentColor || theme.defaultAccent;
+    const shouldDrawSafeZone = Boolean(
+      renderOptions?.showSafeZoneOverlay ?? anim?.drawSafeZoneGuide
+    );
 
     drawMinimalistPremiumPoster(ctx, width, height, {
       theme: theme.id,
@@ -1758,10 +1828,16 @@ export function drawCreativeFrame(
       photoEnhancement: config.photoEnhancement,
       attentionBadge: config.attentionBadge,
       heroAdjustment: heroAdj,
+      heroAspectFillMode: effectiveAspectFillMode,
       extraPhotoAdjustments: extraAdj,
       elementTransforms: config.elementTransforms,
-      selectedElementId: anim?.drawSafeZoneGuide === false ? null : config.selectedElementId,
+      selectedElementId:
+        renderOptions?.forExport || anim?.drawSafeZoneGuide === false
+          ? null
+          : config.selectedElementId,
       stageCleanPhotoOnly: config.stageLayoutMode === 'so-caminhao',
+      photoFilterCssOverride: unifiedPipeline.combinedCssFilter,
+      unifiedPipeline,
       animHooks: anim
         ? {
             progress: anim.progress,
@@ -1793,6 +1869,10 @@ export function drawCreativeFrame(
           }
         : undefined,
     });
+
+    if (shouldDrawSafeZone) {
+      drawSocialSafeZoneOverlay(ctx, width, height, activePreset);
+    }
   } finally {
     activePhotoRenderStyle = DEFAULT_PHOTO_RENDER_STYLE;
   }
@@ -1801,7 +1881,7 @@ export function drawCreativeFrame(
 function drawReelsProgressAndGuides(
   ctx: CanvasRenderingContext2D,
   width: number,
-  height: number,
+  _height: number,
   s: (n: number) => number,
   accent: string,
   anim?: CreativeAnimationFrameState
@@ -1839,25 +1919,6 @@ function drawReelsProgressAndGuides(
       ctx.fillStyle = accent;
       ctx.fill();
     }
-  }
-
-  // Optional Safe-Zone preview overlay for 9:16 Reels / WhatsApp Status
-  if (anim?.drawSafeZoneGuide && height > width * 1.35) {
-    ctx.save();
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
-    ctx.lineWidth = s(3);
-    ctx.setLineDash([s(14), s(10)]);
-    // Top UI margin (10%) & Bottom UI margin (15%) & Right Reels icons strip
-    const topY = Math.round(height * 0.08);
-    const botY = Math.round(height * 0.85);
-    const rightX = Math.round(width * 0.86);
-    ctx.strokeRect(s(36), topY, rightX - s(36), botY - topY);
-    ctx.setLineDash([]);
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.9)';
-    ctx.font = `700 ${s(20)}px ${FONT_BODY}`;
-    ctx.textBaseline = 'top';
-    ctx.fillText('Zona segura Reels / Status', s(48), topY + s(12));
-    ctx.restore();
   }
 }
 
@@ -2454,11 +2515,14 @@ export async function exportCreativePngBlob(
       // ignore
     }
   }
-  const spec = getFormatSpec(config.format);
+  const effectiveDims = resolveEffectiveExportDimensions(
+    config.format,
+    config.socialExportPreset
+  );
   const resolvedAssets = assets || (await preloadCreativeAssets(config));
   const exportScale = 2;
-  const exportW = Math.round(spec.width * exportScale);
-  const exportH = Math.round(spec.height * exportScale);
+  const exportW = Math.round(effectiveDims.width * exportScale);
+  const exportH = Math.round(effectiveDims.height * exportScale);
   const canvas = document.createElement('canvas');
   canvas.width = exportW;
   canvas.height = exportH;
@@ -2471,8 +2535,10 @@ export async function exportCreativePngBlob(
     ctx,
     exportW,
     exportH,
-    { ...config, selectedElementId: null },
-    resolvedAssets
+    { ...config, selectedElementId: null, showSafeZone: false },
+    resolvedAssets,
+    undefined,
+    { showSafeZoneOverlay: false, forExport: true }
   );
 
   const blob = await new Promise<Blob>((resolve, reject) => {

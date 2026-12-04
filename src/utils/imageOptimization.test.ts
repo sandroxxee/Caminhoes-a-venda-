@@ -4,6 +4,7 @@ import {
   DEFAULT_TRUCK_FALLBACK_IMAGE,
   buildSupabaseTransformUrl,
   hasLocalWebpCounterpart,
+  isHeroAssetPath,
   isSupabaseStoragePublicImage,
   normalizeSizesAttr,
   resolveImageSources,
@@ -19,15 +20,23 @@ test('hasLocalWebpCounterpart identifies local raster vehicle assets only', () =
   assert.equal(hasLocalWebpCounterpart(''), false);
 });
 
-test('resolveImageSources builds responsive WebP srcSet for cards and hero', () => {
+test('isHeroAssetPath distinguishes wide hero/banner covers from listing photos', () => {
+  assert.equal(isHeroAssetPath('/src/assets/images/hero_actros_highway_1794670548233.jpg'), true);
+  assert.equal(isHeroAssetPath('/src/assets/images/showroom_tecnologico_premium_1795758806370.jpg'), true);
+  assert.equal(isHeroAssetPath('/src/assets/images/caminhao_destaque_premium_1795757549838.jpg'), true);
+  assert.equal(isHeroAssetPath('/src/assets/images/truck_scania_blue_1794670549072.jpg'), false);
+});
+
+test('resolveImageSources builds multi-breakpoint WebP srcSet for listing cards and hero covers', () => {
   const card = resolveImageSources('/src/assets/images/truck_scania_blue_1794670549072.jpg', {
     variant: 'card',
   });
   assert.equal(card.canUseWebpSource, true);
-  assert.equal(card.webpSrc, '/src/assets/images/truck_scania_blue_1794670549072.webp');
+  assert.equal(card.webpSrc, '/src/assets/images/truck_scania_blue_1794670549072-480w.webp');
+  assert.equal(card.ambientWebpSrc, '/src/assets/images/truck_scania_blue_1794670549072-320w.webp');
   assert.equal(
     card.webpSrcSet,
-    '/src/assets/images/truck_scania_blue_1794670549072-480w.webp 480w, /src/assets/images/truck_scania_blue_1794670549072.webp 960w'
+    '/src/assets/images/truck_scania_blue_1794670549072-320w.webp 320w, /src/assets/images/truck_scania_blue_1794670549072-480w.webp 480w, /src/assets/images/truck_scania_blue_1794670549072-768w.webp 768w, /src/assets/images/truck_scania_blue_1794670549072.webp 1024w'
   );
   assert.equal(card.fallbackSrc, '/src/assets/images/truck_scania_blue_1794670549072.jpg');
 
@@ -35,20 +44,24 @@ test('resolveImageSources builds responsive WebP srcSet for cards and hero', () 
     variant: 'hero',
   });
   assert.equal(hero.canUseWebpSource, true);
+  assert.equal(hero.ambientWebpSrc, '/src/assets/images/hero_actros_highway_1794670548233-640w.webp');
   assert.equal(
     hero.webpSrcSet,
-    '/src/assets/images/hero_actros_highway_1794670548233-480w.webp 768w, /src/assets/images/hero_actros_highway_1794670548233.webp 1280w'
+    '/src/assets/images/hero_actros_highway_1794670548233-640w.webp 640w, /src/assets/images/hero_actros_highway_1794670548233-1024w.webp 1024w, /src/assets/images/hero_actros_highway_1794670548233.webp 1440w'
   );
   assert.equal(hero.sizes, '100vw');
 });
 
-test('resolveImageSources uses 480w WebP thumbnail for thumb variant', () => {
+test('resolveImageSources uses 320w/480w WebP thumbnails for thumb variant', () => {
   const thumb = resolveImageSources('/src/assets/images/truck_ford_cargo_white_1794670549348.jpg', {
     variant: 'thumb',
   });
   assert.equal(thumb.canUseWebpSource, true);
-  assert.equal(thumb.webpSrc, '/src/assets/images/truck_ford_cargo_white_1794670549348-480w.webp');
-  assert.equal(thumb.webpSrcSet, '/src/assets/images/truck_ford_cargo_white_1794670549348-480w.webp 480w');
+  assert.equal(thumb.webpSrc, '/src/assets/images/truck_ford_cargo_white_1794670549348-320w.webp');
+  assert.equal(
+    thumb.webpSrcSet,
+    '/src/assets/images/truck_ford_cargo_white_1794670549348-320w.webp 320w, /src/assets/images/truck_ford_cargo_white_1794670549348-480w.webp 480w'
+  );
 });
 
 test('resolveImageSources optimizes Supabase Storage public raster images while keeping fallbackSrc', () => {
@@ -75,6 +88,7 @@ test('resolveImageSources optimizes Supabase Storage public raster images while 
   assert.equal(card.fallbackSrc, raw);
   assert.ok(card.optimizedSrc?.includes('/storage/v1/render/image/public/'));
   assert.ok(card.optimizedSrc?.includes('resize=contain'));
+  assert.ok(card.optimizedSrcSet?.includes('320w'));
   assert.ok(card.optimizedSrcSet?.includes('480w'));
   assert.ok(card.optimizedSrcSet?.includes('768w'));
   assert.ok(!card.optimizedSrcSet?.includes('resize=cover'));
@@ -86,6 +100,7 @@ test('resolveImageSources optimizes Supabase Storage public raster images while 
 
   const detail = resolveImageSources(raw, { variant: 'detail' });
   assert.ok(detail.optimizedSrc?.includes('resize=contain'));
+  assert.ok(detail.optimizedSrcSet?.includes('640w'));
   assert.ok(detail.optimizedSrcSet?.includes('960w'));
   assert.ok(detail.optimizedSrcSet?.includes('1440w'));
 });

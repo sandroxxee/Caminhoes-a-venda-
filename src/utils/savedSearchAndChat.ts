@@ -43,7 +43,7 @@ export function summarizeSavedSearchFilters(search: SavedSearchEntry): string[] 
   if (f.minYear || f.maxYear) chips.push(`Ano: ${f.minYear || '...'}–${f.maxYear || '...'}`);
   if (f.minPrice || f.maxPrice) chips.push(`Preço: ${f.minPrice || '0'}–${f.maxPrice || '∞'}`);
   if (f.abaixoFipeOnly) chips.push('Abaixo da FIPE');
-  if (f.verificadoOnly) chips.push('Verificados');
+  if (f.verificadoOnly) chips.push('Cadastro conferido');
   return chips;
 }
 
@@ -111,5 +111,107 @@ export const COMMERCIAL_QUICK_REPLIES: readonly string[] = [
   'Aceita caminhão ou carreta de menor valor na troca?',
   'Qual o menor valor para pagamento à vista ou via financiamento?',
   'Consigo agendar uma visita presencial e vistoria cautelar?',
-  'Veículo com documentação em dia, único dono e histórico de revisões!',
+  'Posso enviar mais detalhes e combinar uma visita presencial para conferência.',
 ];
+
+export interface ChatActor {
+  id: string;
+  role: string;
+}
+
+export function canDeleteChatMessage(
+  msg: ChatMessage,
+  user: ChatActor | null | undefined
+): boolean {
+  if (!user) return false;
+  if (user.role === 'admin') return true;
+  return msg.sender_id === user.id || msg.receiver_id === user.id;
+}
+
+export function deleteChatMessageById(
+  messages: readonly ChatMessage[],
+  messageId: string,
+  user: ChatActor | null | undefined
+): { next: ChatMessage[]; removed: ChatMessage | null } {
+  if (!user || !messageId) return { next: [...messages], removed: null };
+  let removed: ChatMessage | null = null;
+  const next: ChatMessage[] = [];
+  for (const m of messages) {
+    if (m.id === messageId && canDeleteChatMessage(m, user)) {
+      removed = m;
+      continue;
+    }
+    next.push(m);
+  }
+  return { next, removed };
+}
+
+export function deleteChatMessagesByIds(
+  messages: readonly ChatMessage[],
+  messageIds: ReadonlySet<string>,
+  user: ChatActor | null | undefined
+): { next: ChatMessage[]; removedCount: number } {
+  if (!user || messageIds.size === 0) return { next: [...messages], removedCount: 0 };
+  let removedCount = 0;
+  const next: ChatMessage[] = [];
+  for (const m of messages) {
+    if (messageIds.has(m.id) && canDeleteChatMessage(m, user)) {
+      removedCount += 1;
+      continue;
+    }
+    next.push(m);
+  }
+  return { next, removedCount };
+}
+
+export function clearConversationMessages(
+  messages: readonly ChatMessage[],
+  truckId: string,
+  user: ChatActor | null | undefined
+): { next: ChatMessage[]; removedCount: number } {
+  if (!user || !truckId) return { next: [...messages], removedCount: 0 };
+  let removedCount = 0;
+  const next: ChatMessage[] = [];
+  for (const m of messages) {
+    if (m.truck_id === truckId && canDeleteChatMessage(m, user)) {
+      removedCount += 1;
+      continue;
+    }
+    next.push(m);
+  }
+  return { next, removedCount };
+}
+
+export function markAllMessagesReadForUser(
+  messages: readonly ChatMessage[],
+  userId?: string | null
+): { next: ChatMessage[]; markedCount: number } {
+  if (!userId) return { next: [...messages], markedCount: 0 };
+  let markedCount = 0;
+  const next = messages.map((m) => {
+    if (!m.lida && m.receiver_id === userId) {
+      markedCount += 1;
+      return { ...m, lida: true };
+    }
+    return m;
+  });
+  return { next, markedCount };
+}
+
+export function resolveConversationCounterpartId(
+  messages: readonly ChatMessage[],
+  truck: Pick<TruckItem, 'id' | 'user_id'>,
+  currentUserId: string
+): string {
+  if (truck.user_id !== currentUserId) {
+    return truck.user_id;
+  }
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const m = messages[i];
+    if (m.truck_id !== truck.id) continue;
+    if (m.sender_id && m.sender_id !== currentUserId) return m.sender_id;
+    if (m.receiver_id && m.receiver_id !== currentUserId) return m.receiver_id;
+  }
+  return truck.user_id;
+}
+

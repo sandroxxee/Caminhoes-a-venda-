@@ -46,7 +46,7 @@ export const FEIRAO_SMART_PRESETS: readonly {
   label: string;
   description: string;
 }[] = [
-  { id: 'top-4', label: 'Top 4', description: 'Primeiros 4 destaques do estoque' },
+  { id: 'top-4', label: 'Top 4', description: 'Primeiros 4 anúncios em destaque' },
   { id: 'abaixo-fipe', label: 'Abaixo FIPE', description: 'Prioriza maiores descontos FIPE' },
   { id: 'mais-baratos', label: 'Menor Preço', description: 'Chama mais cliques no WhatsApp' },
   { id: 'mais-novos', label: 'Mais Novos', description: 'Anos mais recentes da frota' },
@@ -157,9 +157,9 @@ export function computeSmartTruckCallout(truck: TruckItem): {
     return { label: 'BAIXA QUILOMETRAGEM', tone: 'blue' };
   }
   if (truck.destaque) {
-    return { label: 'DESTAQUE DO PÁTIO', tone: 'gold' };
+    return { label: 'ANÚNCIO EM DESTAQUE', tone: 'gold' };
   }
-  return { label: 'PRONTO PARA RODAR', tone: 'gold' };
+  return { label: 'VEÍCULO ANUNCIADO', tone: 'gold' };
 }
 
 const INTRO_DURATION_SEC = 1.75;

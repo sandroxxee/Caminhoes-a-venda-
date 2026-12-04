@@ -256,10 +256,16 @@ export function validateCampaignInput(
       ? obj.created_at
       : new Date().toISOString();
 
+  const ownerUserId =
+    typeof obj.owner_user_id === 'string' && obj.owner_user_id.trim().length > 0
+      ? obj.owner_user_id.trim().slice(0, 120)
+      : undefined;
+
   return {
     ok: true,
     value: {
       id,
+      ...(ownerUserId ? { owner_user_id: ownerUserId } : {}),
       nome,
       canal,
       segmento,

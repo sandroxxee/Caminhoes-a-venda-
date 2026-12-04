@@ -9,6 +9,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
+    "clean:cache": "rm -rf dist dev-dist node_modules/.vite node_modules/.cache",
+    "build:clean": "npm run clean:cache && vite build",
     "lint": "tsc --noEmit",
     "test": "tsx --test src/utils/*.test.ts src/creative/*.test.ts",
     "test:gemini-pool": "tsx --test src/utils/geminiPoolConnectivity.test.ts src/utils/videoAccountPool.test.ts"

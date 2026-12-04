@@ -1,0 +1,211 @@
+{
+  "credentials": {
+    "whatsapp_business": {
+      "providerId": "whatsapp_business",
+      "accessTokenEncrypted": "enc:v1:wWuVJqo+lxo2MkSi:TcSydxzNWEAG/0JwBBAjUA==:Tp+KqURpPj5RU6hXtbKcn9HUS+Q2l72MKa8=",
+      "externalAccountId": "109876543210123",
+      "phoneNumberId": "109876543210123",
+      "wabaId": "987654321098765",
+      "phoneNumberDisplay": "+55 (11) 99999-8888 (Caminhões em Oferta Oficial)",
+      "accountName": "+55 (11) 99999-8888 (Caminhões em Oferta Oficial)",
+      "scopesGranted": [
+        "whatsapp_business_messaging",
+        "whatsapp_business_management"
+      ],
+      "connectedAt": "2026-12-02T16:29:43.740Z",
+      "lastVerifiedAt": "2026-12-02T16:30:38.936Z",
+      "testResult": {
+        "ok": false,
+        "latencyMs": 60,
+        "checkedAt": "2026-12-02T16:30:38.936Z",
+        "message": "Malformed access token EAAG_TEST_TOKEN_SECURE_123",
+        "scopes": [
+          "whatsapp_business_messaging",
+          "whatsapp_business_management"
+        ]
+      }
+    }
+  },
+  "distributions": [
+    {
+      "id": "dist-1796227521034-ea4c06",
+      "idempotencyKey": "dist::sb-fb5042da-fdce-44ba-bc41-ec83c9c95d68::whatsapp::whatsapp_comercial::immediate",
+      "truckId": "sb-fb5042da-fdce-44ba-bc41-ec83c9c95d68",
+      "truckTitle": "Ford CARGO 1119 4x2 - Ano 2014",
+      "truckPrice": 210000,
+      "truckImageUrl": "https://tvkqoeyhsynvehrpvtmx.supabase.co/storage/v1/object/public/truck-images/ab7e0322-f125-49bb-8dee-efb01000ea9c/fb5042da-fdce-44ba-bc41-ec83c9c95d68/1795649449201-0.jpg",
+      "platformId": "whatsapp",
+      "placementId": "whatsapp_comercial",
+      "status": "erro_integracao",
+      "executionMode": "manual_assistido",
+      "headline": "*Ford CARGO 1119 4x2 - Ano 2014* (2014/2014)",
+      "description": "🚛 *FORD CARGO 1119 4X2 - ANO 2014*\n📍 *Local:* São Paulo/SC\n📅 *Ano:* 2014/2014\n🛣️ *Km:* 197.000 km\n⚙️ *Tração:* 4x2\n📦 *Implemento:* Outra\n💰 *Valor:* *R$ 210.000*\n\n🔗 *Fotos e ficha completa:* https://ais-dev-o7ajn5xfkuf5fjzm3hg733-459640799695.us-east5.run.app/caminhoes/fordcargo11194x2ano2014avendasc",
+      "hashtags": [],
+      "commercialCta": "Compartilhar no WhatsApp / Iniciar Conversa Comercial",
+      "trackableLink": "https://ais-dev-o7ajn5xfkuf5fjzm3hg733-459640799695.us-east5.run.app/caminhoes/fordcargo11194x2ano2014avendasc?utm_source=whatsapp&utm_medium=whatsapp_comercial&utm_campaign=divulgacao-fordcargo11194x2ano2014avendasc&utm_content=sb-fb5042da-fdce-44ba-bc41-ec83c9c95d68",
+      "attempts": 1,
+      "maxAttempts": 3,
+      "createdBy": "user-admin-1",
+      "createdAt": "2026-12-02T16:05:21.034Z",
+      "updatedAt": "2026-12-02T16:05:32.221Z",
+      "errorMessage": "Conta oficial de whatsapp não conectada ou token ausente no backend. Conecte a conta via OAuth na aba \"Contas Conectadas\" ou utilize o fluxo de Publicação Manual Assistida."
+    },
+    {
+      "id": "dist-1796227521034-d0c035",
+      "idempotencyKey": "dist::sb-fb5042da-fdce-44ba-bc41-ec83c9c95d68::instagram_organic::instagram_feed::immediate",
+      "truckId": "sb-fb5042da-fdce-44ba-bc41-ec83c9c95d68",
+      "truckTitle": "Ford CARGO 1119 4x2 - Ano 2014",
+      "truckPrice": 210000,
+      "truckImageUrl": "https://tvkqoeyhsynvehrpvtmx.supabase.co/storage/v1/object/public/truck-images/ab7e0322-f125-49bb-8dee-efb01000ea9c/fb5042da-fdce-44ba-bc41-ec83c9c95d68/1795649449201-0.jpg",
+      "platformId": "instagram_organic",
+      "placementId": "instagram_feed",
+      "status": "erro_integracao",
+      "executionMode": "manual_assistido",
+      "headline": "Ford CARGO 1119 2014/2014 em São Paulo/SC",
+      "description": "🔥 Ford CARGO 1119 4x2 - Ano 2014 (2014/2014) disponível em São Paulo/SC!\n\n💰 Valor: R$ 210.000\n🛣️ Km: 197.000 km\n⚙️ Tração: 4x2\n📦 Implemento: Outra\n\nFord CARGO 1119 ano 2014 à venda.\r\n\r\nFord Cargo 1119. 2014/2015\r\n197.000km originais \r\nPneus semi novos \r\nInterna ok\n\n📲 Comente \"QUERO\" ou acesse o link na bio / Direct para falar direto com o anunciante:\n👉 https://ais-dev-o7ajn5xfkuf5fjzm3hg733-459640799695.us-east5.run.app/caminhoes/fordcargo11194x2ano2014avendasc\n\n#Ford #CARGO1119 #CaminhoesSC #CaminhoesAVenda #CaminhoesEmOferta #TransporteRodoviario #Frotistas #Caminhoneiros #Tracao4x2",
+      "hashtags": [
+        "#Ford",
+        "#CARGO1119",
+        "#CaminhoesSC",
+        "#CaminhoesAVenda",
+        "#CaminhoesEmOferta",
+        "#TransporteRodoviario",
+        "#Frotistas",
+        "#Caminhoneiros",
+        "#Tracao4x2"
+      ],
+      "commercialCta": "Link na Bio ou Chame no Direct / WhatsApp",
+      "trackableLink": "https://ais-dev-o7ajn5xfkuf5fjzm3hg733-459640799695.us-east5.run.app/caminhoes/fordcargo11194x2ano2014avendasc?utm_source=instagram_organic&utm_medium=instagram_feed&utm_campaign=divulgacao-fordcargo11194x2ano2014avendasc&utm_content=sb-fb5042da-fdce-44ba-bc41-ec83c9c95d68",
+      "attempts": 1,
+      "maxAttempts": 3,
+      "createdBy": "user-admin-1",
+      "createdAt": "2026-12-02T16:05:21.034Z",
+      "updatedAt": "2026-12-02T16:05:48.154Z",
+      "errorMessage": "Conta oficial de instagram_organic não conectada ou token ausente no backend. Conecte a conta via OAuth na aba \"Contas Conectadas\" ou utilize o fluxo de Publicação Manual Assistida."
+    },
+    {
+      "id": "dist-1796227521034-984920",
+      "idempotencyKey": "dist::sb-fb5042da-fdce-44ba-bc41-ec83c9c95d68::facebook_organic::facebook_feed::immediate",
+      "truckId": "sb-fb5042da-fdce-44ba-bc41-ec83c9c95d68",
+      "truckTitle": "Ford CARGO 1119 4x2 - Ano 2014",
+      "truckPrice": 210000,
+      "truckImageUrl": "https://tvkqoeyhsynvehrpvtmx.supabase.co/storage/v1/object/public/truck-images/ab7e0322-f125-49bb-8dee-efb01000ea9c/fb5042da-fdce-44ba-bc41-ec83c9c95d68/1795649449201-0.jpg",
+      "platformId": "facebook_organic",
+      "placementId": "facebook_feed",
+      "status": "erro_integracao",
+      "executionMode": "manual_assistido",
+      "headline": "Ford CARGO 1119 4x2 - Ano 2014 (2014/2014) — R$ 210.000",
+      "description": "🚛 FORD CARGO 1119 4X2 - ANO 2014 — São Paulo/SC\n\n💰 Valor anunciado: R$ 210.000\n📅 Ano: 2014/2014\n🛣️ Quilometragem: 197.000 km\n⚙️ Tração: 4x2\n📦 Carroceria/Implemento: Outra\n\nFord CARGO 1119 ano 2014 à venda.\r\n\r\nFord Cargo 1119. 2014/2015\r\n197.000km originais \r\nPneus semi novos \r\nInterna ok\n\n🔗 Ver ficha completa e fotos no portal: https://ais-dev-o7ajn5xfkuf5fjzm3hg733-459640799695.us-east5.run.app/caminhoes/fordcargo11194x2ano2014avendasc?utm_source=facebook_organic&utm_medium=facebook_feed&utm_campaign=divulgacao-fordcargo11194x2ano2014avendasc&utm_content=sb-fb5042da-fdce-44ba-bc41-ec83c9c95d68\n📲 Contato direto com o anunciante via WhatsApp: https://wa.me/5549999362681?text=Ol%C3%A1!%20Vi%20o%20an%C3%BAncio%20do%20*Ford%20CARGO%201119%204x2%20-%20Ano%202014*%20(2014%2F2014)%20por%20*R%24%C2%A0210.000*%20em%20S%C3%A3o%20Paulo%2FSC%20(https%3A%2F%2Fais-dev-o7ajn5xfkuf5fjzm3hg733-459640799695.us-east5.run.app%2Fcaminhoes%2Ffordcargo11194x2ano2014avendasc)%20e%20gostaria%20de%20mais%20informa%C3%A7%C3%B5es.\n\n#Ford #CARGO1119 #CaminhoesSC #CaminhoesAVenda #CaminhoesEmOferta #TransporteRodoviario #Frotistas #Caminhoneiros #Tracao4x2",
+      "hashtags": [
+        "#Ford",
+        "#CARGO1119",
+        "#CaminhoesSC",
+        "#CaminhoesAVenda",
+        "#CaminhoesEmOferta",
+        "#TransporteRodoviario",
+        "#Frotistas",
+        "#Caminhoneiros",
+        "#Tracao4x2"
+      ],
+      "commercialCta": "Ver Anúncio Completo e Chamar no WhatsApp",
+      "trackableLink": "https://ais-dev-o7ajn5xfkuf5fjzm3hg733-459640799695.us-east5.run.app/caminhoes/fordcargo11194x2ano2014avendasc?utm_source=facebook_organic&utm_medium=facebook_feed&utm_campaign=divulgacao-fordcargo11194x2ano2014avendasc&utm_content=sb-fb5042da-fdce-44ba-bc41-ec83c9c95d68",
+      "attempts": 1,
+      "maxAttempts": 3,
+      "createdBy": "user-admin-1",
+      "createdAt": "2026-12-02T16:05:21.034Z",
+      "updatedAt": "2026-12-02T16:05:53.732Z",
+      "errorMessage": "Conta oficial de facebook_organic não conectada ou token ausente no backend. Conecte a conta via OAuth na aba \"Contas Conectadas\" ou utilize o fluxo de Publicação Manual Assistida."
+    }
+  ],
+  "paidCampaigns": [],
+  "logs": [
+    {
+      "id": "mclog-1796229038996-8f5ff3",
+      "timestamp": "2026-12-02T16:30:38.996Z",
+      "actorId": "user-admin-1",
+      "actorRole": "admin",
+      "platformId": "whatsapp_business",
+      "action": "test_connection",
+      "targetId": "whatsapp_business",
+      "status": "error",
+      "message": "Teste de conexão para whatsapp_business: Falha (Malformed access token EAAG_TEST_TOKEN_SECURE_123)."
+    },
+    {
+      "id": "mclog-1796228983741-c9340f",
+      "timestamp": "2026-12-02T16:29:43.741Z",
+      "actorId": "user-admin-1",
+      "actorRole": "admin",
+      "platformId": "whatsapp_business",
+      "action": "oauth_connect",
+      "targetId": "109876543210123",
+      "status": "ok",
+      "message": "WhatsApp Cloud API configurado para Phone ID 109876543210123 (WABA: 987654321098765)."
+    },
+    {
+      "id": "mclog-1796227553732-d64c6d",
+      "timestamp": "2026-12-02T16:05:53.732Z",
+      "actorId": "user-admin-1",
+      "actorRole": "admin",
+      "platformId": "facebook_organic",
+      "action": "publish_official_api",
+      "targetId": "dist-1796227521034-984920",
+      "status": "error",
+      "message": "Conta oficial de facebook_organic não conectada ou token ausente no backend. Conecte a conta via OAuth na aba \"Contas Conectadas\" ou utilize o fluxo de Publicação Manual Assistida."
+    },
+    {
+      "id": "mclog-1796227548154-14c931",
+      "timestamp": "2026-12-02T16:05:48.154Z",
+      "actorId": "user-admin-1",
+      "actorRole": "admin",
+      "platformId": "instagram_organic",
+      "action": "publish_official_api",
+      "targetId": "dist-1796227521034-d0c035",
+      "status": "error",
+      "message": "Conta oficial de instagram_organic não conectada ou token ausente no backend. Conecte a conta via OAuth na aba \"Contas Conectadas\" ou utilize o fluxo de Publicação Manual Assistida."
+    },
+    {
+      "id": "mclog-1796227532222-fe4c29",
+      "timestamp": "2026-12-02T16:05:32.222Z",
+      "actorId": "user-admin-1",
+      "actorRole": "admin",
+      "platformId": "whatsapp",
+      "action": "publish_official_api",
+      "targetId": "dist-1796227521034-ea4c06",
+      "status": "error",
+      "message": "Conta oficial de whatsapp não conectada ou token ausente no backend. Conecte a conta via OAuth na aba \"Contas Conectadas\" ou utilize o fluxo de Publicação Manual Assistida."
+    },
+    {
+      "id": "mclog-1796227521034-dd77ae",
+      "timestamp": "2026-12-02T16:05:21.034Z",
+      "actorId": "user-admin-1",
+      "actorRole": "admin",
+      "platformId": "whatsapp",
+      "action": "enqueue_distribution",
+      "targetId": "dist-1796227521034-ea4c06",
+      "status": "ok",
+      "message": "Distribuição preparada para \"Ford CARGO 1119 4x2 - Ano 2014\" (whatsapp_comercial) com status \"pronto_para_publicar\"."
+    },
+    {
+      "id": "mclog-1796227521034-aab3b4",
+      "timestamp": "2026-12-02T16:05:21.034Z",
+      "actorId": "user-admin-1",
+      "actorRole": "admin",
+      "platformId": "instagram_organic",
+      "action": "enqueue_distribution",
+      "targetId": "dist-1796227521034-d0c035",
+      "status": "ok",
+      "message": "Distribuição preparada para \"Ford CARGO 1119 4x2 - Ano 2014\" (instagram_feed) com status \"pronto_para_publicar\"."
+    },
+    {
+      "id": "mclog-1796227521034-1e8bc5",
+      "timestamp": "2026-12-02T16:05:21.034Z",
+      "actorId": "user-admin-1",
+      "actorRole": "admin",
+      "platformId": "facebook_organic",
+      "action": "enqueue_distribution",
+      "targetId": "dist-1796227521034-984920",
+      "status": "ok",
+      "message": "Distribuição preparada para \"Ford CARGO 1119 4x2 - Ano 2014\" (facebook_feed) com status \"pronto_para_publicar\"."
+    }
+  ]
+}

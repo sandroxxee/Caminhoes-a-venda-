@@ -19,7 +19,7 @@ export const AdminPendentes: React.FC = () => {
             <ArrowLeft className="w-3.5 h-3.5" /> Voltar ao Admin
           </button>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">Fila de Moderação de Anúncios</h1>
-          <p className="text-xs text-slate-600 dark:text-slate-300">Aprove ou reprove anúncios enviados por usuários e revendas</p>
+          <p className="text-xs text-slate-600 dark:text-slate-300">Conferência editorial e de formato dos anúncios enviados por terceiros (não constitui vistoria técnica, mecânica ou documental)</p>
         </div>
       </div>
 

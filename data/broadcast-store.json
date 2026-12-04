@@ -1,5 +1,40 @@
 {
-  "campaigns": [],
+  "campaigns": [
+    {
+      "id": "camp-ndnca9j",
+      "owner_user_id": "user-admin-1",
+      "nome": "Patrocinado — Ford CARGO 1119 4x2 - Ano 2014 (SC)",
+      "canal": "trafego_pago",
+      "segmento": "todos",
+      "destinatarios_count": 0,
+      "veiculos_count": 3,
+      "veiculo_ids": [
+        "sb-fb5042da-fdce-44ba-bc41-ec83c9c95d68",
+        "sb-b2c04ee7-aea6-4cf8-a00e-4ace8871fb66",
+        "sb-fd43696d-6d4f-4aa8-a6be-4245e0541ea0"
+      ],
+      "mensagem": "Meta Ads · R$ 75/dia (Total est. R$ 600) · São Paulo/SC (+80km)",
+      "status": "ativa",
+      "created_at": "2026-12-02T15:56:00.716Z"
+    },
+    {
+      "id": "camp-vg0ea9p",
+      "owner_user_id": "user-admin-1",
+      "nome": "Distribuição Multicanal — Ford CARGO 1119 4x2 - Ano 2014",
+      "canal": "redes_sociais",
+      "segmento": "todos",
+      "destinatarios_count": 0,
+      "veiculos_count": 3,
+      "veiculo_ids": [
+        "sb-fb5042da-fdce-44ba-bc41-ec83c9c95d68",
+        "sb-b2c04ee7-aea6-4cf8-a00e-4ace8871fb66",
+        "sb-fd43696d-6d4f-4aa8-a6be-4245e0541ea0"
+      ],
+      "mensagem": "3 posicionamento(s): facebook_feed, instagram_feed, whatsapp_comercial",
+      "status": "ativa",
+      "created_at": "2026-12-02T15:55:58.018Z"
+    }
+  ],
   "globalBanner": null,
   "adSenseConfig": {
     "habilitado": true,
@@ -23,7 +58,7 @@
         "maxPorPagina": 1,
         "rotuloPatrocinado": "Publicidade",
         "categoriasAlvo": [],
-        "updated_at": "2026-11-25T15:18:37.070Z"
+        "updated_at": "2026-12-02T15:56:00.719Z"
       },
       {
         "id": "slot-home-destaques",
@@ -39,10 +74,74 @@
         "maxPorPagina": 1,
         "rotuloPatrocinado": "Publicidade",
         "categoriasAlvo": [],
-        "updated_at": "2026-11-25T15:18:37.070Z"
+        "updated_at": "2026-12-02T15:56:00.719Z"
       }
     ],
     "directSponsors": [],
-    "updated_at": "2026-11-25T15:18:37.070Z"
+    "updated_at": "2026-12-02T15:56:00.719Z"
+  },
+  "siteSettings": {
+    "phone": "(11) 99999-9999",
+    "email": "contato@caminhoesavenda.com",
+    "tagline": "Marketplace brasileiro de caminhões e veículos pesados",
+    "brandSubtitle": "Marketplace de Veículos Pesados",
+    "heroSubtitle": "A maior plataforma do Brasil para comprar e vender caminhões, implementos, máquinas e utilitários com total segurança.",
+    "heroTitleTop": "Seu próximo",
+    "heroTitleHighlight": "caminhão",
+    "heroTitleBottom": "está aqui!",
+    "heroImageUrl": "/src/assets/images/hero_actros_highway_1794670548233.jpg",
+    "heroImagePosition": "right",
+    "heroOverlayOpacity": 82,
+    "activeIconPackId": "3d-oficial",
+    "installedIconPacks": [
+      {
+        "id": "3d-oficial",
+        "name": "3D Oficial Caminhões",
+        "description": "Pacote nativo 3D WebP de alta definição (100% offline/local).",
+        "source": "builtin-3d",
+        "multicolor": true,
+        "builtin": true
+      },
+      {
+        "id": "lucide-minimal",
+        "name": "Lucide Vetorial Limpo",
+        "description": "Ícones vetoriais minimalistas leves já embutidos no sistema.",
+        "source": "builtin-lucide",
+        "multicolor": false,
+        "builtin": true
+      }
+    ],
+    "iconColorMode": "brand",
+    "customIconOverrides": {},
+    "heroTypography": {
+      "installedFontIds": [
+        "outfit",
+        "barlow-condensed",
+        "racing-sans-one",
+        "kaushan-script",
+        "yellowtail",
+        "orbitron"
+      ],
+      "headlineFontId": "outfit",
+      "headlineItalic": true,
+      "headlineUppercase": false,
+      "headlineTiltDeg": 0,
+      "headlineScale": 100,
+      "headlineColorTheme": "gold",
+      "headlineStroke": true,
+      "headlineSwoosh": false,
+      "calloutEnabled": false,
+      "calloutLine1": "Seu próximo caminhão",
+      "calloutLine2": "está aqui!",
+      "calloutFontId": "kaushan-script",
+      "calloutColorTheme": "electric-blue",
+      "calloutTiltDeg": -6,
+      "calloutSwoosh": true,
+      "ribbonEnabled": false,
+      "ribbonLine1": "As melhores ofertas,",
+      "ribbonLine2": "em um só lugar!",
+      "ribbonTheme": "blue-glow",
+      "customLayers": []
+    }
   }
 }

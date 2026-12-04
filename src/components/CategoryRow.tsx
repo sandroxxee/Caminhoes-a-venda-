@@ -16,10 +16,10 @@ const CATEGORY_ITEMS = [
   { label: 'Implementos', path: '/caminhoes?categoria=implementos', icon: Icon3DImplementos },
   { label: 'Peças', path: '/caminhoes?categoria=pecas', icon: Icon3DPecas },
   { label: 'Serviços', path: '/parcerias/revendas', icon: Icon3DServicos },
-  { label: 'Acessórios', path: '/caminhoes', icon: Icon3DAcessorios },
+  { label: 'Acessórios', path: '/caminhoes?categoria=pecas', icon: Icon3DAcessorios },
   { label: 'Máquinas Pesadas', path: '/caminhoes?categoria=maquinas', icon: Icon3DMaquinas },
-  { label: 'Ônibus', path: '/caminhoes', icon: Icon3DOnibus },
-  { label: 'Utilitários', path: '/caminhoes', icon: Icon3DUtilitarios },
+  { label: 'Ônibus', path: '/caminhoes?categoria=onibus', icon: Icon3DOnibus },
+  { label: 'Utilitários', path: '/caminhoes?categoria=utilitarios', icon: Icon3DUtilitarios },
 ] as const;
 
 export const CategoryRow: React.FC = memo(() => {

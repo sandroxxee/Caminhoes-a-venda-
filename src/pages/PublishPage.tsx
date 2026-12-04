@@ -1,4 +1,4 @@
-import React, { useRef, useState, lazy, Suspense } from 'react';
+import React, { useMemo, useRef, useState, lazy, Suspense } from 'react';
 import { useApp } from '../context/AppContext';
 import {
   Sparkles,
@@ -19,10 +19,19 @@ import {
   Icon3DCaminhoes,
   Icon3DImplementos,
   Icon3DMaquinas,
+  Icon3DOnibus,
   Icon3DPecas,
   Icon3DUtilitarios,
+  Icon3DAcessorios,
 } from '../components/Icons3D';
 import { CategoriaVeiculo } from '../types';
+import {
+  VEHICLE_COLOR_OPTIONS,
+  getBrandsForCategory,
+  getCarroceriasForCategory,
+  getCategoryMeta,
+  getModelsForBrand,
+} from '../data/vehicleCatalog';
 import {
   generateTruckDescription,
   extractListingFromDescriptionWithAi,
@@ -66,6 +75,8 @@ export const PublishPage: React.FC = () => {
   const [perfil, setPerfil] = useState<CategoriaVeiculo>('caminhoes');
   const [marca, setMarca] = useState('');
   const [modelo, setModelo] = useState('');
+  const [customBrandMode, setCustomBrandMode] = useState(false);
+  const [customModelMode, setCustomModelMode] = useState(false);
   const [anoFabricacao, setAnoFabricacao] = useState(2023);
   const [anoModelo, setAnoModelo] = useState(2023);
   const [preco, setPreco] = useState(500000);
@@ -77,10 +88,74 @@ export const PublishPage: React.FC = () => {
   const [estado, setEstado] = useState(currentUser?.estado || 'SP');
   const [carroceria, setCarroceria] = useState('Cavalo Mecânico');
   const [tracao, setTracao] = useState('6x2');
-  const [cambio, setCambio] = useState('Automático');
+  const [cambio, setCambio] = useState('Automatizado');
   const [combustivel, setCombustivel] = useState('Diesel S10');
+  const [cor, setCor] = useState('Branco');
+  const [motor, setMotor] = useState('');
   const [whatsapp, setWhatsapp] = useState(currentUser?.whatsapp || currentUser?.telefone || '');
   const [descricao, setDescricao] = useState('');
+
+  const categoryMeta = useMemo(() => getCategoryMeta(perfil), [perfil]);
+  const categoryBrands = useMemo(() => getBrandsForCategory(perfil), [perfil]);
+  const popularBrands = useMemo(
+    () => categoryBrands.filter((b) => b.popular).slice(0, 8),
+    [categoryBrands]
+  );
+  const brandNames = useMemo(() => categoryBrands.map((b) => b.brand), [categoryBrands]);
+  const brandModels = useMemo(() => getModelsForBrand(perfil, marca), [perfil, marca]);
+  const categoryCarrocerias = useMemo(() => getCarroceriasForCategory(perfil), [perfil]);
+  const otherCarrocerias = useMemo(
+    () => CARROCERIA_OPTIONS.filter((opt) => !categoryCarrocerias.includes(opt)),
+    [categoryCarrocerias]
+  );
+
+  const isBrandInCatalog = Boolean(marca && brandNames.includes(marca));
+  const isModelInCatalog = Boolean(modelo && brandModels.includes(modelo));
+  const showCustomBrandInput = customBrandMode || (Boolean(marca) && !isBrandInCatalog);
+  const showCustomModelInput =
+    customModelMode || brandModels.length === 0 || (Boolean(modelo) && !isModelInCatalog);
+
+  const handleCategoryChange = (nextCategory: CategoriaVeiculo) => {
+    const nextMeta = getCategoryMeta(nextCategory);
+    setPerfil(nextCategory);
+    setCarroceria(nextMeta.defaultCarroceria);
+    setTracao(nextMeta.defaultTracao);
+    setCambio(nextMeta.defaultCambio);
+    setCombustivel(nextMeta.defaultCombustivel);
+    const nextBrands = getBrandsForCategory(nextCategory).map((b) => b.brand);
+    if (marca && !nextBrands.includes(marca)) {
+      setMarca('');
+      setModelo('');
+      setCustomBrandMode(false);
+      setCustomModelMode(false);
+    }
+  };
+
+  const handleSelectPredefinedBrand = (nextBrand: string) => {
+    if (nextBrand === '__custom__') {
+      setCustomBrandMode(true);
+      setMarca('');
+      setModelo('');
+      setCustomModelMode(true);
+      return;
+    }
+    setCustomBrandMode(false);
+    setMarca(nextBrand);
+    const modelsForNext = getModelsForBrand(perfil, nextBrand);
+    if (modelo && !modelsForNext.includes(modelo)) {
+      setModelo('');
+    }
+    setCustomModelMode(modelsForNext.length === 0);
+  };
+
+  const handleSelectPredefinedModel = (nextModel: string) => {
+    if (nextModel === '__custom__') {
+      setCustomModelMode(true);
+      return;
+    }
+    setCustomModelMode(false);
+    setModelo(nextModel);
+  };
   const [isGeneratingAI, setIsGeneratingAI] = useState(false);
   const [isExtractingAI, setIsExtractingAI] = useState(false);
   const [lastAutoFilledKeys, setLastAutoFilledKeys] = useState<Array<keyof ParsedListingFields>>([]);
@@ -426,6 +501,8 @@ export const PublishPage: React.FC = () => {
       tracao,
       cambio,
       combustivel,
+      cor: cor || undefined,
+      motor: motor.trim() || undefined,
       descricao,
       whatsapp,
       destaque: false,
@@ -559,68 +636,201 @@ export const PublishPage: React.FC = () => {
           </section>
 
           {/* Categoria */}
-          <div className="space-y-2">
-            <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">Categoria do Anúncio</span>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-              {[
-                { id: 'caminhoes', label: 'Caminhão', icon: Icon3DCaminhoes },
-                { id: 'carretas', label: 'Carreta', icon: Icon3DUtilitarios },
-                { id: 'implementos', label: 'Implemento', icon: Icon3DImplementos },
-                { id: 'maquinas', label: 'Máquina', icon: Icon3DMaquinas },
-                { id: 'pecas', label: 'Peça', icon: Icon3DPecas },
-              ].map((item) => {
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                Categoria do Anúncio
+              </span>
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                {categoryMeta.shortDescription}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+              {(
+                [
+                  { id: 'caminhoes', label: 'Caminhões', icon: Icon3DCaminhoes },
+                  { id: 'carretas', label: 'Carretas', icon: Icon3DImplementos },
+                  { id: 'implementos', label: 'Implementos', icon: Icon3DAcessorios },
+                  { id: 'onibus', label: 'Ônibus', icon: Icon3DOnibus },
+                  { id: 'utilitarios', label: 'Utilitários / Vans', icon: Icon3DUtilitarios },
+                  { id: 'maquinas', label: 'Máquinas Pesadas', icon: Icon3DMaquinas },
+                  { id: 'agricola', label: 'Agrícola / Tratores', icon: Icon3DMaquinas },
+                  { id: 'pecas', label: 'Peças / Acessórios', icon: Icon3DPecas },
+                ] as const
+              ).map((item) => {
                 const Icon = item.icon;
                 const active = perfil === item.id;
                 return (
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setPerfil(item.id as CategoriaVeiculo)}
-                    className={`btn-modern-cat p-3.5 rounded-2xl text-center flex flex-col items-center gap-2 cursor-pointer group border ${
+                    data-testid={`publish-cat-${item.id}`}
+                    onClick={() => handleCategoryChange(item.id)}
+                    className={`btn-modern-cat p-3 rounded-2xl text-center flex flex-col items-center gap-1.5 cursor-pointer group border ${
                       active
                         ? 'bg-blue-50 dark:bg-blue-600/30 border-[#1877f2] dark:border-[#38bdf8] text-[#1877f2] dark:text-white font-bold shadow-[0_0_18px_rgba(24,119,242,0.16)] dark:shadow-[0_0_18px_rgba(56,189,248,0.22)]'
                         : 'bg-slate-50 dark:bg-[#060f24] border-slate-200 dark:border-blue-500/20 hover:bg-blue-50/70 dark:hover:bg-[#0c1a3a] text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
-                    <div className="icon-3d-stage w-14 h-11 relative z-10">
-                      <Icon className="w-12 h-9" />
+                    <div className="icon-3d-stage w-12 h-10 relative z-10">
+                      <Icon className="w-11 h-8" />
                     </div>
-                    <span className="text-xs relative z-10">{item.label}</span>
+                    <span className="text-xs leading-tight relative z-10">{item.label}</span>
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* Marca & Modelo */}
+          {/* Marca & Modelo com Catálogo Pré-definido + Personalização */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label htmlFor="pub-marca" className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                Marca *
-              </label>
-              <input
-                id="pub-marca"
-                type="text"
-                placeholder="Ex: Scania, Volvo, Mercedes-Benz"
-                value={marca}
-                onChange={(e) => setMarca(e.target.value)}
-                className={`w-full bg-slate-50 dark:bg-[#060f24] border ${fieldHighlightClass('marca')} rounded-xl px-4 py-3 text-xs text-slate-900 dark:text-white placeholder:text-slate-400`}
-                required
-              />
+            {/* MARCA */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="pub-marca-select" className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                  Marca * ({categoryBrands.length} opções)
+                </label>
+                {showCustomBrandInput && (
+                  <button
+                    type="button"
+                    onClick={() => setCustomBrandMode(false)}
+                    className="text-[11px] font-bold text-[#1877f2] dark:text-[#38bdf8] hover:underline cursor-pointer"
+                  >
+                    Voltar à lista
+                  </button>
+                )}
+              </div>
+
+              <select
+                id="pub-marca-select"
+                data-testid="publish-marca-select"
+                value={showCustomBrandInput ? '__custom__' : marca}
+                onChange={(e) => handleSelectPredefinedBrand(e.target.value)}
+                className={`w-full bg-slate-50 dark:bg-[#060f24] border ${fieldHighlightClass('marca')} rounded-xl px-3.5 py-3 text-xs text-slate-900 dark:text-white cursor-pointer`}
+                required={!showCustomBrandInput}
+              >
+                <option value="">Selecione a marca de {categoryMeta.label.toLowerCase()}...</option>
+                {categoryBrands.map((entry) => (
+                  <option key={entry.brand} value={entry.brand}>
+                    {entry.brand}
+                  </option>
+                ))}
+                <option value="__custom__">+ Outra marca (digitar manualmente)</option>
+              </select>
+
+              {showCustomBrandInput && (
+                <input
+                  id="pub-marca"
+                  type="text"
+                  placeholder="Digite o nome da marca..."
+                  value={marca}
+                  onChange={(e) => setMarca(e.target.value)}
+                  className={`w-full bg-white dark:bg-[#060f24] border ${fieldHighlightClass('marca')} rounded-xl px-4 py-2.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400`}
+                  required
+                />
+              )}
+
+              {/* Quick-pick popular brand chips */}
+              {popularBrands.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {popularBrands.map((entry) => {
+                    const selected = marca === entry.brand && !customBrandMode;
+                    return (
+                      <button
+                        key={entry.brand}
+                        type="button"
+                        onClick={() => handleSelectPredefinedBrand(entry.brand)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                          selected
+                            ? 'bg-[#1877f2] border-[#1877f2] text-white dark:bg-[#38bdf8] dark:border-[#38bdf8] dark:text-slate-950'
+                            : 'bg-slate-100 dark:bg-[#060f24] border-slate-200 dark:border-blue-500/25 text-slate-700 dark:text-slate-200 hover:border-[#1877f2] dark:hover:border-[#38bdf8]'
+                        }`}
+                      >
+                        {entry.brand}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-            <div className="space-y-1.5">
-              <label htmlFor="pub-modelo" className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                Modelo *
-              </label>
-              <input
-                id="pub-modelo"
-                type="text"
-                placeholder="Ex: R450, FH 540, Actros 2651"
-                value={modelo}
-                onChange={(e) => setModelo(e.target.value)}
-                className={`w-full bg-slate-50 dark:bg-[#060f24] border ${fieldHighlightClass('modelo')} rounded-xl px-4 py-3 text-xs text-slate-900 dark:text-white placeholder:text-slate-400`}
-                required
-              />
+
+            {/* MODELO */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor={brandModels.length > 0 ? 'pub-modelo-select' : 'pub-modelo'}
+                  className="text-xs font-bold text-slate-800 dark:text-slate-200"
+                >
+                  Modelo *{brandModels.length > 0 ? ` (${brandModels.length} modelos)` : ''}
+                </label>
+                {brandModels.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setCustomModelMode((prev) => !prev)}
+                    className="text-[11px] font-bold text-[#1877f2] dark:text-[#38bdf8] hover:underline cursor-pointer"
+                  >
+                    {showCustomModelInput ? 'Escolher da lista' : 'Personalizar / digitar'}
+                  </button>
+                )}
+              </div>
+
+              {brandModels.length > 0 && (
+                <select
+                  id="pub-modelo-select"
+                  data-testid="publish-modelo-select"
+                  value={showCustomModelInput ? '__custom__' : modelo}
+                  onChange={(e) => handleSelectPredefinedModel(e.target.value)}
+                  className={`w-full bg-slate-50 dark:bg-[#060f24] border ${fieldHighlightClass('modelo')} rounded-xl px-3.5 py-3 text-xs text-slate-900 dark:text-white cursor-pointer`}
+                  required={!showCustomModelInput}
+                >
+                  <option value="">Selecione o modelo {marca}...</option>
+                  {brandModels.map((mod) => (
+                    <option key={mod} value={mod}>
+                      {mod}
+                    </option>
+                  ))}
+                  <option value="__custom__">+ Outro modelo / complementar versão (digitar)</option>
+                </select>
+              )}
+
+              {showCustomModelInput && (
+                <input
+                  id="pub-modelo"
+                  type="text"
+                  placeholder={
+                    marca
+                      ? `Digite ou complemente o modelo ${marca} (ex: versão, cabine, potência)...`
+                      : 'Selecione a marca ao lado ou digite o modelo...'
+                  }
+                  value={modelo}
+                  onChange={(e) => setModelo(e.target.value)}
+                  className={`w-full bg-white dark:bg-[#060f24] border ${fieldHighlightClass('modelo')} rounded-xl px-4 py-2.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400`}
+                  required
+                />
+              )}
+
+              {/* Quick-pick top model chips for selected brand */}
+              {brandModels.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {brandModels.slice(0, 8).map((mod) => {
+                    const selected = modelo === mod && !customModelMode;
+                    return (
+                      <button
+                        key={mod}
+                        type="button"
+                        onClick={() => handleSelectPredefinedModel(mod)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                          selected
+                            ? 'bg-[#1877f2] border-[#1877f2] text-white dark:bg-[#38bdf8] dark:border-[#38bdf8] dark:text-slate-950'
+                            : 'bg-slate-100 dark:bg-[#060f24] border-slate-200 dark:border-blue-500/25 text-slate-700 dark:text-slate-200 hover:border-[#1877f2] dark:hover:border-[#38bdf8]'
+                        }`}
+                      >
+                        {mod}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
 
@@ -714,8 +924,8 @@ export const PublishPage: React.FC = () => {
           </div>
 
           {/* Especificações Técnicas */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            <div className="space-y-1.5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+            <div className="space-y-1.5 col-span-2 sm:col-span-2 lg:col-span-2">
               <label htmlFor="pub-carroceria" className="text-xs font-bold text-slate-800 dark:text-slate-200">
                 Carroceria / Tipo
               </label>
@@ -728,11 +938,22 @@ export const PublishPage: React.FC = () => {
                 {!CARROCERIA_OPTIONS.includes(carroceria) && (
                   <option value={carroceria}>{carroceria}</option>
                 )}
-                {CARROCERIA_OPTIONS.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
+                <optgroup label={`Principais para ${categoryMeta.label}`}>
+                  {categoryCarrocerias.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </optgroup>
+                {otherCarrocerias.length > 0 && (
+                  <optgroup label="Outros tipos">
+                    {otherCarrocerias.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </div>
             <div className="space-y-1.5">
@@ -790,6 +1011,60 @@ export const PublishPage: React.FC = () => {
                   </option>
                 ))}
               </select>
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="pub-cor" className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                Cor
+              </label>
+              <select
+                id="pub-cor"
+                value={cor}
+                onChange={(e) => setCor(e.target.value)}
+                className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-300 dark:border-blue-500/30 rounded-xl px-3 py-3 text-xs text-slate-900 dark:text-white cursor-pointer"
+              >
+                {VEHICLE_COLOR_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Motor / Potência opcional */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="space-y-1.5">
+              <label htmlFor="pub-motor" className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                Motor / Potência (opcional)
+              </label>
+              <input
+                id="pub-motor"
+                list="pub-motor-presets"
+                type="text"
+                placeholder="Ex: 450 cv, 540 cv, D13 500 cv"
+                value={motor}
+                onChange={(e) => setMotor(e.target.value)}
+                className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-300 dark:border-blue-500/30 rounded-xl px-4 py-3 text-xs text-slate-900 dark:text-white placeholder:text-slate-400"
+              />
+              <datalist id="pub-motor-presets">
+                <option value="180 cv" />
+                <option value="250 cv" />
+                <option value="280 cv" />
+                <option value="330 cv" />
+                <option value="360 cv" />
+                <option value="420 cv" />
+                <option value="440 cv" />
+                <option value="450 cv" />
+                <option value="460 cv" />
+                <option value="480 cv" />
+                <option value="500 cv" />
+                <option value="510 cv" />
+                <option value="530 cv" />
+                <option value="540 cv" />
+                <option value="560 cv" />
+                <option value="620 cv V8" />
+                <option value="660 cv V8" />
+              </datalist>
             </div>
           </div>
 
@@ -881,12 +1156,12 @@ export const PublishPage: React.FC = () => {
                   key={photo.id}
                   className="bg-white dark:bg-[#0b162f] rounded-2xl border border-slate-200 dark:border-blue-500/25 overflow-hidden flex flex-col shadow-sm"
                 >
-                  <div className="aspect-[16/10] bg-slate-100 dark:bg-slate-950 overflow-hidden relative">
+                  <div className="aspect-[4/3] bg-slate-100 dark:bg-slate-950 overflow-hidden relative flex items-center justify-center">
                     <img
                       src={photo.displayUrl}
                       alt={`Foto ${index + 1} do veículo`}
                       referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
+                      className="w-full h-full max-w-full max-h-full object-contain object-center"
                     />
                   </div>
 
@@ -919,23 +1194,6 @@ export const PublishPage: React.FC = () => {
                         <span>Selecionar Placa / Desfocar</span>
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          try {
-                            sessionStorage.setItem('cv_video_studio_photo', photo.displayUrl);
-                          } catch {
-                            // Ignore storage error
-                          }
-                          navigate('/animar-video');
-                        }}
-                        aria-label={`Animar foto ${index + 1} em vídeo`}
-                        title="Animar esta foto em vídeo (16:9 ou 9:16)"
-                        className="btn-modern-pill px-3 py-2 rounded-xl bg-blue-50 dark:bg-blue-600/25 hover:bg-blue-100 dark:hover:bg-blue-600/40 border border-blue-200 dark:border-blue-400/45 text-blue-700 dark:text-[#bae6fd] hover:text-blue-900 dark:hover:text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                      >
-                        <Film className="w-3.5 h-3.5" />
-                        <span>Animar Vídeo</span>
-                      </button>
 
                       {photo.regions.length > 0 && (
                         <button
@@ -1014,6 +1272,18 @@ export const PublishPage: React.FC = () => {
               className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-300 dark:border-blue-500/30 rounded-xl p-4 text-xs text-slate-900 dark:text-white placeholder:text-slate-400"
               required
             />
+          </div>
+
+          <div className="rounded-2xl bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/25 px-4 py-3 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+            <strong className="text-slate-800 dark:text-white">Responsabilidade do anunciante:</strong> ao publicar, você declara que as informações, fotografias, preço, características e disponibilidade informados são verdadeiros e de sua responsabilidade. A negociação, vistoria e pagamento ocorrem diretamente entre comprador e vendedor, e eventual moderação da plataforma possui caráter editorial, não substituindo vistoria técnica ou documental. Consulte os{' '}
+            <button
+              type="button"
+              onClick={() => navigate('/institucional/termos')}
+              className="text-[#1d4ed8] dark:text-[#38bdf8] font-bold hover:underline cursor-pointer"
+            >
+              Termos de Uso
+            </button>
+            .
           </div>
 
           <div className="pt-2">

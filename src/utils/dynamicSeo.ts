@@ -1,6 +1,7 @@
 import type { TruckItem } from '../types';
 import { buildTruckOpenGraphMeta, OG_CARD_HEIGHT, OG_CARD_WIDTH } from './openGraphCard';
 import { escapeHtmlAttr, normalizeBaseUrl } from './seoServerMeta';
+import { findTruckBySlugOrId } from './smartShare';
 
 export interface RouteSeoMetadata {
   path: string;
@@ -54,27 +55,27 @@ const CATEGORY_SEO: Record<
     label: 'Implementos Rodoviários',
     titleBase: 'Implementos Rodoviários à Venda',
     descriptionBase:
-      'Compre carrocerias, caçambas, baús refrigerados, tanques e implementos rodoviários com procedência verificada no portal.',
+      'Encontre carrocerias, caçambas, baús refrigerados, tanques e implementos rodoviários anunciados por parceiros e anunciantes na plataforma.',
   },
   '/maquinas': {
     label: 'Máquinas Pesadas',
     titleBase: 'Máquinas Pesadas e Linha Amarela',
     descriptionBase:
-      'Escavadeiras, pás carregadeiras, retroescavadeiras e guindastes à venda no Brasil com histórico técnico e contato direto.',
+      'Escavadeiras, pás carregadeiras, retroescavadeiras e guindastes anunciados no Brasil com informações fornecidas pelo anunciante e contato direto.',
   },
   '/pecas': {
     label: 'Peças e Acessórios',
     titleBase: 'Peças e Acessórios para Caminhões',
     descriptionBase:
-      'Motores, diferenciais, câmbios, pneus e acessórios pesados originais com entrega nacional e revendedores verificados.',
+      'Motores, diferenciais, câmbios, pneus e acessórios pesados anunciados por parceiros e anunciantes em todo o Brasil.',
   },
 };
 
 const INSTITUTIONAL_SEO: Record<string, { title: string; description: string }> = {
   sobre: {
-    title: 'Sobre Nós – Portal Especializado em Pesados',
+    title: 'Sobre Nós – Portal de Anúncios de Pesados',
     description:
-      'Conheça o Caminhões à Venda: marketplace brasileiro que conecta transportadores, frotistas e revendas de veículos pesados.',
+      'Conheça o Caminhões à Venda: portal brasileiro de classificados que aproxima compradores, transportadores e revendas anunciantes.',
   },
   termos: {
     title: 'Termos de Uso do Portal',
@@ -87,19 +88,19 @@ const INSTITUTIONAL_SEO: Record<string, { title: string; description: string }> 
       'Saiba como tratamos e protegemos seus dados pessoais em conformidade com a LGPD na plataforma Caminhões à Venda.',
   },
   contato: {
-    title: 'Fale Conosco e Suporte Comercial',
+    title: 'Fale Conosco e Suporte do Portal',
     description:
-      'Entre em contato com nossa equipe de atendimento para suporte técnico, dúvidas sobre anúncios e parcerias comerciais.',
+      'Entre em contato com o atendimento da plataforma para suporte técnico, dúvidas sobre anúncios e parcerias.',
   },
   ajuda: {
-    title: 'Central de Ajuda ao Comprador e Vendedor',
+    title: 'Central de Ajuda ao Comprador e Anunciante',
     description:
-      'Tire dúvidas sobre como anunciar caminhões grátis, consultar FIPE, destacar ofertas e negociar com segurança no portal.',
+      'Tire dúvidas sobre como anunciar caminhões, consultar FIPE, destacar anúncios e negociar diretamente com o anunciante.',
   },
   seguranca: {
     title: 'Dicas de Segurança para Compra e Venda',
     description:
-      'Confira recomendações essenciais para vistoriar caminhões, validar documentação e fechar negócios pesados com segurança.',
+      'Confira recomendações essenciais para vistoriar caminhões presencialmente, conferir documentação e negociar diretamente com o anunciante.',
   },
 };
 
@@ -165,7 +166,7 @@ export function resolveRouteSeoMeta(
     } catch {
       truckId = rawId;
     }
-    const matchedTruck = options.trucks?.find((t) => t.id === truckId);
+    const matchedTruck = options.trucks ? findTruckBySlugOrId(options.trucks, truckId) : undefined;
     if (matchedTruck) {
       const og = buildTruckOpenGraphMeta(matchedTruck, {
         baseUrl: origin,
@@ -270,15 +271,15 @@ export function resolveRouteSeoMeta(
   if (pathname === '/mapa') {
     const ufParam = searchParams.get('uf')?.trim().toUpperCase();
     const title = ufParam
-      ? formatRouteTitle(`Caminhões e Estoque em ${ufParam} no Mapa`, siteName)
+      ? formatRouteTitle(`Caminhões Anunciados em ${ufParam} no Mapa`, siteName)
       : formatRouteTitle('Mapa Interativo de Caminhões por Estado', siteName);
     const description = ufParam
       ? clampSeoText(
-          `Explore o estoque de caminhões e veículos pesados disponíveis em ${ufParam}, compare valores médios e acesse anúncios locais.`,
+          `Explore veículos pesados anunciados por parceiros e anunciantes em ${ufParam}, compare valores de referência e acesse anúncios locais.`,
           160
         )
       : clampSeoText(
-          'Explore caminhões e máquinas à venda por estado e região do Brasil com comparativo de preço médio e estoque atualizado.',
+          'Explore caminhões e máquinas anunciados por estado e região do Brasil com comparativo de preço médio e anúncios atualizados.',
           160
         );
     const canonicalUrl = `${origin}/mapa${ufParam ? `?uf=${encodeURIComponent(ufParam)}` : ''}`;
@@ -309,7 +310,7 @@ export function resolveRouteSeoMeta(
   if (pathname === '/parcerias/revendas') {
     const title = formatRouteTitle('Revendas e Concessionárias Parceiras', siteName);
     const description = clampSeoText(
-      'Encontre lojas, concessionárias e revendas verificadas de caminhões em todo o Brasil, filtre por UF e fale no WhatsApp.',
+      'Encontre lojas, concessionárias e revendas parceiras anunciantes de caminhões em todo o Brasil, filtre por UF e fale diretamente no WhatsApp.',
       160
     );
     const canonicalUrl = `${origin}/parcerias/revendas`;
@@ -469,7 +470,7 @@ export function resolveRouteSeoMeta(
     },
     '/cadastro': {
       title: 'Criar Conta Grátis',
-      description: 'Cadastre-se gratuitamente como comprador, vendedor ou revenda no maior portal de veículos pesados do Brasil.',
+      description: 'Cadastre-se gratuitamente como comprador, anunciante ou revenda no portal de anúncios Caminhões à Venda.',
     },
     '/painel': {
       title: 'Meu Painel de Conta',
@@ -488,8 +489,8 @@ export function resolveRouteSeoMeta(
       description: 'Analise fotos reais do caminhão com IA, crie 3 versões editoriais únicas por anúncio e refine ao vivo por conversa.',
     },
     '/painel/divulgacao': {
-      title: 'Divulgação em Massa do Meu Estoque',
-      description: 'Dispare campanhas pelo WhatsApp, E-mail Marketing, Redes Sociais, CSV e Tráfego Pago IA para acelerar a venda do seu estoque.',
+      title: 'Central de Divulgação do Meu Estoque',
+      description: 'Organize posicionamentos multicanal, disparos pelo WhatsApp, E-mail, Redes Sociais, CSV e Tráfego Pago IA para acelerar a venda do seu estoque.',
     },
     '/painel/mensagens': {
       title: 'Central de Mensagens e Leads',
@@ -505,7 +506,7 @@ export function resolveRouteSeoMeta(
     },
     '/admin/pendentes': {
       title: 'Fila de Aprovação de Anúncios',
-      description: 'Modere anúncios pendentes com análise técnica antes da publicação pública no marketplace.',
+      description: 'Modere anúncios pendentes com conferência editorial antes da publicação no portal.',
     },
     '/admin/anuncios': {
       title: 'Moderação Global de Anúncios',
@@ -541,7 +542,7 @@ export function resolveRouteSeoMeta(
     },
     '/admin/carta-avaliacao': {
       title: 'Carta de Avaliação para Bancos',
-      description: 'Emita laudos comerciais padronizados em PDF para financiamento bancário de pesados.',
+      description: 'Gere minutas comerciais de avaliação em PDF para uso de referência pelo avaliador responsável.',
     },
     '/admin/guia-video': {
       title: 'Guia Técnico de Vídeo Vertical',
@@ -553,7 +554,7 @@ export function resolveRouteSeoMeta(
     },
     '/admin/revendas': {
       title: 'Gestão de Revendas Parceiras',
-      description: 'Gerencie revendas verificadas e lojas cadastradas no diretório do portal.',
+      description: 'Gerencie revendas parceiras e lojas cadastradas no diretório do portal.',
     },
   };
 
@@ -587,11 +588,11 @@ export function resolveRouteSeoMeta(
 
   // 10. Home / Fallback (/)
   const subtitle =
-    options.siteSettings?.brandSubtitle?.trim() || 'Marketplace Nº1 de Veículos Pesados do Brasil';
+    options.siteSettings?.brandSubtitle?.trim() || 'Portal de Anúncios de Veículos Pesados';
   const homeTitle = clampSeoText(`${siteName} | ${subtitle}`, 70);
   const homeDesc = clampSeoText(
     options.siteSettings?.heroSubtitle?.trim() ||
-      'Compre, venda e negocie caminhões, carretas, implementos, máquinas pesadas e peças com segurança no maior portal do Brasil.',
+      'Portal de anúncios de caminhões, carretas, implementos, máquinas pesadas e peças publicados por terceiros e parceiros em todo o Brasil.',
     160
   );
   const homeCanonical = `${origin}/`;

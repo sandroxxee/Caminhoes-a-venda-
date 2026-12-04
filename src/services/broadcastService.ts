@@ -39,7 +39,7 @@ export interface BroadcastRecipientsResponse {
 export interface BroadcastDispatchResult {
   ok: boolean;
   configured: boolean;
-  mode: 'automatic' | 'assisted';
+  mode: 'automatic' | 'assisted' | 'error';
   provider: string;
   sentCount: number;
   failedCount: number;
@@ -70,47 +70,83 @@ export async function fetchBroadcastState(): Promise<BroadcastStateResponse | nu
 
 export async function persistCampaignApi(
   campaign: BroadcastCampaign
-): Promise<{ ok: boolean; syncedToSupabase?: boolean }> {
+): Promise<{ ok: boolean; syncedToSupabase?: boolean; error?: string }> {
   try {
     const resp = await fetch('/api/broadcast/campaigns', {
       method: 'POST',
       headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify(campaign),
     });
-    if (!resp.ok) return { ok: false };
     const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) return { ok: false, error: data?.error || 'Não foi possível salvar a campanha.' };
     return { ok: true, syncedToSupabase: Boolean(data?.syncedToSupabase) };
   } catch {
-    return { ok: false };
+    return { ok: false, error: 'Erro de rede ao salvar a campanha.' };
   }
 }
 
-export async function deleteCampaignApi(id: string): Promise<{ ok: boolean }> {
+export async function deleteCampaignApi(id: string): Promise<{ ok: boolean; error?: string }> {
   try {
     const resp = await fetch(`/api/broadcast/campaigns/${encodeURIComponent(id)}`, {
       method: 'DELETE',
       headers: getServerAuthHeaders(),
     });
-    return { ok: resp.ok };
+    const data = await resp.json().catch(() => ({}));
+    return { ok: resp.ok, error: resp.ok ? undefined : data?.error };
   } catch {
-    return { ok: false };
+    return { ok: false, error: 'Erro de rede ao remover a campanha.' };
   }
+}
+
+let inFlightBannerPromise: Promise<GlobalBannerConfig | null> | null = null;
+
+export async function fetchPublicGlobalBanner(): Promise<GlobalBannerConfig | null> {
+  if (inFlightBannerPromise) {
+    return inFlightBannerPromise;
+  }
+
+  inFlightBannerPromise = (async (): Promise<GlobalBannerConfig | null> => {
+    try {
+      const signal =
+        typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+          ? AbortSignal.timeout(10_000)
+          : undefined;
+      const resp = await fetch('/api/broadcast/banner', { signal });
+      if (!resp.ok) return null;
+      const data = await resp.json().catch(() => null);
+      if (data?.ok && data?.globalBanner && typeof data.globalBanner === 'object') {
+        return data.globalBanner as GlobalBannerConfig;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  })().finally(() => {
+    inFlightBannerPromise = null;
+  });
+
+  return inFlightBannerPromise;
 }
 
 export async function persistGlobalBannerApi(
   banner: GlobalBannerConfig
-): Promise<{ ok: boolean; syncedToSupabase?: boolean }> {
+): Promise<{ ok: boolean; syncedToSupabase?: boolean; error?: string }> {
   try {
     const resp = await fetch('/api/broadcast/banner', {
       method: 'PUT',
       headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify(banner),
     });
-    if (!resp.ok) return { ok: false };
     const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      return {
+        ok: false,
+        error: data?.error || 'Não foi possível publicar a faixa promocional no servidor.',
+      };
+    }
     return { ok: true, syncedToSupabase: Boolean(data?.syncedToSupabase) };
   } catch {
-    return { ok: false };
+    return { ok: false, error: 'Erro de rede ao salvar a faixa promocional.' };
   }
 }
 
@@ -193,8 +229,8 @@ export async function dispatchEmailBroadcastApi(payload: {
       return {
         ok: false,
         configured: Boolean(data.configured),
-        mode: 'assisted',
-        provider: data.provider || 'assisted',
+        mode: 'error',
+        provider: data.provider || 'error',
         sentCount: 0,
         failedCount: payload.recipients.length,
         totalRequested: payload.recipients.length,
@@ -216,8 +252,8 @@ export async function dispatchEmailBroadcastApi(payload: {
     return {
       ok: false,
       configured: false,
-      mode: 'assisted',
-      provider: 'assisted',
+      mode: 'error',
+      provider: 'error',
       sentCount: 0,
       failedCount: payload.recipients.length,
       totalRequested: payload.recipients.length,
@@ -244,8 +280,8 @@ export async function dispatchWhatsAppBroadcastApi(payload: {
       return {
         ok: false,
         configured: Boolean(data.configured),
-        mode: 'assisted',
-        provider: data.provider || 'assisted',
+        mode: 'error',
+        provider: data.provider || 'error',
         sentCount: 0,
         failedCount: payload.recipients.length,
         totalRequested: payload.recipients.length,
@@ -267,8 +303,8 @@ export async function dispatchWhatsAppBroadcastApi(payload: {
     return {
       ok: false,
       configured: false,
-      mode: 'assisted',
-      provider: 'assisted',
+      mode: 'error',
+      provider: 'error',
       sentCount: 0,
       failedCount: payload.recipients.length,
       totalRequested: payload.recipients.length,

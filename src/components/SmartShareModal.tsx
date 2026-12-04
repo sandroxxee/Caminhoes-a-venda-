@@ -1,80 +1,68 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   X,
-  Share2,
   Download,
   Copy,
   Check,
-  Upload,
-  Sparkles,
   MessageCircle,
-  ExternalLink,
-  Film,
-  Image as ImageIcon,
+  Share2,
+  Upload,
   RefreshCw,
-  AlertCircle,
+  Video,
+  Link2,
+  RotateCcw,
 } from 'lucide-react';
 import type { TruckItem } from '../types';
+import type { SiteSettings } from '../utils/siteAppearance';
 import {
+  EXTRA_SPEC_COLUMN_PRESETS,
+  SHARE_CALL_PHRASE_PRESETS,
   SHARE_CARD_ASPECTS,
   SHARE_TONE_LABELS,
   ShareCardAspect,
   ShareCardStyle,
-  ShareChannel,
   ShareTone,
-  buildSmartSocialCopy,
-  buildWhatsAppShareUrl,
-  buildFacebookSharerUrl,
+  buildDefaultCallPhrase,
+  buildQuickPhotoCaption,
   buildShareCardFilename,
   buildShareCardSpecItems,
-  formatSharePriceBRL,
+  buildSmartSocialCopy,
+  buildTruckListingUrl,
+  buildWhatsAppShareUrl,
   formatShareKm,
+  formatSharePriceBRL,
 } from '../utils/smartShare';
 import {
-  renderShareCardToCanvas,
+  LabeledSpecCell,
+  buildEssentialSpecs,
+  buildLabeledSpecsForTeste1,
+  buildOportunidadeSpecs,
+  buildPhotoBottomLeftSpecs,
   canvasToPngBlob,
+  renderShareCardToCanvas,
 } from '../utils/smartShareCardRenderer';
-import { generateSmartSocialCopyWithAi } from '../services/geminiService';
-import { compressImageFileToDataUrl } from '../utils/memoryOptimization';
 
 interface SmartShareModalProps {
   truck: TruckItem;
-  siteSettings: { phone?: string; site_name?: string; email?: string };
+  siteSettings?: SiteSettings;
   initialPhotoUrl?: string;
   onClose: () => void;
   onNotify: (message: string, type?: 'success' | 'error' | 'info' | 'warning') => void;
   onOpenVideoStudio?: (photoUrl: string) => void;
 }
 
-const CHANNEL_TABS: readonly { id: ShareChannel; label: string; hint: string }[] = [
-  { id: 'whatsapp', label: 'WhatsApp', hint: 'Conversa, Grupos e Status' },
-  { id: 'facebook', label: 'Facebook', hint: 'Feed, Página e Marketplace' },
-  { id: 'instagram', label: 'Instagram', hint: 'Feed 4:5, Carrossel e Stories' },
-] as const;
+const ASPECT_OPTIONS: Array<{ id: ShareCardAspect; label: string; size: string }> = [
+  { id: '1:1', label: 'Quadrado 1:1', size: '1080×1080' },
+  { id: '4:5', label: 'Retrato 4:5', size: '1080×1350' },
+  { id: '9:16', label: 'Vertical 9:16', size: '1080×1920' },
+];
 
-const CARD_STYLES: readonly { id: ShareCardStyle; label: string }[] = [
-  { id: 'concessionaria', label: 'Concessionária' },
-  { id: 'faixa', label: 'Faixa Comercial' },
-  { id: 'limpo', label: 'Foto Limpa' },
-] as const;
-
-async function resolveImageToDataUrl(url: string): Promise<string | undefined> {
-  if (!url) return undefined;
-  if (url.startsWith('data:image/')) return url;
-  try {
-    const res = await fetch(url);
-    if (!res.ok) return undefined;
-    const blob = await res.blob();
-    return await new Promise<string | undefined>((resolve) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : undefined);
-      reader.onerror = () => resolve(undefined);
-      reader.readAsDataURL(blob);
-    });
-  } catch {
-    return undefined;
-  }
-}
+const CARD_STYLES: Array<{ id: ShareCardStyle; label: string; subtitle: string }> = [
+  { id: 'oportunidade', label: 'Modelo Oportunidade', subtitle: 'Quadrada 1:1 · 4 Ícones & WhatsApp' },
+  { id: 'teste1', label: 'Estilo Teste 1', subtitle: 'Ficha Completa Clara (3 Colunas)' },
+  { id: 'essencial', label: 'Modelo Essencial', subtitle: 'Ano · Modelo · Carroceria · Disponível' },
+  { id: 'limpo', label: 'Foto Limpa', subtitle: 'Ficha Escura' },
+];
 
 export const SmartShareModal: React.FC<SmartShareModalProps> = ({
   truck,
@@ -84,73 +72,180 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
   onNotify,
   onOpenVideoStudio,
 }) => {
-  const listingPhotos = useMemo(() => {
-    const urls = (truck.imagens || [])
+  const photos = useMemo(() => {
+    const list = (truck.imagens || [])
       .map((img) => img.image_url)
-      .filter((u): u is string => Boolean(u));
-    if (urls.length > 0) return urls;
-    return ['/src/assets/images/truck_actros_white_1794670547112.jpg'];
-  }, [truck.imagens]);
+      .filter((u): u is string => Boolean(u && u.trim()));
+    if (initialPhotoUrl && !list.includes(initialPhotoUrl)) {
+      return [initialPhotoUrl, ...list];
+    }
+    return list;
+  }, [truck.imagens, initialPhotoUrl]);
 
-  const listingUrl = useMemo(() => {
-    if (typeof window === 'undefined') return `https://caminhoesavenda.com/caminhoes/${truck.id}`;
-    return `${window.location.origin}/caminhoes/${truck.id}`;
-  }, [truck.id]);
+  const defaultYearText = `${truck.ano_fabricacao}/${truck.ano_modelo}`;
+  const defaultPriceText = truck.preco > 0 ? formatSharePriceBRL(truck.preco) : 'Sob consulta';
+  const defaultCarroceriaText = truck.carroceria?.trim() || 'Consultar';
+  const defaultLocationLine = `${truck.cidade}/${truck.estado}`;
+  const defaultContactPhone = truck.whatsapp || truck.telefone || siteSettings?.phone || '';
 
-  const contactPhone = truck.telefone || truck.whatsapp || siteSettings.phone || '(11) 4002-8922';
-
-  const [channel, setChannel] = useState<ShareChannel>('whatsapp');
-  const [tone, setTone] = useState<ShareTone>('direto');
-  const [aspect, setAspect] = useState<ShareCardAspect>('4:5');
-  const [cardStyle, setCardStyle] = useState<ShareCardStyle>('concessionaria');
-
-  const [selectedPhoto, setSelectedPhoto] = useState<string>(
-    initialPhotoUrl || listingPhotos[0]
-  );
-  const [customPhotos, setCustomPhotos] = useState<string[]>([]);
-  const [customHighlight, setCustomHighlight] = useState<string>('');
-  const [badgeText, setBadgeText] = useState<string>(
-    truck.abaixo_fipe ? 'ABAIXO DA FIPE' : 'PRONTO PARA RODAR'
-  );
-
-  const [showPrice, setShowPrice] = useState(true);
-  const [showBadge, setShowBadge] = useState(true);
-  const [showWhatsapp, setShowWhatsapp] = useState(true);
-  const [showQuickCaptionOnCard, setShowQuickCaptionOnCard] = useState(false);
-  const [showThumbnails, setShowThumbnails] = useState(true);
-  const [showQrCode, setShowQrCode] = useState(true);
-
-  const smartDefault = useMemo(
+  const specItems = useMemo(() => buildShareCardSpecItems(truck), [truck]);
+  const specsLine = useMemo(
     () =>
-      buildSmartSocialCopy(truck, {
-        channel,
-        tone,
-        listingUrl,
-        contactPhone,
-        customHighlight,
-      }),
-    [truck, channel, tone, listingUrl, contactPhone, customHighlight]
+      [
+        defaultYearText,
+        formatShareKm(truck.quilometragem),
+        truck.tracao || truck.cambio || '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    [defaultYearText, truck.quilometragem, truck.tracao, truck.cambio]
   );
 
-  const [quickPhotoText, setQuickPhotoText] = useState(smartDefault.photoQuickCaption);
-  const [postText, setPostText] = useState(smartDefault.fullPostText);
-  const [aiLoading, setAiLoading] = useState(false);
-  const [aiError, setAiError] = useState<string | null>(null);
-  const [aiBadgeNote, setAiBadgeNote] = useState<string | null>(null);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [renderingCard, setRenderingCard] = useState(false);
-  const [downloadingPng, setDownloadingPng] = useState(false);
+  const defaultPhotoBottomLeft = useMemo(
+    () =>
+      buildPhotoBottomLeftSpecs({
+        title: truck.titulo,
+        tracaoText: truck.tracao,
+        combustivelText: truck.combustivel || 'Diesel',
+        cambioText: truck.cambio,
+        specsLine,
+        specItems,
+      }),
+    [truck.titulo, truck.tracao, truck.combustivel, truck.cambio, specsLine, specItems]
+  );
 
+  const buildInitialColumnsForStyle = (
+    style: ShareCardStyle,
+    yearVal: string,
+    bodyVal: string
+  ): LabeledSpecCell[] => {
+    if (style === 'oportunidade') {
+      return buildOportunidadeSpecs({
+        yearText: yearVal,
+        kmText: formatShareKm(truck.quilometragem),
+        carroceriaText: bodyVal !== 'Consultar' ? bodyVal : truck.carroceria || 'Consultar',
+        locationLine: defaultLocationLine,
+      });
+    }
+    if (style === 'essencial') {
+      return buildEssentialSpecs({
+        yearText: yearVal,
+        carroceriaText: bodyVal,
+        availabilityText: 'Disponível à venda',
+        locationLine: defaultLocationLine,
+        showLocation: false,
+      });
+    }
+    const auto = buildLabeledSpecsForTeste1({
+      style,
+      title: truck.titulo,
+      yearText: yearVal,
+      kmText: formatShareKm(truck.quilometragem),
+      cambioText: truck.cambio,
+      carroceriaText: bodyVal !== 'Consultar' ? bodyVal : truck.carroceria,
+      motorText: truck.motor,
+      corText: truck.cor,
+      specsLine,
+      specItems,
+      locationLine: defaultLocationLine,
+      showSpecs: true,
+      showLocation: true,
+    });
+    const padded: LabeledSpecCell[] = [...auto];
+    if (padded.length < 2) {
+      padded.push({ label: 'CONDIÇÃO DOS PNEUS', value: 'Seminovos' });
+    }
+    if (padded.length < 3) {
+      padded.push({ label: 'INTERIOR', value: 'Ok' });
+    }
+    return padded.slice(0, 3);
+  };
+
+  const [selectedPhoto, setSelectedPhoto] = useState<string>(initialPhotoUrl || photos[0] || '');
+  const [uploadedPhotos, setUploadedPhotos] = useState<string[]>([]);
+  const [aspect, setAspect] = useState<ShareCardAspect>('1:1');
+  const [cardStyle, setCardStyle] = useState<ShareCardStyle>('oportunidade');
+
+  // Editable Art Texts (allows editing or adding information not present in the original listing)
+  const [artTitle, setArtTitle] = useState<string>(truck.titulo);
+  const [artBadge, setArtBadge] = useState<string>(() =>
+    truck.abaixo_fipe ? 'OPORTUNIDADE ABAIXO DA FIPE' : 'OPORTUNIDADE'
+  );
+  const [artTopRightAttributes, setArtTopRightAttributes] = useState<string>(
+    'ROBUSTEZ • DESEMPENHO • CONFIANÇA'
+  );
+  const [callPhrase, setCallPhrase] = useState<string>(() => buildDefaultCallPhrase(truck));
+  const [artYear, setArtYear] = useState<string>(defaultYearText);
+  const [artCarroceria, setArtCarroceria] = useState<string>(defaultCarroceriaText);
+  const [artAvailability, setArtAvailability] = useState<string>('Disponível à venda');
+  const [artPrice, setArtPrice] = useState<string>(defaultPriceText);
+  const [artPhotoBottomLeft, setArtPhotoBottomLeft] = useState<string>(defaultPhotoBottomLeft);
+  const [artWhatsappPhone, setArtWhatsappPhone] = useState<string>(defaultContactPhone);
+  const [artWhatsappHeadline, setArtWhatsappHeadline] = useState<string>(
+    'Consulte disponibilidade e agende uma visita.'
+  );
+  const [customColumns, setCustomColumns] = useState<LabeledSpecCell[]>(() =>
+    buildInitialColumnsForStyle('oportunidade', defaultYearText, defaultCarroceriaText)
+  );
+  const [activeColumnSlot, setActiveColumnSlot] = useState<number>(1);
+
+  const [tone, setTone] = useState<ShareTone>('direto');
+  const [customHighlight, setCustomHighlight] = useState('');
+
+  // Element toggles on the card
+  const [showPrice, setShowPrice] = useState(false);
+  const [showCallPhrase, setShowCallPhrase] = useState(true);
+  const [showSpecs, setShowSpecs] = useState(true);
+  const [showLocation, setShowLocation] = useState(true);
+  const [showWhatsapp, setShowWhatsapp] = useState(true);
+  const [showBadge, setShowBadge] = useState(true);
+  const [showQrCode, setShowQrCode] = useState(false);
+
+  // Caption editing
+  const [editedCaption, setEditedCaption] = useState('');
+  const [isCaptionEdited, setIsCaptionEdited] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  // Canvas rendering state
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [rendering, setRendering] = useState(false);
+  const [renderError, setRenderError] = useState<string | null>(null);
 
-  // Sync generated local smart copy whenever channel/tone/highlight changes
+  const allPhotos = useMemo(() => [...uploadedPhotos, ...photos], [uploadedPhotos, photos]);
+
   useEffect(() => {
-    setQuickPhotoText(smartDefault.photoQuickCaption);
-    setPostText(smartDefault.fullPostText);
-    setAiBadgeNote(null);
-    setAiError(null);
-  }, [smartDefault]);
+    if (!selectedPhoto && allPhotos[0]) {
+      setSelectedPhoto(allPhotos[0]);
+    }
+  }, [allPhotos, selectedPhoto]);
+
+  // Switch between Modelo Oportunidade (1:1), Ficha Completa, Modelo Essencial, and Foto Limpa
+  const handleSelectStyle = (nextStyle: ShareCardStyle) => {
+    setCardStyle(nextStyle);
+    if (nextStyle === 'oportunidade') {
+      setAspect('1:1');
+      setShowPrice(false);
+      setArtBadge(truck.abaixo_fipe ? 'OPORTUNIDADE ABAIXO DA FIPE' : 'OPORTUNIDADE');
+      setCustomColumns(buildInitialColumnsForStyle('oportunidade', artYear, artCarroceria));
+    } else if (nextStyle === 'essencial') {
+      setShowPrice(true);
+      setArtBadge('DISPONÍVEL À VENDA');
+      setCustomColumns([
+        { label: 'ANO / MODELO', value: artYear || defaultYearText },
+        { label: 'CARROCERIA', value: artCarroceria || 'Baú / Consultar' },
+        { label: 'SITUAÇÃO', value: artAvailability || 'Disponível à venda' },
+      ]);
+    } else {
+      setShowPrice(true);
+      if (artBadge === 'DISPONÍVEL À VENDA' || artBadge === 'OPORTUNIDADE') {
+        setArtBadge(
+          truck.abaixo_fipe ? 'OPORTUNIDADE ABAIXO DA FIPE' : 'OPORTUNIDADE PARA SUA OPERAÇÃO'
+        );
+      }
+      setCustomColumns(buildInitialColumnsForStyle(nextStyle, artYear, artCarroceria));
+    }
+  };
 
   // Close on Escape
   useEffect(() => {
@@ -161,808 +256,851 @@ export const SmartShareModal: React.FC<SmartShareModalProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
-  const specsLine = useMemo(() => {
-    return [
-      `${truck.ano_fabricacao}/${truck.ano_modelo}`,
-      formatShareKm(truck.quilometragem),
-      truck.tracao || '',
-      truck.cambio || '',
-    ]
-      .filter(Boolean)
-      .join(' · ');
+  const listingUrl = useMemo(() => {
+    const origin =
+      typeof window !== 'undefined' && window.location.origin
+        ? window.location.origin
+        : 'https://caminhoesavenda.com';
+    return buildTruckListingUrl(truck, origin);
   }, [truck]);
 
-  const allPhotos = useMemo(
-    () => [...customPhotos, ...listingPhotos],
-    [customPhotos, listingPhotos]
+  const autoCopy = useMemo(
+    () =>
+      buildSmartSocialCopy(truck, {
+        channel: 'whatsapp',
+        tone,
+        listingUrl,
+        contactPhone: artWhatsappPhone,
+        customHighlight,
+      }),
+    [truck, tone, listingUrl, artWhatsappPhone, customHighlight]
   );
 
-  const extraPhotoUrls = useMemo(
-    () => allPhotos.filter((url) => url !== selectedPhoto).slice(0, 3),
+  useEffect(() => {
+    if (!isCaptionEdited) {
+      setEditedCaption(autoCopy.caption);
+    }
+  }, [autoCopy.caption, isCaptionEdited]);
+
+  const activeCaption = isCaptionEdited ? editedCaption : autoCopy.caption;
+
+  const extraPhotosForEditorial = useMemo(
+    () => allPhotos.filter((u) => u !== selectedPhoto).slice(0, 3),
     [allPhotos, selectedPhoto]
   );
 
-  const structuredSpecItems = useMemo(
-    () => buildShareCardSpecItems(truck),
-    [truck]
-  );
+  // Sync columns when user edits Ano, Carroceria, or Disponibilidade in Essential or Oportunidade Mode
+  useEffect(() => {
+    if (cardStyle === 'essencial') {
+      setCustomColumns([
+        { label: 'ANO / MODELO', value: artYear || defaultYearText },
+        { label: 'CARROCERIA', value: artCarroceria || 'Consultar' },
+        { label: 'SITUAÇÃO', value: artAvailability || 'Disponível à venda' },
+      ]);
+    } else if (cardStyle === 'oportunidade') {
+      setCustomColumns((prev) => {
+        if (prev.length !== 4) {
+          return buildInitialColumnsForStyle('oportunidade', artYear, artCarroceria);
+        }
+        return [
+          { ...prev[0], value: artYear || defaultYearText },
+          prev[1],
+          { ...prev[2], value: artCarroceria || 'Consultar' },
+          prev[3],
+        ];
+      });
+    }
+  }, [cardStyle, artYear, artCarroceria, artAvailability, defaultYearText]);
 
-  const yearLabel = useMemo(() => {
-    const yearVal = truck.ano_modelo || truck.ano_fabricacao;
-    return yearVal ? `Ano ${yearVal}` : '';
-  }, [truck.ano_modelo, truck.ano_fabricacao]);
-
-  // Render high-res share card preview whenever photo or visual options change
+  // Render live canvas preview
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !selectedPhoto) return;
     let cancelled = false;
-    setRenderingCard(true);
+    setRendering(true);
+    setRenderError(null);
 
-    renderShareCardToCanvas(canvas, {
-      imageSrc: selectedPhoto,
-      extraImageSrcs: extraPhotoUrls,
-      aspect,
-      style: cardStyle,
-      title: truck.titulo,
-      yearText: yearLabel,
-      priceText: formatSharePriceBRL(truck.preco),
-      specsLine,
-      specItems: structuredSpecItems,
-      locationLine: `${truck.cidade} - ${truck.estado}`,
-      quickCaption: customHighlight.trim() || quickPhotoText,
-      badgeText,
-      whatsappText: contactPhone,
-      brandName: siteSettings.site_name || 'Caminhões à Venda',
-      listingUrl,
-      showPrice,
-      showBadge,
-      showWhatsapp,
-      showQuickCaption: showQuickCaptionOnCard,
-      showThumbnails,
-      showQrCode,
-    })
-      .catch(() => {
-        if (!cancelled) {
-          onNotify('Não foi possível desenhar esta foto no card. Tente outra imagem.', 'warning');
-        }
+    const timer = window.setTimeout(() => {
+      void renderShareCardToCanvas(canvas, {
+        imageSrc: selectedPhoto,
+        extraImageSrcs: extraPhotosForEditorial,
+        aspect,
+        style: cardStyle,
+        title: artTitle,
+        marca: truck.marca,
+        modelo: truck.modelo,
+        callPhrase,
+        yearText: artYear,
+        priceText: artPrice,
+        kmText: formatShareKm(truck.quilometragem),
+        tracaoText: truck.tracao,
+        combustivelText: truck.combustivel || 'Diesel',
+        cambioText: truck.cambio,
+        carroceriaText: artCarroceria,
+        motorText: truck.motor,
+        corText: truck.cor,
+        availabilityText: artAvailability,
+        topRightAttributesText: artTopRightAttributes,
+        customPhotoBottomLeftLine: artPhotoBottomLeft,
+        customLabeledSpecs: customColumns,
+        whatsappHeadlineText: artWhatsappHeadline,
+        specsLine,
+        specItems,
+        locationLine: defaultLocationLine,
+        quickCaption: buildQuickPhotoCaption(truck, customHighlight),
+        badgeText: artBadge,
+        whatsappText: artWhatsappPhone,
+        brandName: 'Caminhões à Venda',
+        listingUrl,
+        showPrice,
+        showBadge,
+        showWhatsapp,
+        showQuickCaption: false,
+        showCallPhrase,
+        showSpecs,
+        showLocation,
+        showQrCode,
       })
-      .finally(() => {
-        if (!cancelled) setRenderingCard(false);
-      });
+        .catch((err: unknown) => {
+          if (!cancelled) {
+            setRenderError(
+              err instanceof Error ? err.message : 'Não foi possível montar a imagem.'
+            );
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setRendering(false);
+        });
+    }, 80);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
   }, [
     selectedPhoto,
-    extraPhotoUrls,
+    extraPhotosForEditorial,
     aspect,
     cardStyle,
-    truck.titulo,
-    truck.preco,
-    truck.cidade,
-    truck.estado,
-    yearLabel,
+    artTitle,
+    artBadge,
+    artTopRightAttributes,
+    callPhrase,
+    artYear,
+    artCarroceria,
+    artAvailability,
+    artPrice,
+    artPhotoBottomLeft,
+    artWhatsappPhone,
+    artWhatsappHeadline,
+    customColumns,
+    truck,
     specsLine,
-    structuredSpecItems,
+    specItems,
+    defaultLocationLine,
     customHighlight,
-    quickPhotoText,
-    badgeText,
-    contactPhone,
-    siteSettings.site_name,
     listingUrl,
     showPrice,
     showBadge,
     showWhatsapp,
-    showQuickCaptionOnCard,
-    showThumbnails,
+    showCallPhrase,
+    showSpecs,
+    showLocation,
     showQrCode,
-    onNotify,
   ]);
 
-  const handleChannelSwitch = (nextChannel: ShareChannel) => {
-    setChannel(nextChannel);
-    if (nextChannel === 'instagram') setAspect('4:5');
-    if (nextChannel === 'facebook') setAspect('1:1');
-    if (nextChannel === 'whatsapp') setAspect('9:16');
+  const maxColumnsForStyle = cardStyle === 'oportunidade' ? 4 : 3;
+
+  const handleUpdateCustomColumn = (idx: number, field: 'label' | 'value', val: string) => {
+    setCustomColumns((prev) => {
+      const next = [...prev];
+      next[idx] = { ...next[idx], [field]: val };
+      return next;
+    });
   };
 
-  const handleUploadPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      onNotify('Selecione um arquivo de imagem válido (JPG, PNG ou WebP).', 'warning');
-      return;
-    }
+  const handleApplyExtraPreset = (label: string, value: string) => {
+    const maxSlot = maxColumnsForStyle - 1;
+    const targetIdx = Math.min(maxSlot, Math.max(0, activeColumnSlot));
+    setCustomColumns((prev) => {
+      const next = [...prev];
+      next[targetIdx] = { label, value };
+      return next;
+    });
+    setActiveColumnSlot((prev) => (prev >= maxSlot ? 1 : prev + 1));
+  };
+
+  const handleResetArtFields = () => {
+    setArtTitle(truck.titulo);
+    setArtYear(defaultYearText);
+    setArtCarroceria(defaultCarroceriaText);
+    setArtAvailability('Disponível à venda');
+    setArtPrice(defaultPriceText);
+    setArtPhotoBottomLeft(defaultPhotoBottomLeft);
+    setArtTopRightAttributes('ROBUSTEZ • DESEMPENHO • CONFIANÇA');
+    setArtWhatsappPhone(defaultContactPhone);
+    setArtWhatsappHeadline('Consulte disponibilidade e agende uma visita.');
+    setCallPhrase(buildDefaultCallPhrase(truck));
+    setArtBadge(
+      cardStyle === 'essencial'
+        ? 'DISPONÍVEL À VENDA'
+        : cardStyle === 'oportunidade'
+          ? truck.abaixo_fipe
+            ? 'OPORTUNIDADE ABAIXO DA FIPE'
+            : 'OPORTUNIDADE'
+          : truck.abaixo_fipe
+            ? 'OPORTUNIDADE ABAIXO DA FIPE'
+            : 'OPORTUNIDADE PARA SUA OPERAÇÃO'
+    );
+    setCustomColumns(
+      buildInitialColumnsForStyle(cardStyle, defaultYearText, defaultCarroceriaText)
+    );
+    onNotify('Textos da arte restaurados com os dados originais do anúncio.', 'info');
+  };
+
+  const handleCopy = async (text: string, key: string, label: string) => {
     try {
-      const dataUrl = await compressImageFileToDataUrl(file, 1920, 0.9);
-      if (!dataUrl) {
-        onNotify('Não foi possível processar a foto selecionada.', 'error');
-        return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
       }
-      setCustomPhotos((prev) => [dataUrl, ...prev]);
-      setSelectedPhoto(dataUrl);
-      onNotify('Foto carregada e aplicada na arte de compartilhamento!', 'success');
-    } catch {
-      onNotify('Não foi possível carregar a foto selecionada.', 'error');
-    }
-  };
-
-  const handleCopyText = async (text: string, key: string, label: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
       setCopiedKey(key);
-      onNotify(`${label} copiado para a área de transferência!`, 'success');
+      onNotify(`${label} copiado!`, 'success');
       window.setTimeout(() => setCopiedKey(null), 2000);
     } catch {
       onNotify('Não foi possível copiar automaticamente.', 'warning');
     }
   };
 
-  const handleDownloadCardPng = async (): Promise<Blob | null> => {
-    const canvas = canvasRef.current;
-    if (!canvas) return null;
-    setDownloadingPng(true);
-    try {
-      const blob = await canvasToPngBlob(canvas);
-      const filename = buildShareCardFilename(truck, channel, aspect);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-      onNotify(`Arte baixada (${filename}) pronta para postar!`, 'success');
-      return blob;
-    } catch {
-      onNotify('Não foi possível exportar a arte em PNG.', 'error');
-      return null;
-    } finally {
-      setDownloadingPng(false);
-    }
-  };
-
-  const handleNativeSharePhotoAndText = async () => {
+  const handleDownloadPng = async () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     try {
       const blob = await canvasToPngBlob(canvas);
-      const filename = buildShareCardFilename(truck, channel, aspect);
+      const url = URL.createObjectURL(blob);
+      const filename = buildShareCardFilename(truck, 'instagram', aspect);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      onNotify(
+        `Arte salva (${SHARE_CARD_ASPECTS[aspect].width}×${SHARE_CARD_ASPECTS[aspect].height})!`,
+        'success'
+      );
+    } catch {
+      onNotify('Não foi possível baixar a imagem PNG.', 'error');
+    }
+  };
+
+  const handleNativeShare = async () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    try {
+      const blob = await canvasToPngBlob(canvas);
+      const filename = buildShareCardFilename(truck, 'whatsapp', aspect);
       const file = new File([blob], filename, { type: 'image/png' });
 
-      if (
-        typeof navigator !== 'undefined' &&
-        typeof navigator.share === 'function' &&
-        typeof navigator.canShare === 'function' &&
-        navigator.canShare({ files: [file] })
-      ) {
+      if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({
-          title: truck.titulo,
-          text: postText,
+          title: artTitle,
+          text: activeCaption,
           files: [file],
         });
-        onNotify('Compartilhamento com foto e legenda aberto!', 'success');
+        onNotify('Foto e legenda enviadas para o aplicativo de compartilhamento!', 'success');
         return;
       }
 
-      // Desktop/iframe fallback: copy caption + download PNG automatically
-      await navigator.clipboard?.writeText(postText).catch(() => {});
-      await handleDownloadCardPng();
-      onNotify('Legenda copiada e arte PNG baixada — basta anexar no app desejado!', 'info');
+      await handleDownloadPng();
+      await handleCopy(activeCaption, 'share-fallback', 'Legenda');
+      onNotify('PNG baixado e legenda copiada — basta anexar e colar!', 'info');
     } catch {
-      // Ignore user cancellation
+      onNotify('Compartilhamento cancelado.', 'info');
     }
   };
 
-  const handleGenerateWithGemini = async () => {
-    setAiLoading(true);
-    setAiError(null);
-    try {
-      const imageDataUrl = await resolveImageToDataUrl(selectedPhoto);
-      const result = await generateSmartSocialCopyWithAi({
-        channel,
-        tone,
-        titulo: truck.titulo,
-        marca: truck.marca,
-        modelo: truck.modelo,
-        ano: `${truck.ano_fabricacao}/${truck.ano_modelo}`,
-        preco: formatSharePriceBRL(truck.preco),
-        quilometragem: formatShareKm(truck.quilometragem),
-        cidadeEstado: `${truck.cidade}/${truck.estado}`,
-        specs: [truck.motor, truck.cambio, truck.tracao, truck.carroceria, truck.cor]
-          .filter(Boolean)
-          .join(' · '),
-        customHighlight,
-        listingUrl,
-        contactPhone,
-        imageDataUrl,
-      });
-
-      if (result.error || !result.caption) {
-        setAiError(
-          result.error || 'Não foi possível gerar a legenda via IA Gemini neste momento.'
-        );
-        return;
+  const handleUploadPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setUploadedPhotos((prev) => [reader.result as string, ...prev]);
+        setSelectedPhoto(reader.result);
+        onNotify('Foto carregada na arte!', 'success');
       }
-
-      const tagsLine =
-        channel !== 'whatsapp' && result.hashtags && result.hashtags.length > 0
-          ? `\n\n${result.hashtags.join(' ')}`
-          : '';
-
-      if (result.photoQuickCaption) {
-        setQuickPhotoText(result.photoQuickCaption);
-      }
-      setPostText(`${result.caption}${tagsLine}`.trim());
-      setAiBadgeNote(
-        result.usedPhotoVision
-          ? 'Texto gerado pela IA analisando a foto e a ficha do veículo'
-          : 'Texto gerado pela IA com base na ficha técnica do veículo'
-      );
-      onNotify('Descrição rápida e legenda reescritas com IA!', 'success');
-    } catch {
-      setAiError('Erro de conexão ao consultar a IA no servidor.');
-    } finally {
-      setAiLoading(false);
-    }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
   };
-
-  const whatsappDirectHref = buildWhatsAppShareUrl(postText);
-  const facebookSharerHref = buildFacebookSharerUrl(listingUrl, postText);
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-labelledby="smart-share-title"
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto"
+      aria-label="Kit Foto e Legenda"
+      className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="bg-white dark:bg-[#071024] border border-slate-200 dark:border-blue-500/30 rounded-2xl w-full max-w-6xl max-h-[94vh] flex flex-col overflow-hidden shadow-2xl text-slate-900 dark:text-white">
-        {/* Modal Header */}
-        <div className="flex items-center justify-between gap-4 px-5 sm:px-6 py-4 bg-slate-50 dark:bg-[#0b162f] border-b border-slate-200 dark:border-blue-500/20 shrink-0">
+      <div className="bg-white dark:bg-[#0b1936] border border-slate-200 dark:border-blue-500/30 rounded-2xl shadow-2xl w-full max-w-6xl max-h-[95vh] flex flex-col overflow-hidden">
+        {/* Clean Header */}
+        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-blue-500/20 flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
-            <h2 id="smart-share-title" className="text-base sm:text-lg font-black text-slate-900 dark:text-white flex items-center gap-2 truncate">
-              <Share2 className="w-5 h-5 text-[#1877f2] dark:text-[#38bdf8] shrink-0" />
-              <span className="truncate">Central Inteligente de Compartilhamento</span>
+            <h2 className="text-base font-extrabold text-slate-900 dark:text-white truncate">
+              Kit Foto + Legenda · Editor Completo da Arte
             </h2>
-            <p className="text-xs text-slate-600 dark:text-slate-300 truncate mt-0.5">
-              {truck.titulo} · {formatSharePriceBRL(truck.preco)} · Arte pronta + legenda para Facebook, Instagram e WhatsApp
+            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+              Edite qualquer texto ou adicione informações extras que não estão no anúncio
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Fechar central de compartilhamento"
-            className="p-2 rounded-xl bg-slate-200/70 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/15 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer transition-colors shrink-0"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleResetArtFields}
+              className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-[#060f24] hover:bg-slate-200 dark:hover:bg-blue-950/60 text-xs font-bold text-slate-700 dark:text-slate-300 inline-flex items-center gap-1 transition cursor-pointer"
+              title="Restaurar dados originais do anúncio"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Restaurar Dados</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fechar janela"
+              className="p-2 rounded-xl bg-slate-100 dark:bg-[#060f24] hover:bg-slate-200 dark:hover:bg-blue-950/60 text-slate-600 dark:text-slate-300 transition cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
-        {/* Modal Body */}
-        <div className="overflow-y-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* LEFT COLUMN (5 cols): Photo loader & Live High-Res Visual Card */}
-          <section
-            aria-label="Foto e arte visual para redes sociais"
-            className="lg:col-span-5 space-y-4 bg-slate-50 dark:bg-[#0b162f] border border-slate-200 dark:border-blue-500/20 rounded-2xl p-4 sm:p-5"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                <ImageIcon className="w-4 h-4 text-[#1877f2] dark:text-[#38bdf8]" />
-                Arte Visual com Foto (1080p)
-              </h3>
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="px-3 py-1.5 rounded-lg bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
-              >
-                <Upload className="w-3.5 h-3.5" />
-                Carregar foto
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handleUploadPhoto}
-                className="hidden"
-                aria-label="Carregar foto personalizada do dispositivo"
-              />
-            </div>
-
-            {/* Canvas Preview (dark cinema stage) */}
-            <div className="bg-[#040a18] rounded-xl border border-slate-300 dark:border-blue-500/20 p-3 flex items-center justify-center relative">
+        {/* 2-Column Content */}
+        <div className="overflow-y-auto p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* LEFT: Live Canvas + Resolution + Style Switcher + Photo Picker */}
+          <div className="lg:col-span-6 space-y-4">
+            {/* Live Preview Stage */}
+            <div className="relative rounded-2xl bg-slate-950 border border-slate-800 p-3 flex items-center justify-center min-h-[320px] sm:min-h-[380px]">
               <canvas
                 ref={canvasRef}
                 data-testid="smart-share-canvas"
-                className={`rounded-lg shadow-lg max-w-full ${
-                  aspect === '9:16'
-                    ? 'max-h-[430px] w-auto'
-                    : aspect === '4:5'
-                      ? 'max-h-[390px] w-auto'
-                      : 'max-h-[340px] w-auto'
-                }`}
+                className="max-w-full max-h-[440px] w-auto h-auto rounded-xl shadow-lg object-contain"
               />
-              {renderingCard && (
-                <div className="absolute inset-0 bg-black/45 rounded-xl flex items-center justify-center text-xs font-bold text-white">
-                  Atualizando arte...
+              {rendering && (
+                <div className="absolute inset-0 bg-slate-950/50 rounded-2xl flex items-center justify-center">
+                  <div className="flex items-center gap-2 bg-slate-900/90 text-white px-3.5 py-2 rounded-xl text-xs font-bold border border-white/10">
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    <span>Atualizando arte...</span>
+                  </div>
                 </div>
+              )}
+              {renderError && !rendering && (
+                <p className="text-xs text-rose-300 text-center px-4">{renderError}</p>
               )}
             </div>
 
-            {/* Photo Picker Strip */}
+            {/* Resolution Switcher */}
             <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                <span className="font-bold text-slate-600 dark:text-slate-300">
-                  Fotos disponíveis ({allPhotos.length}) — clique para trocar no card
-                </span>
-                {allPhotos.length >= 2 && (
-                  <div className="inline-flex rounded-lg bg-slate-200/80 dark:bg-[#071024] p-0.5 border border-slate-200 dark:border-blue-500/25">
-                    <button
-                      type="button"
-                      onClick={() => setShowThumbnails(false)}
-                      className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold transition cursor-pointer ${
-                        !showThumbnails
-                          ? 'bg-slate-900 dark:bg-[#1877f2] text-white'
-                          : 'text-slate-600 dark:text-slate-300'
-                      }`}
-                    >
-                      Só 1 Foto
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowThumbnails(true)}
-                      className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold transition cursor-pointer ${
-                        showThumbnails
-                          ? 'bg-slate-900 dark:bg-[#1877f2] text-white'
-                          : 'text-slate-600 dark:text-slate-300'
-                      }`}
-                    >
-                      +3 Fotos
-                    </button>
-                  </div>
-                )}
-              </div>
-              <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                {allPhotos.map((url, idx) => {
-                  const active = url === selectedPhoto;
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Resolução da Tela
+              </span>
+              <div className="grid grid-cols-3 gap-2">
+                {ASPECT_OPTIONS.map((opt) => {
+                  const active = aspect === opt.id;
                   return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setAspect(opt.id)}
+                      className={`px-2.5 py-2 rounded-xl border text-center transition cursor-pointer ${
+                        active
+                          ? 'bg-[#1877f2] text-white border-[#1877f2] shadow-sm'
+                          : 'bg-slate-50 dark:bg-[#060f24] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-blue-500/25 hover:border-blue-400'
+                      }`}
+                    >
+                      <div className="text-xs font-extrabold">{opt.label}</div>
+                      <div
+                        className={`text-[10px] font-semibold ${
+                          active ? 'text-blue-100' : 'text-slate-400'
+                        }`}
+                      >
+                        {opt.size}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Art Style Switcher: Modelo Oportunidade (1:1) | Ficha Completa Clara | Modelo Essencial | Foto Limpa */}
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Estilo / Modelo da Arte
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {CARD_STYLES.map((st) => {
+                  const active = cardStyle === st.id;
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      data-testid={`share-style-${st.id}`}
+                      onClick={() => handleSelectStyle(st.id)}
+                      className={`px-3 py-2.5 rounded-xl border text-left transition cursor-pointer ${
+                        active
+                          ? 'bg-[#0a1633] dark:bg-blue-600 text-white border-[#1877f2] shadow-sm'
+                          : 'bg-slate-50 dark:bg-[#060f24] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-blue-500/25 hover:border-blue-400'
+                      }`}
+                    >
+                      <div className="text-xs font-extrabold">{st.label}</div>
+                      <div
+                        className={`text-[10px] font-semibold ${
+                          active ? 'text-blue-200' : 'text-slate-400'
+                        }`}
+                      >
+                        {st.subtitle}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Element Visibility Toggles */}
+            <div className="rounded-xl bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/25 p-3 space-y-2">
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Mostrar / Ocultar Blocos
+              </span>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { label: 'Preço', value: showPrice, toggle: () => setShowPrice((v) => !v) },
+                    {
+                      label: cardStyle === 'oportunidade' ? 'Ficha 4 Colunas' : 'Ficha 3 Colunas',
+                      value: showSpecs,
+                      toggle: () => setShowSpecs((v) => !v),
+                    },
+                    { label: 'Frase Chamada', value: showCallPhrase, toggle: () => setShowCallPhrase((v) => !v) },
+                    { label: 'WhatsApp', value: showWhatsapp, toggle: () => setShowWhatsapp((v) => !v) },
+                    { label: 'Selo Topo', value: showBadge, toggle: () => setShowBadge((v) => !v) },
+                    { label: 'QR Code', value: showQrCode, toggle: () => setShowQrCode((v) => !v) },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={item.toggle}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer text-center truncate ${
+                      item.value
+                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35'
+                        : 'bg-white dark:bg-[#0b1936] text-slate-500 dark:text-slate-400 border-slate-200 dark:border-blue-500/20'
+                    }`}
+                  >
+                    {item.value ? '✓ ' : ''}
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Photo Picker + Upload */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Foto da Arte ({allPhotos.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1877f2] hover:underline cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Trocar por outra foto</span>
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleUploadPhoto}
+                  className="hidden"
+                />
+              </div>
+              {allPhotos.length > 0 && (
+                <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                  {allPhotos.slice(0, 8).map((url, idx) => (
                     <button
                       key={`${url.slice(0, 32)}-${idx}`}
                       type="button"
                       onClick={() => setSelectedPhoto(url)}
-                      aria-label={`Selecionar foto ${idx + 1} para a arte`}
-                      className={`w-16 h-12 rounded-lg overflow-hidden shrink-0 border-2 cursor-pointer transition ${
-                        active
-                          ? 'border-[#1877f2] dark:border-[#38bdf8] opacity-100'
-                          : 'border-transparent opacity-65 hover:opacity-100'
+                      className={`relative w-14 h-14 rounded-xl overflow-hidden shrink-0 border-2 transition cursor-pointer ${
+                        selectedPhoto === url
+                          ? 'border-[#1877f2] ring-2 ring-[#1877f2]/30'
+                          : 'border-slate-200 dark:border-blue-500/25 opacity-75 hover:opacity-100'
                       }`}
                     >
-                      <img
-                        src={url}
-                        alt={`Foto ${idx + 1} de ${truck.titulo}`}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
+                      <img src={url} alt={`Foto ${idx + 1}`} className="w-full h-full object-cover" />
                     </button>
-                  );
-                })}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
+          </div>
 
-            {/* Primary Visual Export Actions (Above the fold right below photo strip) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-              <button
-                type="button"
-                disabled={downloadingPng}
-                data-testid="download-share-png-btn"
-                onClick={() => void handleDownloadCardPng()}
-                className="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-              >
-                <Download className="w-4 h-4 shrink-0" />
-                {downloadingPng ? 'Exportando...' : 'Baixar Arte PNG'}
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleNativeSharePhotoAndText()}
-                className="px-3.5 py-2.5 rounded-xl bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-              >
-                <Share2 className="w-4 h-4 shrink-0" />
-                Enviar Foto + Texto
-              </button>
-            </div>
+          {/* RIGHT: Editable Art Texts (even fields not in listing!) + Caption + Share Actions */}
+          <div className="lg:col-span-6 flex flex-col justify-between gap-4">
+            <div className="space-y-3.5">
+              {/* 1. Editable Core Truck Info on the Art */}
+              <div className="rounded-xl bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 p-3.5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                    1. Editar Textos Principais da Arte
+                  </span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-blue-500/15 text-[#1877f2] dark:text-blue-300">
+                    Livre p/ editar
+                  </span>
+                </div>
 
-            {/* Aspect Ratio & Style Controls */}
-            <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-blue-500/15">
-              <div className="space-y-1.5">
-                <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block">Proporção do Card</span>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(Object.keys(SHARE_CARD_ASPECTS) as ShareCardAspect[]).map((key) => {
-                    const info = SHARE_CARD_ASPECTS[key];
-                    const active = aspect === key;
-                    return (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[10px] font-extrabold uppercase text-slate-500 dark:text-slate-400 mb-1">
+                      Modelo / Título do Caminhão
+                    </label>
+                    <input
+                      type="text"
+                      value={artTitle}
+                      onChange={(e) => setArtTitle(e.target.value)}
+                      placeholder="Ex.: Ford Cargo 1119"
+                      className="w-full rounded-lg bg-white dark:bg-[#0b1936] border border-slate-200 dark:border-blue-500/30 px-2.5 py-1.5 text-xs font-bold text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-extrabold uppercase text-slate-500 dark:text-slate-400 mb-1">
+                      {cardStyle === 'oportunidade' ? 'Selo Azul do Topo' : 'Selo Amarelo do Topo'}
+                    </label>
+                    <input
+                      type="text"
+                      value={artBadge}
+                      onChange={(e) => setArtBadge(e.target.value)}
+                      placeholder={
+                        cardStyle === 'oportunidade'
+                          ? 'Ex.: OPORTUNIDADE'
+                          : 'Ex.: OPORTUNIDADE PARA SUA OPERAÇÃO'
+                      }
+                      className="w-full rounded-lg bg-white dark:bg-[#0b1936] border border-slate-200 dark:border-blue-500/30 px-2.5 py-1.5 text-xs font-bold text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-extrabold uppercase text-slate-500 dark:text-slate-400 mb-1">
+                      Ano Modelo
+                    </label>
+                    <input
+                      type="text"
+                      value={artYear}
+                      onChange={(e) => setArtYear(e.target.value)}
+                      placeholder="Ex.: 2014/2015"
+                      className="w-full rounded-lg bg-white dark:bg-[#0b1936] border border-slate-200 dark:border-blue-500/30 px-2.5 py-1.5 text-xs font-bold text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-extrabold uppercase text-slate-500 dark:text-slate-400 mb-1">
+                      Carroceria / Implemento
+                    </label>
+                    <input
+                      type="text"
+                      value={artCarroceria}
+                      onChange={(e) => setArtCarroceria(e.target.value)}
+                      placeholder="Ex.: Baú Alumínio / Cavalo Mecânico"
+                      className="w-full rounded-lg bg-white dark:bg-[#0b1936] border border-slate-200 dark:border-blue-500/30 px-2.5 py-1.5 text-xs font-bold text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-extrabold uppercase text-slate-500 dark:text-slate-400 mb-1">
+                      Valor Anunciado (ou Status)
+                    </label>
+                    <input
+                      type="text"
+                      value={artPrice}
+                      onChange={(e) => setArtPrice(e.target.value)}
+                      placeholder="Ex.: R$ 210.000 ou Disponível à venda"
+                      className="w-full rounded-lg bg-white dark:bg-[#0b1936] border border-slate-200 dark:border-blue-500/30 px-2.5 py-1.5 text-xs font-bold text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    {cardStyle === 'oportunidade' ? (
+                      <>
+                        <label className="block text-[10px] font-extrabold uppercase text-slate-500 dark:text-slate-400 mb-1">
+                          Atributos Topo Direito
+                        </label>
+                        <input
+                          type="text"
+                          value={artTopRightAttributes}
+                          onChange={(e) => setArtTopRightAttributes(e.target.value)}
+                          placeholder="ROBUSTEZ • DESEMPENHO • CONFIANÇA"
+                          className="w-full rounded-lg bg-white dark:bg-[#0b1936] border border-slate-200 dark:border-blue-500/30 px-2.5 py-1.5 text-xs font-bold text-slate-900 dark:text-white"
+                        />
+                      </>
+                    ) : (
+                      <>
+                        <label className="block text-[10px] font-extrabold uppercase text-slate-500 dark:text-slate-400 mb-1">
+                          Linha Foto (Tração • Combustível)
+                        </label>
+                        <input
+                          type="text"
+                          value={artPhotoBottomLeft}
+                          onChange={(e) => setArtPhotoBottomLeft(e.target.value)}
+                          placeholder="Ex.: 4X2 • DIESEL"
+                          className="w-full rounded-lg bg-white dark:bg-[#0b1936] border border-slate-200 dark:border-blue-500/30 px-2.5 py-1.5 text-xs font-bold text-slate-900 dark:text-white"
+                        />
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {/* Frase de Chamada */}
+                <div>
+                  <label className="block text-[10px] font-extrabold uppercase text-slate-500 dark:text-slate-400 mb-1">
+                    Frase de Chamada abaixo do Título
+                  </label>
+                  <input
+                    id="smart-share-call-phrase"
+                    type="text"
+                    value={callPhrase}
+                    onChange={(e) => setCallPhrase(e.target.value)}
+                    placeholder="Ex.: Um parceiro de trabalho para quem precisa seguir produzindo."
+                    className="w-full rounded-lg bg-white dark:bg-[#0b1936] border border-slate-200 dark:border-blue-500/30 px-2.5 py-1.5 text-xs font-bold text-slate-900 dark:text-white mb-1.5"
+                  />
+                  <div className="flex flex-wrap gap-1">
+                    {SHARE_CALL_PHRASE_PRESETS.map((preset) => (
                       <button
-                        key={key}
+                        key={preset}
                         type="button"
-                        aria-pressed={active}
-                        onClick={() => setAspect(key)}
-                        className={`px-2 py-2 rounded-lg text-xs font-bold border transition cursor-pointer ${
-                          active
-                            ? 'bg-[#1d4ed8] border-blue-500 dark:border-blue-400 text-white'
-                            : 'bg-white dark:bg-[#071024] border-slate-200 dark:border-blue-500/25 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                        onClick={() => {
+                          setCallPhrase(preset);
+                          setShowCallPhrase(true);
+                        }}
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition cursor-pointer ${
+                          callPhrase === preset
+                            ? 'bg-amber-400 text-slate-950 border-amber-400'
+                            : 'bg-white dark:bg-[#0b1936] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-blue-500/25 hover:border-amber-400'
                         }`}
                       >
-                        <span className="block">{info.label}</span>
-                        <span className="block text-[10px] font-mono opacity-80">
-                          {info.width}×{info.height}
-                        </span>
+                        {preset}
                       </button>
-                    );
-                  })}
+                    ))}
+                  </div>
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 block">Estilo da Arte</span>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {CARD_STYLES.map((st) => (
+              {/* 2. Editable Columns (4 columns in Oportunidade mode, 3 columns in other modes) */}
+              <div className="rounded-xl bg-emerald-500/5 dark:bg-emerald-500/10 border border-emerald-500/30 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-900 dark:text-emerald-300">
+                    2. Colunas da Ficha ({maxColumnsForStyle} colunas · livre p/ editar ou adicionar dados extras)
+                  </span>
+                </div>
+
+                {/* Quick 1-click extra attribute chips */}
+                <div className="flex flex-wrap gap-1.5">
+                  {EXTRA_SPEC_COLUMN_PRESETS.map((preset) => (
                     <button
-                      key={st.id}
+                      key={preset.id}
                       type="button"
-                      aria-pressed={cardStyle === st.id}
-                      onClick={() => setCardStyle(st.id)}
-                      className={`px-2 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
-                        cardStyle === st.id
-                          ? 'bg-blue-50 dark:bg-sky-500/20 border-[#1877f2] dark:border-[#38bdf8] text-[#1877f2] dark:text-white'
-                          : 'bg-white dark:bg-[#071024] border-slate-200 dark:border-blue-500/25 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                      }`}
+                      onClick={() => handleApplyExtraPreset(preset.label, preset.value)}
+                      className="px-2 py-1 rounded-md text-[10px] font-extrabold bg-white dark:bg-[#060f24] hover:bg-emerald-50 dark:hover:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-500/35 transition cursor-pointer"
+                      title={`Inserir "${preset.label}: ${preset.value}" na coluna selecionada`}
                     >
-                      {st.label}
+                      {preset.buttonLabel}
                     </button>
                   ))}
                 </div>
-              </div>
 
-              <div className="grid grid-cols-2 gap-2 text-xs text-slate-700 dark:text-slate-200 pt-1">
-                <label className="inline-flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={showPrice}
-                    onChange={(e) => setShowPrice(e.target.checked)}
-                    className="accent-[#1877f2] dark:accent-[#38bdf8]"
-                  />
-                  Mostrar preço
-                </label>
-                <label className="inline-flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={showWhatsapp}
-                    onChange={(e) => setShowWhatsapp(e.target.checked)}
-                    className="accent-[#1877f2] dark:accent-[#38bdf8]"
-                  />
-                  Mostrar WhatsApp
-                </label>
-                <label className="inline-flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={showQuickCaptionOnCard}
-                    onChange={(e) => setShowQuickCaptionOnCard(e.target.checked)}
-                    className="accent-[#1877f2] dark:accent-[#38bdf8]"
-                  />
-                  Descrição na foto
-                </label>
-                <label className="inline-flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={showBadge}
-                    onChange={(e) => setShowBadge(e.target.checked)}
-                    className="accent-[#1877f2] dark:accent-[#38bdf8]"
-                  />
-                  Selo no topo
-                </label>
-                {allPhotos.length >= 2 && (
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                <div
+                  className={`grid grid-cols-1 ${
+                    maxColumnsForStyle === 4 ? 'sm:grid-cols-2' : 'sm:grid-cols-3'
+                  } gap-2`}
+                >
+                  {customColumns.slice(0, maxColumnsForStyle).map((col, idx) => (
+                    <div
+                      key={idx}
+                      onClick={() => setActiveColumnSlot(idx)}
+                      className={`p-2 rounded-lg border transition ${
+                        activeColumnSlot === idx
+                          ? 'bg-white dark:bg-[#0b1936] border-emerald-500 ring-1 ring-emerald-500/30'
+                          : 'bg-white/80 dark:bg-[#060f24] border-slate-200 dark:border-blue-500/25'
+                      }`}
+                    >
+                      <input
+                        type="text"
+                        aria-label={`Rótulo da coluna ${idx + 1}`}
+                        value={col.label}
+                        onChange={(e) => handleUpdateCustomColumn(idx, 'label', e.target.value)}
+                        placeholder={`TÍTULO COLUNA ${idx + 1}`}
+                        className="w-full text-[10px] font-extrabold uppercase text-slate-500 dark:text-slate-400 bg-transparent border-b border-slate-200 dark:border-blue-500/20 pb-0.5 mb-1 focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        aria-label={`Valor da coluna ${idx + 1}`}
+                        value={col.value}
+                        onChange={(e) => handleUpdateCustomColumn(idx, 'value', e.target.value)}
+                        placeholder="Ex.: Seminovos / Ok"
+                        className="w-full text-xs font-extrabold text-slate-900 dark:text-white bg-transparent focus:outline-none"
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                {/* Editable WhatsApp Banner Line */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                  <div>
+                    <label className="block text-[10px] font-extrabold uppercase text-slate-500 dark:text-slate-400 mb-0.5">
+                      Chamada do WhatsApp na Arte
+                    </label>
                     <input
-                      type="checkbox"
-                      checked={showThumbnails}
-                      onChange={(e) => setShowThumbnails(e.target.checked)}
-                      className="accent-[#1877f2] dark:accent-[#38bdf8]"
+                      type="text"
+                      value={artWhatsappHeadline}
+                      onChange={(e) => setArtWhatsappHeadline(e.target.value)}
+                      className="w-full rounded-lg bg-white dark:bg-[#0b1936] border border-slate-200 dark:border-blue-500/30 px-2.5 py-1.5 text-xs font-bold text-slate-900 dark:text-white"
                     />
-                    Miniaturas extras
-                  </label>
-                )}
-                <label className="inline-flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={showQrCode}
-                    onChange={(e) => setShowQrCode(e.target.checked)}
-                    className="accent-[#1877f2] dark:accent-[#38bdf8]"
-                  />
-                  QR Code do anúncio
-                </label>
-              </div>
-
-              {showBadge && (
-                <div>
-                  <label htmlFor="share-badge-input" className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                    Texto do selo na arte
-                  </label>
-                  <input
-                    id="share-badge-input"
-                    type="text"
-                    maxLength={24}
-                    value={badgeText}
-                    onChange={(e) => setBadgeText(e.target.value)}
-                    placeholder="Ex: REVISADO, ABAIXO DA FIPE..."
-                    className="w-full bg-white dark:bg-[#071024] border border-slate-200 dark:border-blue-500/30 rounded-lg px-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#1877f2] dark:focus:border-[#38bdf8]"
-                  />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-extrabold uppercase text-slate-500 dark:text-slate-400 mb-0.5">
+                      Telefone WhatsApp na Arte
+                    </label>
+                    <input
+                      type="text"
+                      value={artWhatsappPhone}
+                      onChange={(e) => setArtWhatsappPhone(e.target.value)}
+                      placeholder="(49) 99936-2681"
+                      className="w-full rounded-lg bg-white dark:bg-[#0b1936] border border-slate-200 dark:border-blue-500/30 px-2.5 py-1.5 text-xs font-bold text-slate-900 dark:text-white"
+                    />
+                  </div>
                 </div>
-              )}
-
-              {onOpenVideoStudio && (
-                <button
-                  type="button"
-                  onClick={() => onOpenVideoStudio(selectedPhoto)}
-                  className="w-full px-3.5 py-2 rounded-xl bg-white dark:bg-[#071024] hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/30 text-[#1877f2] dark:text-sky-300 hover:text-slate-900 dark:hover:text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <Film className="w-4 h-4 shrink-0" />
-                  Animar esta foto em Vídeo MP4 (Reels / Facebook)
-                </button>
-              )}
-            </div>
-          </section>
-
-          {/* RIGHT COLUMN (7 cols): AI & Channel Copy Generator */}
-          <section
-            aria-label="Legendas inteligentes para Facebook, Instagram e WhatsApp"
-            className="lg:col-span-7 space-y-4 bg-slate-50 dark:bg-[#0b162f] border border-slate-200 dark:border-blue-500/20 rounded-2xl p-4 sm:p-5"
-          >
-            {/* Channel Tabs */}
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                  Canal de Publicação e Inteligência de Texto
-                </h3>
-                <span className="text-xs text-slate-500 dark:text-slate-400">
-                  {CHANNEL_TABS.find((c) => c.id === channel)?.hint}
-                </span>
               </div>
 
-              <div
-                role="tablist"
-                aria-label="Escolher rede social para compartilhar"
-                className="grid grid-cols-3 gap-1.5 p-1 bg-slate-200/70 dark:bg-[#071024] border border-slate-200 dark:border-blue-500/25 rounded-xl"
-              >
-                {CHANNEL_TABS.map((tab) => {
-                  const active = channel === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => handleChannelSwitch(tab.id)}
-                      className={`py-2 px-3 rounded-lg text-xs font-extrabold transition-colors cursor-pointer ${
-                        active
-                          ? tab.id === 'whatsapp'
-                            ? 'bg-emerald-600 text-white shadow'
-                            : tab.id === 'facebook'
-                              ? 'bg-[#1877f2] text-white shadow'
-                              : 'bg-sky-600 text-white shadow'
-                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-white/5'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Tone Selector + Highlight Input */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* 3. Editable Social Caption */}
               <div className="space-y-1.5">
-                <label htmlFor="share-tone-select" className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                  Estilo da Descrição
-                </label>
-                <select
-                  id="share-tone-select"
-                  value={tone}
-                  onChange={(e) => setTone(e.target.value as ShareTone)}
-                  className="w-full bg-white dark:bg-[#071024] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white font-semibold focus:outline-none focus:border-[#1877f2] dark:focus:border-[#38bdf8]"
-                >
-                  {(Object.keys(SHARE_TONE_LABELS) as ShareTone[]).map((t) => (
-                    <option key={t} value={t}>
-                      {SHARE_TONE_LABELS[t].label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-1.5">
-                <label htmlFor="share-highlight-input" className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                  Diferencial opcional (vai na legenda)
-                </label>
-                <input
-                  id="share-highlight-input"
-                  type="text"
-                  value={customHighlight}
-                  onChange={(e) => setCustomHighlight(e.target.value)}
-                  placeholder="Ex: Pneus novos, único dono, aceito troca..."
-                  className="w-full bg-white dark:bg-[#071024] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#1877f2] dark:focus:border-[#38bdf8]"
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="smart-share-caption"
+                    className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                  >
+                    3. Legenda Pronta (editável)
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    {(Object.keys(SHARE_TONE_LABELS) as ShareTone[]).map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => {
+                          setTone(t);
+                          setIsCaptionEdited(false);
+                        }}
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold border cursor-pointer transition ${
+                          tone === t
+                            ? 'bg-[#1877f2] text-white border-[#1877f2]'
+                            : 'bg-slate-100 dark:bg-[#060f24] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-blue-500/25'
+                        }`}
+                      >
+                        {SHARE_TONE_LABELS[t].label.split(' ')[0]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <textarea
+                  id="smart-share-caption"
+                  rows={5}
+                  value={activeCaption}
+                  onChange={(e) => {
+                    setEditedCaption(e.target.value);
+                    setIsCaptionEdited(true);
+                  }}
+                  className="w-full rounded-xl bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 p-3 text-xs text-slate-900 dark:text-white leading-relaxed"
                 />
               </div>
             </div>
 
-            {/* AI Multimodal Refinement Bar */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-white dark:bg-[#071024] border border-slate-200 dark:border-blue-500/25">
-              <div className="space-y-0.5">
-                <div className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-amber-500 dark:text-[#fde047]" />
-                  Reescrever com IA analisando a foto selecionada
-                </div>
-                <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                  {aiBadgeNote ||
-                    'A IA lê detalhes visuais da foto (cabine, carroceria, cor e conservação) e personaliza a legenda para o canal.'}
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={aiLoading}
-                onClick={() => void handleGenerateWithGemini()}
-                className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-slate-950 text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
-              >
-                {aiLoading ? (
-                  <>
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Analisando foto...
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="w-3.5 h-3.5" /> Melhorar com IA
-                  </>
-                )}
-              </button>
-            </div>
-
-            {aiError && (
-              <div
-                role="alert"
-                className="p-3 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/35 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2"
-              >
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>
-                  {aiError} A legenda inteligente local continua pronta abaixo para uso imediato.
-                </span>
-              </div>
-            )}
-
-            {/* Quick Photo Caption Box */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <label htmlFor="quick-photo-caption" className="text-xs font-extrabold text-slate-900 dark:text-white">
-                  Descrição Rápida para Foto (Status / Álbum / Carrossel)
-                </label>
+            {/* Action Buttons */}
+            <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-blue-500/20">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
                   type="button"
-                  onClick={() =>
-                    void handleCopyText(quickPhotoText, 'quick', 'Descrição rápida da foto')
-                  }
-                  className="text-xs font-bold text-[#1877f2] dark:text-[#38bdf8] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  data-testid="download-share-png-btn"
+                  onClick={handleDownloadPng}
+                  disabled={rendering || !selectedPhoto}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-xs font-extrabold bg-[#1877f2] hover:bg-[#0f5fc8] disabled:opacity-40 text-white shadow transition cursor-pointer"
                 >
-                  {copiedKey === 'quick' ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> Copiado
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" /> Copiar curta
-                    </>
-                  )}
+                  <Download className="w-4 h-4" />
+                  <span>Baixar Arte PNG ({aspect})</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleNativeShare}
+                  disabled={rendering || !selectedPhoto}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-xs font-extrabold bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white shadow transition cursor-pointer"
+                >
+                  <Share2 className="w-4 h-4" />
+                  <span>Enviar Foto + Legenda</span>
                 </button>
               </div>
-              <textarea
-                id="quick-photo-caption"
-                rows={2}
-                value={quickPhotoText}
-                onChange={(e) => setQuickPhotoText(e.target.value)}
-                className="w-full bg-white dark:bg-[#071024] border border-slate-200 dark:border-blue-500/30 rounded-xl p-3 text-xs text-slate-800 dark:text-slate-100 leading-relaxed focus:outline-none focus:border-[#1877f2] dark:focus:border-[#38bdf8]"
-              />
-            </div>
 
-            {/* Full Channel Caption Box */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <label htmlFor="full-social-caption" className="text-xs font-extrabold text-slate-900 dark:text-white">
-                  Legenda Completa para {CHANNEL_TABS.find((c) => c.id === channel)?.label}
-                </label>
-                <div className="flex items-center gap-3">
-                  <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                    {postText.length} caracteres
-                  </span>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleCopy(activeCaption, 'caption', 'Legenda')}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 dark:bg-[#060f24] hover:bg-slate-200 dark:hover:bg-blue-950/60 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-blue-500/25 transition cursor-pointer"
+                >
+                  {copiedKey === 'caption' ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-500" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>Copiar Legenda</span>
+                </button>
+
+                <a
+                  href={buildWhatsAppShareUrl(activeCaption)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 transition"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>Abrir WhatsApp</span>
+                </a>
+
+                <button
+                  type="button"
+                  onClick={() => handleCopy(listingUrl, 'link', 'Link do anúncio')}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 dark:bg-[#060f24] hover:bg-slate-200 dark:hover:bg-blue-950/60 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-blue-500/25 transition cursor-pointer"
+                >
+                  {copiedKey === 'link' ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-500" />
+                  ) : (
+                    <Link2 className="w-3.5 h-3.5" />
+                  )}
+                  <span>Link</span>
+                </button>
+
+                {onOpenVideoStudio && selectedPhoto && (
                   <button
                     type="button"
-                    onClick={() => void handleCopyText(postText, 'full', 'Legenda completa')}
-                    className="text-xs font-bold text-[#1877f2] dark:text-[#38bdf8] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    onClick={() => onOpenVideoStudio(selectedPhoto)}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 dark:bg-[#060f24] hover:bg-slate-200 dark:hover:bg-blue-950/60 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-blue-500/25 transition cursor-pointer"
                   >
-                    {copiedKey === 'full' ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> Copiado
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" /> Copiar legenda
-                      </>
-                    )}
+                    <Video className="w-3.5 h-3.5" />
+                    <span>Animar Vídeo</span>
                   </button>
-                </div>
-              </div>
-              <textarea
-                id="full-social-caption"
-                rows={8}
-                value={postText}
-                onChange={(e) => setPostText(e.target.value)}
-                className="w-full bg-white dark:bg-[#071024] border border-slate-200 dark:border-blue-500/30 rounded-xl p-3.5 text-xs text-slate-800 dark:text-slate-100 leading-relaxed font-sans focus:outline-none focus:border-[#1877f2] dark:focus:border-[#38bdf8]"
-              />
-            </div>
-
-            {/* Direct Channel Share Buttons */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-slate-200 dark:border-blue-500/15">
-              <a
-                href={whatsappDirectHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-4 py-2.5 rounded-xl bg-[#25d366] hover:bg-[#1fb857] text-slate-950 text-xs font-black inline-flex items-center justify-center gap-2 transition-colors"
-              >
-                <MessageCircle className="w-4 h-4 shrink-0" />
-                Compartilhar no WhatsApp
-              </a>
-
-              <a
-                href={facebookSharerHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => {
-                  navigator.clipboard?.writeText(postText).catch(() => {});
-                  onNotify('Legenda copiada! Cole no post do Facebook aberto na nova aba.', 'info');
-                }}
-                className="px-4 py-2.5 rounded-xl bg-[#1877f2] hover:bg-[#1565d8] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 transition-colors"
-              >
-                <ExternalLink className="w-4 h-4 shrink-0" />
-                Compartilhar no Facebook
-              </a>
-
-              <button
-                type="button"
-                onClick={async () => {
-                  await handleCopyText(postText, 'ig-kit', 'Legenda do Instagram');
-                  await handleDownloadCardPng();
-                }}
-                className="px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
-              >
-                <Download className="w-4 h-4 shrink-0" />
-                Kit Instagram (Copiar + Baixar Arte)
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void handleCopyText(listingUrl, 'link', 'Link do anúncio')}
-                className="px-4 py-2.5 rounded-xl bg-white dark:bg-[#071024] hover:bg-slate-100 dark:hover:bg-white/10 border border-slate-300 dark:border-blue-500/30 text-slate-800 dark:text-slate-100 text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
-              >
-                {copiedKey === 'link' ? (
-                  <>
-                    <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" /> Link Copiado
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-4 h-4 shrink-0" /> Copiar Link do Anúncio
-                  </>
                 )}
-              </button>
+              </div>
             </div>
-          </section>
+          </div>
         </div>
       </div>
     </div>

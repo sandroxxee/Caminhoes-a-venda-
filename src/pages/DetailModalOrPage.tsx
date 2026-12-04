@@ -28,10 +28,11 @@ import {
 } from 'lucide-react';
 import { DetailPageSkeleton } from '../components/PageSkeleton';
 import { buildTruckOpenGraphMeta, syncDocumentOpenGraphMeta } from '../utils/openGraphCard';
-import { canUserEditTruck } from '../utils/truckEdit';
+import { canUserEditTruck, canUserManageTruckMedia, getMissingTruckSpecs } from '../utils/truckEdit';
 import { getTruckPriceMonitorSummary } from '../utils/priceAlerts';
 import { resolveDetailLoadingState } from '../utils/skeletonState';
 import { AdSenseBannerSlot } from '../components/AdSenseBannerSlot';
+import { buildTruckListingUrl, findTruckBySlugOrId } from '../utils/smartShare';
 import {
   getActiveSlotsByPlacement,
   isTruckVipAdFree,
@@ -84,10 +85,12 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
     updateTruck,
     markReserved,
     navigate,
+    goBack,
+    backDestination,
     showToast,
   } = useApp();
 
-  const truck = useMemo(() => trucks.find(t => t.id === truckId) || trucks[0], [trucks, truckId]);
+  const truck = useMemo(() => findTruckBySlugOrId(trucks, truckId) || trucks[0], [trucks, truckId]);
   const sellerProfile = useMemo(
     () => (truck ? users.find((u) => u.id === truck.user_id) || null : null),
     [users, truck]
@@ -143,6 +146,8 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
   );
   const isPriceWatched = priceMonitorSummary.isWatched;
   const canEditListing = canUserEditTruck(truck, currentUser, userRole);
+  const canManageCreativeForTruck =
+    canUserManageTruckMedia(truck, currentUser, userRole) && permissions.canUseMarketingTools;
   const images =
     truck.imagens && truck.imagens.length > 0
       ? truck.imagens
@@ -151,18 +156,18 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
   const formatPrice = formatDetailPriceBrl;
 
   const whatsappUrl = `https://wa.me/${truck.whatsapp}?text=${encodeURIComponent(
-    `Olá! Vi seu anúncio "${truck.titulo}" no portal Caminhões à Venda e gostaria de negociar.`
+    `Olá! Vi seu anúncio "${truck.titulo}" no portal Caminhões à Venda e gostaria de confirmar disponibilidade e condições diretamente com você.`
   )}`;
 
   const handleShare = async () => {
-    if (permissions.canUseMarketingTools) {
+    if (canManageCreativeForTruck) {
       setShowShareModal(true);
       return;
     }
-    const shareUrl =
-      typeof window !== 'undefined'
-        ? `${window.location.origin}/caminhoes/${truck.id}`
-        : `https://caminhoesavenda.com/caminhoes/${truck.id}`;
+    const shareUrl = buildTruckListingUrl(
+      truck,
+      typeof window !== 'undefined' ? window.location.origin : 'https://caminhoesavenda.com'
+    );
     try {
       if (typeof navigator !== 'undefined' && navigator.share) {
         await navigator.share({
@@ -204,10 +209,11 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
       {/* Breadcrumb & Back */}
       <div className="flex items-center justify-between">
         <button
-          onClick={() => navigate('/caminhoes')}
-          className="flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-[#1877f2] transition"
+          type="button"
+          onClick={() => goBack('/caminhoes')}
+          className="flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-[#1877f2] transition cursor-pointer"
         >
-          <ArrowLeft className="w-4 h-4" /> Voltar para listagem
+          <ArrowLeft className="w-4 h-4" /> Voltar para {backDestination?.label || 'Anúncios'}
         </button>
         <div className="flex flex-wrap items-center gap-2">
           {permissions.canDownloadPdfReports && (
@@ -256,17 +262,8 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
             )}
             <span>{isPriceWatched ? 'Monitorando Preço' : 'Monitorar Preço'}</span>
           </button>
-          {permissions.canUseMarketingTools && (
+          {canManageCreativeForTruck && (
             <>
-              <button
-                type="button"
-                data-testid="detail-open-creative-studio-btn"
-                onClick={() => navigate(`/painel/artes?truckId=${encodeURIComponent(truck.id)}`)}
-                className="btn-modern-cta p-2.5 bg-gradient-to-r from-[#1877f2] to-indigo-600 hover:from-[#0f5fc8] hover:to-indigo-500 text-white rounded-xl shadow-xs flex items-center gap-1.5 text-xs font-extrabold cursor-pointer whitespace-nowrap"
-              >
-                <Star className="w-4 h-4 text-[#fde047] fill-[#fde047]" />
-                <span>Artes &amp; Reels IA</span>
-              </button>
               <button
                 type="button"
                 data-testid="open-og-card-modal-btn"
@@ -373,6 +370,41 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
           {/* Title & Price Card */}
           <DetailTitlePriceCard truck={truck} priceMonitor={priceMonitorSummary} />
 
+          {/* Notification Alert for Advertiser when Listing has Blank Technical Specifications */}
+          {canEditListing && (() => {
+            const missingSpecs = getMissingTruckSpecs(truck);
+            if (missingSpecs.length === 0) return null;
+            return (
+              <div
+                role="status"
+                data-testid="detail-missing-specs-alert"
+                className="rounded-3xl border border-amber-400/80 dark:border-amber-400/50 bg-amber-50 dark:bg-amber-950/35 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm"
+              >
+                <div className="space-y-1.5">
+                  <div className="text-sm font-black text-amber-900 dark:text-[#fde047] flex items-center gap-2">
+                    <BellRing className="w-4 h-4 shrink-0" />
+                    <span>
+                      Complete seu anúncio ({missingSpecs.length}{' '}
+                      {missingSpecs.length === 1 ? 'informação em branco' : 'informações em branco'})
+                    </span>
+                  </div>
+                  <p className="text-xs font-semibold text-amber-800 dark:text-amber-200 leading-relaxed">
+                    Campos em branco ficam ocultos para os compradores. Adicione quando quiser:{' '}
+                    <strong>{missingSpecs.map((s) => s.label).join(', ')}</strong>.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowEditModal(true)}
+                  className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 cursor-pointer shadow-xs"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>Adicionar no Editar</span>
+                </button>
+              </div>
+            );
+          })()}
+
           {/* Specifications Table */}
           <DetailSpecificationsCard truck={truck} />
 
@@ -430,7 +462,7 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
             truck={truck}
             sellerProfile={sellerProfile}
             whatsappUrl={whatsappUrl}
-            canUseMarketingTools={permissions.canUseMarketingTools}
+            canUseMarketingTools={canManageCreativeForTruck}
             isPriceWatched={isPriceWatched}
             onTogglePriceWatch={() => togglePriceWatch(truck.id)}
             onTrackWhatsApp={() => trackWhatsApp(truck.id)}
@@ -456,8 +488,8 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
       {showContactModal && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl max-w-md w-full space-y-4">
-            <h3 className="text-base font-bold text-slate-900 dark:text-white">Enviar Proposta / Mensagem</h3>
-            <p className="text-xs text-slate-500">O vendedor receberá sua mensagem instantaneamente no painel.</p>
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">Enviar Mensagem ao Anunciante</h3>
+            <p className="text-xs text-slate-500">Sua mensagem será encaminhada diretamente ao anunciante. A negociação, vistoria e eventual pagamento ocorrem diretamente entre comprador e vendedor.</p>
             <form onSubmit={handleSendProposal} className="space-y-4">
               <textarea
                 rows={4}
@@ -487,7 +519,7 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
         </div>
       )}
       {/* Smart Social Share Studio Modal (Facebook, Instagram, WhatsApp + Visual Card + AI) */}
-      {permissions.canUseMarketingTools && showShareModal && (
+      {canManageCreativeForTruck && showShareModal && (
         <Suspense fallback={null}>
           <SmartShareModal
             truck={truck}
@@ -500,7 +532,7 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
       )}
 
       {/* Dynamic Open Graph 1200x630 Card Modal */}
-      {permissions.canUseMarketingTools && showOgModal && (
+      {canManageCreativeForTruck && showOgModal && (
         <div
           role="dialog"
           aria-modal="true"
@@ -568,7 +600,7 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
         </Suspense>
       )}
 
-      {/* Technical Datasheet PDF + QR Code Modal (hidden from unauthenticated visitors) */}
+      {/* Technical Datasheet PDF Modal (hidden from unauthenticated visitors) */}
       {permissions.canDownloadPdfReports && showDatasheetModal && (
         <Suspense fallback={null}>
           <TruckDatasheetModal
@@ -578,7 +610,7 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
             defaultSellerPhone={sellerProfile?.whatsapp || sellerProfile?.telefone || truck.whatsapp}
             onClose={() => setShowDatasheetModal(false)}
             onSuccess={(filename) => {
-              showToast(`Ficha Técnica (${filename}) baixada em PDF com QR Code!`, 'success');
+              showToast(`Ficha Técnica (${filename}) baixada em PDF!`, 'success');
             }}
             onError={(msg) => showToast(msg, 'error')}
           />

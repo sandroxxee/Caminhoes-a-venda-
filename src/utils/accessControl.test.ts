@@ -10,6 +10,8 @@ import {
   sanitizeSocialUrl,
   validateRegistrationPayload,
   validateProfileUpdatePayload,
+  needsSellerOnboarding,
+  validateSellerActivationRequirements,
 } from './accessControl';
 
 const makeUser = (role: UserProfile['role']): UserProfile => ({
@@ -215,3 +217,54 @@ test('validateProfileUpdatePayload blocks privilege escalation to admin', () => 
     assert.equal(ok.value.role, 'revenda');
   }
 });
+
+test('validateRegistrationPayload allows simplified comprador signup without phone while requiring phone for vendedor/revenda', () => {
+  const quickBuyer = validateRegistrationPayload({
+    nome: 'Carlos Comprador',
+    email: 'carlos@comprador.com',
+    senha: 'password123',
+    role: 'comprador',
+  });
+  assert.equal(quickBuyer.ok, true);
+  if (quickBuyer.ok) {
+    assert.equal(quickBuyer.value.role, 'comprador');
+    assert.equal(quickBuyer.value.telefone, '');
+    assert.equal(quickBuyer.value.whatsapp, undefined);
+  }
+
+  const sellerMissingPhone = validateRegistrationPayload({
+    nome: 'Marcos Vendedor',
+    email: 'marcos@vendedor.com',
+    senha: 'password123',
+    role: 'vendedor',
+  });
+  assert.equal(sellerMissingPhone.ok, false);
+});
+
+test('needsSellerOnboarding and validateSellerActivationRequirements enforce required seller and store fields', () => {
+  assert.equal(needsSellerOnboarding(makeUser('comprador')), true);
+  assert.equal(needsSellerOnboarding(makeUser('vendedor')), false);
+  assert.equal(needsSellerOnboarding({ ...makeUser('revenda'), empresa_nome: undefined }), true);
+  assert.equal(needsSellerOnboarding({ ...makeUser('revenda'), empresa_nome: 'Loja Sul' }), false);
+
+  assert.equal(
+    validateSellerActivationRequirements({
+      role: 'vendedor',
+      telefone: '(11) 99999-8888',
+      cidade: 'São Paulo',
+      estado: 'SP',
+    }).ok,
+    true
+  );
+
+  assert.equal(
+    validateSellerActivationRequirements({
+      role: 'revenda',
+      telefone: '(11) 99999-8888',
+      cidade: 'São Paulo',
+      estado: 'SP',
+    }).ok,
+    false
+  );
+});
+

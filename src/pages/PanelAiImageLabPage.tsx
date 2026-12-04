@@ -18,6 +18,7 @@ import { useApp } from '../context/AppContext';
 import type { TruckItem } from '../types';
 import { formatBRL } from '../utils/massBroadcast';
 import { compressImageFileToDataUrl } from '../utils/memoryOptimization';
+import { filterOwnedOrAdminTrucks } from '../utils/truckEdit';
 import {
   AiArtProposal,
   AiPhotoDiagnosis,
@@ -110,12 +111,12 @@ function imageToCompressedJpegDataUrl(img: HTMLImageElement, maxDim = 1280): str
 }
 
 export const PanelAiImageLabPage: React.FC = () => {
-  const { trucks, currentUser, activeRoute, navigate, showToast } = useApp();
+  const { trucks, currentUser, userRole, activeRoute, navigate, showToast } = useApp();
 
-  const availableTrucks = useMemo(() => {
-    const mine = currentUser ? trucks.filter((t) => t.user_id === currentUser.id) : [];
-    return mine.length > 0 ? mine : trucks;
-  }, [trucks, currentUser]);
+  const availableTrucks = useMemo(
+    () => filterOwnedOrAdminTrucks(trucks, currentUser, userRole),
+    [trucks, currentUser, userRole]
+  );
 
   const initialTruckId = useMemo(() => {
     try {
@@ -451,6 +452,41 @@ export const PanelAiImageLabPage: React.FC = () => {
   const currentAspectMeta =
     LAB_ASPECT_RATIOS.find((item) => item.id === aspectRatio) || LAB_ASPECT_RATIOS[0];
 
+  if (availableTrucks.length === 0) {
+    return (
+      <div className="site-container py-10">
+        <div
+          data-testid="ai-lab-no-owned-trucks"
+          className="bg-white dark:bg-[#0B0E14] rounded-3xl border border-slate-200 dark:border-white/10 p-8 text-center space-y-4 max-w-xl mx-auto"
+        >
+          <Sparkles className="w-10 h-10 text-amber-500 mx-auto" />
+          <h1 className="text-xl font-black text-slate-900 dark:text-white">
+            Nenhum anúncio próprio disponível para o Laboratório Visual
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            As ferramentas de criação visual são exclusivas para os anúncios criados pela sua conta. Publique seu primeiro anúncio para usar o Laboratório Visual IA.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => navigate('/anunciar')}
+              className="px-5 py-2.5 rounded-xl bg-[#1877f2] hover:bg-[#0f5fc8] text-white text-xs font-extrabold cursor-pointer"
+            >
+              Publicar Anúncio
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/painel')}
+              className="px-5 py-2.5 rounded-xl border border-slate-200 dark:border-white/15 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
+            >
+              Voltar ao Painel
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="site-container py-5 space-y-4">
       {/* Clean single-row studio header */}
@@ -511,20 +547,6 @@ export const PanelAiImageLabPage: React.FC = () => {
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() =>
-              navigate(
-                selectedTruck
-                  ? `/painel/artes?truckId=${encodeURIComponent(selectedTruck.id)}`
-                  : '/painel/artes'
-              )
-            }
-            className="px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Layers className="w-3.5 h-3.5" />
-            <span>Estúdio de Artes</span>
-          </button>
 
           {labMode === 'editorial' && (
             <button

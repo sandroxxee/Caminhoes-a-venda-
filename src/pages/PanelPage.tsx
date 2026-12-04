@@ -33,6 +33,10 @@ import {
   TrendingDown,
   Check,
   X,
+  LayoutDashboard,
+  Clock,
+  MessageSquare,
+  UserCog,
 } from 'lucide-react';
 import {
   Icon3DCaminhoes,
@@ -51,6 +55,9 @@ import { FacebookAdExtractor } from '../components/FacebookAdExtractor';
 import { EditTruckModal } from '../components/EditTruckModal';
 import { TruckDatasheetModal } from '../components/TruckDatasheetModal';
 import { OptimizedImage } from '../components/OptimizedImage';
+import { SellerOnboardingForm } from '../components/SellerOnboardingForm';
+import { PanelNotificationsTab } from '../components/PanelNotificationsTab';
+import { PanelRecentListingsTab } from '../components/PanelRecentListingsTab';
 import type { TruckItem } from '../types';
 import { formatBRL } from '../utils/massBroadcast';
 import { BRAZILIAN_UFS, buildWhatsappLink } from '../utils/accessControl';
@@ -60,12 +67,30 @@ import {
   countUnreadMessagesForUser,
   summarizeSavedSearchFilters,
 } from '../utils/savedSearchAndChat';
+import {
+  buildUserNotifications,
+  countUnreadUserNotifications,
+  type UserNotificationItem,
+} from '../utils/userNotifications';
+
+type PanelTabId = 'inicio' | 'ultimos' | 'notificacoes' | 'vendedor' | 'perfil';
+
+function parsePanelTabFromRoute(route: string): PanelTabId {
+  const queryStr = route.includes('?') ? route.split('?')[1] : typeof window !== 'undefined' ? window.location.search : '';
+  const aba = new URLSearchParams(queryStr).get('aba')?.toLowerCase();
+  if (aba === 'ultimos' || aba === 'notificacoes' || aba === 'vendedor' || aba === 'perfil') {
+    return aba;
+  }
+  return 'inicio';
+}
 
 export const PanelPage: React.FC = () => {
   const {
     currentUser,
+    users,
     userRole,
     permissions,
+    activeRoute,
     logout,
     updateCurrentUserProfile,
     trucks,
@@ -89,6 +114,18 @@ export const PanelPage: React.FC = () => {
     navigate,
     prefetch,
   } = useApp();
+
+  const [activeTab, setActiveTab] = useState<PanelTabId>(() => parsePanelTabFromRoute(activeRoute));
+  const [locallyReadNotificationIds, setLocallyReadNotificationIds] = useState<Set<string>>(() => new Set());
+
+  useEffect(() => {
+    setActiveTab(parsePanelTabFromRoute(activeRoute));
+  }, [activeRoute]);
+
+  const selectPanelTab = (tab: PanelTabId) => {
+    setActiveTab(tab);
+    navigate(tab === 'inicio' ? '/painel' : `/painel?aba=${tab}`, { skipClickTracking: true });
+  };
 
   const myTrucks = useMemo(
     () => trucks.filter((t) => currentUser && t.user_id === currentUser.id),
@@ -178,6 +215,40 @@ export const PanelPage: React.FC = () => {
     [chatMessages, currentUser?.id]
   );
 
+  const userNotifications = useMemo(
+    () =>
+      buildUserNotifications({
+        currentUser,
+        chatMessages,
+        priceAlerts,
+        trucks,
+        users,
+        locallyReadIds: locallyReadNotificationIds,
+      }),
+    [currentUser, chatMessages, priceAlerts, trucks, users, locallyReadNotificationIds]
+  );
+
+  const unreadNotificationsCount = useMemo(
+    () => countUnreadUserNotifications(userNotifications),
+    [userNotifications]
+  );
+
+  const handleMarkNotificationRead = (item: UserNotificationItem) => {
+    if (item.priceAlertId) {
+      markPriceAlertRead(item.priceAlertId);
+    }
+    setLocallyReadNotificationIds((prev) => {
+      const next = new Set(prev);
+      next.add(item.id);
+      return next;
+    });
+  };
+
+  const handleMarkAllNotificationsRead = () => {
+    markAllPriceAlertsRead();
+    setLocallyReadNotificationIds(new Set(userNotifications.map((item) => item.id)));
+  };
+
   const scrollToSavedSearches = () => {
     const el = document.getElementById('buscas-salvas');
     if (el) {
@@ -186,6 +257,10 @@ export const PanelPage: React.FC = () => {
   };
 
   const scrollToPriceAlerts = () => {
+    if (activeTab !== 'inicio' && activeTab !== 'notificacoes') {
+      selectPanelTab('notificacoes');
+      return;
+    }
     const el = document.getElementById('alertas-preco');
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -305,6 +380,17 @@ export const PanelPage: React.FC = () => {
             </>
           )}
 
+          {!permissions.canPublishListings && (
+            <button
+              type="button"
+              data-testid="panel-btn-quero-anunciar"
+              onClick={() => selectPanelTab('vendedor')}
+              className="btn-modern-cta btn-modern-cta-green bg-gradient-to-b from-[#25d366] to-[#15803d] text-white px-5 py-3 rounded-2xl text-xs sm:text-sm font-extrabold shadow-lg flex items-center gap-2 cursor-pointer whitespace-nowrap"
+            >
+              <PlusCircle className="w-4 h-4" /> <span className="text-crisp">Quero Anunciar / Abrir Loja</span>
+            </button>
+          )}
+
           {permissions.canAccessAdmin && (
             <button
               type="button"
@@ -328,8 +414,162 @@ export const PanelPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Role-Specific Stats Grid */}
-      {permissions.canManageOwnListings ? (
+      {/* Unified User Panel Navigation Tabs */}
+      <nav
+        aria-label="Abas do painel do usuário"
+        data-testid="panel-tabs-bar"
+        className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none"
+      >
+        <button
+          type="button"
+          data-testid="panel-tab-inicio"
+          onClick={() => selectPanelTab('inicio')}
+          className={`px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold border inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition ${
+            activeTab === 'inicio'
+              ? 'bg-[#1877f2] text-white border-[#1877f2] shadow-md'
+              : 'bg-white dark:bg-[#0b162f] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-blue-500/25 hover:border-blue-400/60'
+          }`}
+        >
+          <LayoutDashboard className="w-4 h-4" />
+          <span>Visão Geral</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="panel-tab-ultimos"
+          onClick={() => selectPanelTab('ultimos')}
+          className={`px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold border inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition ${
+            activeTab === 'ultimos'
+              ? 'bg-[#1877f2] text-white border-[#1877f2] shadow-md'
+              : 'bg-white dark:bg-[#0b162f] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-blue-500/25 hover:border-blue-400/60'
+          }`}
+        >
+          <Clock className="w-4 h-4" />
+          <span>Últimos Anúncios</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="panel-tab-notificacoes"
+          onClick={() => selectPanelTab('notificacoes')}
+          className={`px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold border inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition ${
+            activeTab === 'notificacoes'
+              ? 'bg-[#1877f2] text-white border-[#1877f2] shadow-md'
+              : 'bg-white dark:bg-[#0b162f] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-blue-500/25 hover:border-blue-400/60'
+          }`}
+        >
+          <BellRing className="w-4 h-4" />
+          <span>Notificações</span>
+          {unreadNotificationsCount > 0 && (
+            <span
+              data-testid="panel-tab-notificacoes-badge"
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums ${
+                activeTab === 'notificacoes'
+                  ? 'bg-white text-[#1877f2]'
+                  : 'bg-[#1877f2] text-white'
+              }`}
+            >
+              {unreadNotificationsCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          data-testid="panel-tab-mensagens"
+          onClick={() => navigate('/painel/mensagens')}
+          onPointerEnter={() => prefetch('/painel/mensagens')}
+          className="px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold border inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition bg-white dark:bg-[#0b162f] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-blue-500/25 hover:border-blue-400/60"
+        >
+          <MessageSquare className="w-4 h-4 text-[#1877f2] dark:text-[#38bdf8]" />
+          <span>Mensagens</span>
+          {unreadMessagesCount > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black tabular-nums">
+              {unreadMessagesCount}
+            </span>
+          )}
+        </button>
+
+        {userRole !== 'admin' && (
+          <button
+            type="button"
+            data-testid="panel-tab-vendedor"
+            onClick={() => selectPanelTab('vendedor')}
+            className={`px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold border inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition ${
+              activeTab === 'vendedor'
+                ? 'bg-emerald-600 text-white border-emerald-600 shadow-md'
+                : 'bg-emerald-50/70 dark:bg-emerald-950/35 text-emerald-800 dark:text-[#4ade80] border-emerald-200 dark:border-emerald-500/35 hover:border-emerald-400'
+            }`}
+          >
+            <Store className="w-4 h-4" />
+            <span>{userRole === 'comprador' ? 'Vendedor / Loja' : 'Dados de Loja & Revenda'}</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          data-testid="panel-tab-perfil"
+          onClick={() => selectPanelTab('perfil')}
+          className={`px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold border inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition ${
+            activeTab === 'perfil'
+              ? 'bg-[#1877f2] text-white border-[#1877f2] shadow-md'
+              : 'bg-white dark:bg-[#0b162f] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-blue-500/25 hover:border-blue-400/60'
+          }`}
+        >
+          <UserCog className="w-4 h-4" />
+          <span>Perfil &amp; Redes</span>
+        </button>
+      </nav>
+
+      {/* Dedicated Tab Views */}
+      {activeTab === 'ultimos' && (
+        <PanelRecentListingsTab
+          trucks={trucks}
+          onExploreAll={() => navigate('/caminhoes?sort=recente')}
+        />
+      )}
+
+      {activeTab === 'notificacoes' && (
+        <PanelNotificationsTab
+          notifications={userNotifications}
+          unreadCount={unreadNotificationsCount}
+          onMarkOneRead={handleMarkNotificationRead}
+          onMarkAllRead={handleMarkAllNotificationsRead}
+          onOpenRoute={(route) => navigate(route)}
+        />
+      )}
+
+      {activeTab === 'vendedor' && userRole !== 'admin' && (
+        <SellerOnboardingForm
+          defaultRole={userRole === 'revenda' ? 'revenda' : 'vendedor'}
+          title={
+            userRole === 'comprador'
+              ? 'Formulário para Vendedor ou Loja / Revenda'
+              : 'Atualizar Dados Comerciais de Vendedor / Loja'
+          }
+          subtitle={
+            userRole === 'comprador'
+              ? 'Seu cadastro normal foi simplificado. Preencha seu WhatsApp, cidade e dados da loja (se revenda) para liberar publicação de anúncios.'
+              : 'Mantenha telefone, WhatsApp, localização e nome da loja atualizados nos seus anúncios e vitrine.'
+          }
+          submitLabel={
+            userRole === 'comprador'
+              ? 'Ativar Conta e Ir para Anunciar'
+              : 'Salvar Dados Comerciais'
+          }
+          onSuccess={() => {
+            if (userRole === 'comprador') {
+              navigate('/anunciar');
+            } else {
+              selectPanelTab('inicio');
+            }
+          }}
+          onCancel={() => selectPanelTab('inicio')}
+        />
+      )}
+
+      {/* Role-Specific Stats Grid (Visão Geral) */}
+      {activeTab === 'inicio' && (permissions.canManageOwnListings ? (
         <div data-testid="panel-stats-seller" className="grid grid-cols-2 md:grid-cols-4 gap-5">
           <button
             type="button"
@@ -444,60 +684,43 @@ export const PanelPage: React.FC = () => {
             </div>
           </button>
         </div>
-      )}
+      ))}
 
       {/* Role-Aware Quick Navigation Grid */}
+      {activeTab === 'inicio' && (
       <div
         data-testid="panel-quick-menu"
         className={`grid grid-cols-1 md:grid-cols-2 ${
           permissions.canManageOwnListings ? 'lg:grid-cols-3' : 'lg:grid-cols-4'
         } gap-5`}
       >
-        <button
-          type="button"
-          data-testid="panel-card-artes-reels"
-          onClick={() => navigate('/painel/artes')}
-          onPointerEnter={() => prefetch('/painel/artes')}
-          className="btn-modern-cat text-left bg-white dark:bg-[#0b162f] p-5 rounded-3xl border border-blue-200 dark:border-blue-500/40 shadow-sm flex items-center justify-between gap-3 group cursor-pointer"
-        >
-          <div className="flex items-center gap-3.5 relative z-10 min-w-0">
-            <div className="icon-3d-stage w-14 h-14 shrink-0">
-              <Icon3DSparklesAI className="w-11 h-11 group-hover:scale-115 group-hover:-translate-y-0.5 transition-transform duration-200" />
-            </div>
-            <div className="space-y-0.5 min-w-0">
-              <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white text-crisp group-hover:text-[#1d4ed8] dark:group-hover:text-[#fde047] transition-colors truncate">
-                Artes, Status &amp; Reels IA
-              </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-200 font-medium">
-                Status 9:16, Instagram 1:1 / 4:5, WhatsApp e Reels no mesmo padrão
-              </p>
-            </div>
-          </div>
-          <ArrowRight className="w-5 h-5 text-[#1877f2] dark:text-[#38bdf8] group-hover:translate-x-1 transition-transform shrink-0 relative z-10" />
-        </button>
+        {(userRole === 'admin' || (permissions.canUseMarketingTools && myTrucks.length > 0)) && (
+          <>
 
-        <button
-          type="button"
-          data-testid="panel-card-laboratorio-ia"
-          onClick={() => navigate('/painel/estudio-ia')}
-          onPointerEnter={() => prefetch('/painel/estudio-ia')}
-          className="btn-modern-cat text-left bg-white dark:bg-[#0b162f] p-5 rounded-3xl border border-amber-300/80 dark:border-amber-400/35 shadow-sm flex items-center justify-between gap-3 group cursor-pointer"
-        >
-          <div className="flex items-center gap-3.5 relative z-10 min-w-0">
-            <div className="w-14 h-14 rounded-2xl bg-slate-950 dark:bg-white/10 text-amber-400 flex items-center justify-center shrink-0">
-              <Sparkles className="w-6 h-6" />
-            </div>
-            <div className="space-y-0.5 min-w-0">
-              <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white text-crisp group-hover:text-amber-700 dark:group-hover:text-[#fde047] transition-colors truncate">
-                Laboratório Visual IA
-              </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-200 font-medium">
-                Analisa a foto real, cria 3 versões únicas e edita por chat estilo Gemini
-              </p>
-            </div>
-          </div>
-          <ArrowRight className="w-5 h-5 text-amber-600 dark:text-[#fde047] group-hover:translate-x-1 transition-transform shrink-0 relative z-10" />
-        </button>
+            <button
+              type="button"
+              data-testid="panel-card-laboratorio-ia"
+              onClick={() => navigate('/painel/estudio-ia')}
+              onPointerEnter={() => prefetch('/painel/estudio-ia')}
+              className="btn-modern-cat text-left bg-white dark:bg-[#0b162f] p-5 rounded-3xl border border-amber-300/80 dark:border-amber-400/35 shadow-sm flex items-center justify-between gap-3 group cursor-pointer"
+            >
+              <div className="flex items-center gap-3.5 relative z-10 min-w-0">
+                <div className="w-14 h-14 rounded-2xl bg-slate-950 dark:bg-white/10 text-amber-400 flex items-center justify-center shrink-0">
+                  <Sparkles className="w-6 h-6" />
+                </div>
+                <div className="space-y-0.5 min-w-0">
+                  <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white text-crisp group-hover:text-amber-700 dark:group-hover:text-[#fde047] transition-colors truncate">
+                    Laboratório Visual IA
+                  </h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-200 font-medium">
+                    Analisa a foto real, cria 3 versões únicas e edita por chat estilo Gemini
+                  </p>
+                </div>
+              </div>
+              <ArrowRight className="w-5 h-5 text-amber-600 dark:text-[#fde047] group-hover:translate-x-1 transition-transform shrink-0 relative z-10" />
+            </button>
+          </>
+        )}
 
         {permissions.canPublishListings && (
           <button
@@ -513,10 +736,10 @@ export const PanelPage: React.FC = () => {
               </div>
               <div className="space-y-0.5 min-w-0">
                 <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white text-crisp group-hover:text-emerald-700 dark:group-hover:text-[#4ade80] transition-colors truncate">
-                  Divulgação em Massa
+                  Central de Divulgação
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-slate-200 font-medium">
-                  WhatsApp em fila, E-mail, Redes, CSV e Tráfego Pago IA
+                  Seletor multicanal, WhatsApp, E-mail, Redes, CSV e Tráfego Pago IA
                 </p>
               </div>
             </div>
@@ -558,28 +781,6 @@ export const PanelPage: React.FC = () => {
           </button>
         )}
 
-        {permissions.canUseVideoStudio && (
-          <button
-            type="button"
-            data-testid="panel-card-video-ia"
-            onClick={() => navigate('/animar-video')}
-            onPointerEnter={() => prefetch('/animar-video')}
-            className="btn-modern-cat text-left bg-white dark:bg-[#0b162f] p-5 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm flex items-center justify-between gap-3 group cursor-pointer"
-          >
-            <div className="flex items-center gap-3.5 relative z-10 min-w-0">
-              <div className="icon-3d-stage w-14 h-14 shrink-0">
-                <Icon3DVideoStudio className="w-11 h-11 group-hover:scale-115 group-hover:-translate-y-0.5 transition-transform duration-200" />
-              </div>
-              <div className="space-y-0.5 min-w-0">
-                <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white text-crisp group-hover:text-[#1d4ed8] dark:group-hover:text-[#fde047] transition-colors truncate">
-                  Animar Vídeo IA
-                </h3>
-                <p className="text-xs text-slate-600 dark:text-slate-200 font-medium">MP4, Exportação Facebook e Pacote IA</p>
-              </div>
-            </div>
-            <ArrowRight className="w-5 h-5 text-slate-500 dark:text-slate-200 group-hover:text-[#1d4ed8] dark:group-hover:text-[#fde047] group-hover:translate-x-1 transition-transform shrink-0 relative z-10" />
-          </button>
-        )}
 
         {!permissions.canManageOwnListings && (
           <button
@@ -662,8 +863,10 @@ export const PanelPage: React.FC = () => {
           <ArrowRight className="w-5 h-5 text-slate-500 dark:text-slate-200 group-hover:text-[#1d4ed8] dark:group-hover:text-[#fde047] group-hover:translate-x-1 transition-transform shrink-0 relative z-10" />
         </button>
       </div>
+      )}
 
       {/* Price Drop Alerts & Monitored Trucks Section */}
+      {(activeTab === 'inicio' || activeTab === 'notificacoes') && (
       <section
         id="alertas-preco"
         aria-label="Alertas de redução de preço e veículos monitorados"
@@ -706,7 +909,7 @@ export const PanelPage: React.FC = () => {
               onClick={() => navigate('/caminhoes')}
               className="px-4 py-2 rounded-xl bg-slate-50 dark:bg-[#050c1d] hover:bg-blue-50 dark:hover:bg-[#0b1836] border border-slate-300 dark:border-blue-500/30 text-xs font-extrabold text-[#1877f2] dark:text-[#38bdf8] inline-flex items-center gap-1.5 cursor-pointer"
             >
-              Explorar Estoque <ArrowRight className="w-3.5 h-3.5" />
+              Explorar Anúncios <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
@@ -857,8 +1060,10 @@ export const PanelPage: React.FC = () => {
           </div>
         )}
       </section>
+      )}
 
       {/* Buscas Salvas Management Section */}
+      {activeTab === 'inicio' && (
       <section
         id="buscas-salvas"
         aria-label="Gerenciamento de buscas salvas"
@@ -948,9 +1153,10 @@ export const PanelPage: React.FC = () => {
           </div>
         )}
       </section>
+      )}
 
       {/* Quick Meus Anúncios Section for Vendedor & Admin (keeps /painel/anuncios exclusive to Revenda) */}
-      {permissions.canManageOwnListings && !permissions.canManageAdsPanel && (
+      {activeTab === 'inicio' && permissions.canManageOwnListings && !permissions.canManageAdsPanel && (
         <section
           id="meus-anuncios-rapidos"
           aria-label="Gestão rápida dos meus anúncios"
@@ -1108,15 +1314,6 @@ export const PanelPage: React.FC = () => {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto justify-start lg:justify-end">
-                      <button
-                        type="button"
-                        data-testid={`panel-quick-artes-${truck.id}`}
-                        onClick={() => navigate(`/painel/artes?truckId=${encodeURIComponent(truck.id)}`)}
-                        onPointerEnter={() => prefetch('/painel/artes')}
-                        className="px-3 py-2 rounded-xl text-xs font-extrabold bg-[#1877f2] hover:bg-[#0f5fc8] text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                      >
-                        <Sparkles className="w-3.5 h-3.5" /> Artes / Reels
-                      </button>
 
                       <button
                         type="button"
@@ -1191,7 +1388,7 @@ export const PanelPage: React.FC = () => {
       )}
 
       {/* Revenda / Loja Exclusive Storefront Strip */}
-      {permissions.canManageCompanyStorefront && (
+      {activeTab === 'inicio' && permissions.canManageCompanyStorefront && (
         <section
           data-testid="panel-revenda-storefront"
           className="bg-gradient-to-r from-violet-50 via-white to-white dark:from-violet-950/50 dark:via-[#0b162f] dark:to-[#0b162f] border border-violet-200 dark:border-violet-500/35 rounded-3xl p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-sm"
@@ -1208,7 +1405,7 @@ export const PanelPage: React.FC = () => {
                 {currentUser?.empresa_nome || currentUser?.nome}
               </h2>
               <p className="text-xs text-slate-600 dark:text-slate-300">
-                Vitrine empresarial ativa com estoque de <strong className="text-slate-900 dark:text-white">{myTrucks.length}</strong> veículo(s)
+                Vitrine empresarial ativa com <strong className="text-slate-900 dark:text-white">{myTrucks.length}</strong> veículo(s) anunciado(s)
                 {currentUser?.cidade ? ` · ${currentUser.cidade}/${currentUser.estado || ''}` : ''}.
               </p>
             </div>
@@ -1234,6 +1431,7 @@ export const PanelPage: React.FC = () => {
       )}
 
       {/* Meu Perfil, Redes Sociais & Página da Empresa */}
+      {(activeTab === 'inicio' || activeTab === 'perfil') && (
       <section
         aria-label="Meu Perfil e Redes Sociais Vinculadas"
         data-testid="panel-social-profile-section"
@@ -1383,13 +1581,10 @@ export const PanelPage: React.FC = () => {
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    setFormRole('vendedor');
-                    setEditingProfile(true);
-                  }}
+                  onClick={() => selectPanelTab('vendedor')}
                   className="px-4 py-2 rounded-xl bg-[#25d366] hover:bg-[#1fb858] text-white font-extrabold shrink-0 cursor-pointer"
                 >
-                  Ativar Perfil Vendedor
+                  Abrir Formulário de Vendedor / Loja
                 </button>
               </div>
             )}
@@ -1416,7 +1611,7 @@ export const PanelPage: React.FC = () => {
 
               <div className="space-y-1">
                 <label htmlFor="prof-telefone" className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                  Telefone *
+                  Telefone {formRole === 'comprador' ? '(opcional)' : '*'}
                 </label>
                 <input
                   id="prof-telefone"
@@ -1424,7 +1619,7 @@ export const PanelPage: React.FC = () => {
                   value={formTelefone}
                   onChange={(e) => setFormTelefone(e.target.value)}
                   className="w-full bg-slate-50 dark:bg-[#050c1d] border border-slate-300 dark:border-blue-500/30 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-white"
-                  required
+                  required={formRole !== 'comprador'}
                 />
               </div>
 
@@ -1576,8 +1771,10 @@ export const PanelPage: React.FC = () => {
           </form>
         )}
       </section>
+      )}
 
       {/* Documentos & Financiamento Menu */}
+      {activeTab === 'inicio' && (
       <section
         aria-label="Documentos comerciais e simulação de financiamento"
         className="space-y-4"
@@ -1669,10 +1866,10 @@ export const PanelPage: React.FC = () => {
                 </div>
                 <div className="space-y-0.5 min-w-0">
                   <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white group-hover:text-indigo-700 dark:group-hover:text-indigo-300 transition-colors truncate">
-                    Ficha Técnica (PDF + QR)
+                    Ficha Técnica (PDF A4)
                   </h3>
                   <p className="text-xs text-slate-600 dark:text-slate-300 font-medium">
-                    Fotos, detalhes técnicos e QR Code do anúncio
+                    Fotos, fontes personalizáveis e ficha sem link do anúncio
                   </p>
                 </div>
               </div>
@@ -1762,9 +1959,10 @@ export const PanelPage: React.FC = () => {
           </button>
         </div>
       </section>
+      )}
 
       {/* Supabase Admin Tools — Exclusive to Admin role */}
-      {permissions.canUseSupabaseAdminTools && <SupabaseProfileImporter />}
+      {activeTab === 'inicio' && permissions.canUseSupabaseAdminTools && <SupabaseProfileImporter />}
 
       {/* Modals launched directly from Panel Menu */}
       {permissions.canIssueSalesDocuments && showReceiptModal && activeToolTruck && (
@@ -1840,7 +2038,7 @@ export const PanelPage: React.FC = () => {
           defaultSellerPhone={currentUser?.whatsapp || currentUser?.telefone}
           onClose={() => setDatasheetTruck(null)}
           onSuccess={(filename) => {
-            showToast(`Ficha Técnica (${filename}) baixada em PDF com QR Code!`, 'success');
+            showToast(`Ficha Técnica (${filename}) baixada em PDF!`, 'success');
           }}
           onError={(msg) => showToast(msg, 'error')}
         />

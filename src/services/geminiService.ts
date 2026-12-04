@@ -14,6 +14,20 @@ import {
   buildLocalAssistantReply,
 } from '../utils/localSmartEngine';
 
+import type { GeminiBackendErrorDiagnostic } from '../utils/videoDebugLogger';
+import type { GeminiPoolConnectivityReport } from '../utils/geminiPoolConnectivity';
+import type {
+  AiArtProposal,
+  AiPhotoDiagnosis,
+  VehicleLabContextInput,
+} from '../creative/aiImageLabEngine';
+import type {
+  LocalEngineId,
+  ColorGradeId,
+  SoundtrackId,
+} from '../utils/localVideoEngines';
+import type { VideoMotionPreset } from '../utils/videoAnimation';
+
 export interface GenerateImageOptions {
   prompt: string;
   aspectRatio?: '1:1' | '16:9' | '4:3' | '3:4' | '9:16';
@@ -25,6 +39,7 @@ export interface GenerateImageResult {
   text?: string;
   model?: string;
   error?: string;
+  diagnostic?: GeminiBackendErrorDiagnostic;
 }
 
 export async function generateTruckDescription(promptText: string): Promise<string> {
@@ -70,6 +85,8 @@ export interface AnimateVideoOptions {
   resolution?: '720p' | '1080p' | '4k';
   preferredAccountId?: string;
   strategy?: PoolStrategy;
+  traceId?: string;
+  signal?: AbortSignal;
 }
 
 export interface AnimateVideoResult {
@@ -84,6 +101,10 @@ export interface AnimateVideoResult {
   attemptsCount?: number;
   failoverTrail?: FailoverAttemptRecord[];
   pool?: PoolPublicSnapshot;
+  latencyMs?: number;
+  httpStatus?: number;
+  errorCategory?: string;
+  diagnostic?: GeminiBackendErrorDiagnostic;
   error?: string;
 }
 
@@ -383,4 +404,240 @@ export async function generateCreativeStudioPackWithAi(
     return buildLocalCreativeStudioPack(payload);
   }
 }
+
+export async function askGeminiAssistantDetailed(question: string): Promise<{
+  text: string;
+  error?: string;
+  diagnostic?: GeminiBackendErrorDiagnostic;
+}> {
+  try {
+    const response = await fetch('/api/gemini/assistant', {
+      method: 'POST',
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      return {
+        text: buildLocalAssistantReply(question),
+        error: data?.error || `Erro HTTP ${response.status} ao consultar o Assistente Gemini.`,
+        diagnostic: data?.diagnostic || undefined,
+      };
+    }
+    return {
+      text: data?.text || buildLocalAssistantReply(question),
+      diagnostic: data?.diagnostic || undefined,
+    };
+  } catch (err: any) {
+    return {
+      text: buildLocalAssistantReply(question),
+      error: err?.message || 'Erro de conexão ao consultar o Assistente Gemini.',
+    };
+  }
+}
+
+export async function fetchGeminiDiagnostics(): Promise<{
+  errors: GeminiBackendErrorDiagnostic[];
+} | null> {
+  try {
+    const response = await fetch('/api/gemini/diagnostics', {
+      headers: getServerAuthHeaders(),
+    });
+    if (!response.ok) return null;
+    const data = await response.json().catch(() => null);
+    if (!data) return null;
+    return {
+      errors: Array.isArray(data.errors) ? data.errors : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function checkGeminiPoolConnectivity(options?: {
+  scope?: 'render' | 'all';
+  targetModel?: string;
+  forceProbe?: boolean;
+  signal?: AbortSignal;
+}): Promise<GeminiPoolConnectivityReport | null> {
+  try {
+    const { signal, ...bodyPayload } = options || {};
+    const response = await fetch('/api/gemini/video-accounts/check', {
+      method: 'POST',
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(bodyPayload),
+      signal,
+    });
+    if (!response.ok) return null;
+    return (await response.json()) as GeminiPoolConnectivityReport;
+  } catch {
+    return null;
+  }
+}
+
+export interface DirectVideoFreeAiResult {
+  ok: boolean;
+  model?: string;
+  engineId?: LocalEngineId;
+  presetId?: VideoMotionPreset['id'];
+  colorGradeId?: ColorGradeId;
+  soundtrackId?: SoundtrackId;
+  overlayBadge?: string;
+  directorSummary?: string;
+  latencyMs?: number;
+  httpStatus?: number;
+  error?: string;
+  errorCategory?: string;
+  diagnostic?: GeminiBackendErrorDiagnostic;
+}
+
+export async function directVideoWithFreeAi(payload: {
+  imageDataUrl: string;
+  prompt: string;
+  aspectRatio: '16:9' | '9:16';
+  duration?: '5s' | '8s' | '10s';
+  resolution?: '720p' | '1080p' | '4k';
+  vehicleTitle?: string;
+  traceId?: string;
+  signal?: AbortSignal;
+}): Promise<DirectVideoFreeAiResult> {
+  const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  try {
+    const { signal, ...bodyPayload } = payload;
+    const response = await fetch('/api/gemini/direct-video-4k', {
+      method: 'POST',
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(bodyPayload),
+      signal,
+    });
+    const latencyMs = Math.round(
+      (typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt
+    );
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      return {
+        ok: false,
+        model: data?.model,
+        error: data?.error || `Endpoint /api/gemini/direct-video-4k indisponível (HTTP ${response.status}).`,
+        latencyMs,
+        httpStatus: response.status,
+        errorCategory: data?.errorCategory,
+        diagnostic: data?.diagnostic || undefined,
+      };
+    }
+    return {
+      ok: true,
+      model: data?.model,
+      engineId: data?.engineId,
+      presetId: data?.presetId,
+      colorGradeId: data?.colorGradeId,
+      soundtrackId: data?.soundtrackId,
+      overlayBadge: data?.overlayBadge,
+      directorSummary: data?.directorSummary,
+      latencyMs,
+      httpStatus: response.status,
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      error: err?.message || 'Erro de conexão ao consultar o Diretor IA.',
+    };
+  }
+}
+
+export type AnalyzeVehicleImageAiResult =
+  | {
+      ok: true;
+      diagnosis: AiPhotoDiagnosis;
+      proposals: AiArtProposal[];
+      model?: string;
+    }
+  | {
+      ok: false;
+      error: string;
+      diagnostic?: GeminiBackendErrorDiagnostic | null;
+    };
+
+export async function analyzeVehicleImageWithAi(payload: {
+  imageDataUrl: string;
+  vehicle: VehicleLabContextInput;
+}): Promise<AnalyzeVehicleImageAiResult> {
+  try {
+    const response = await fetch('/api/gemini/analyze-vehicle-image', {
+      method: 'POST',
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data?.diagnosis || !Array.isArray(data?.proposals)) {
+      return {
+        ok: false,
+        error: data?.error || `Análise visual IA indisponível no servidor (HTTP ${response.status}).`,
+        diagnostic: data?.diagnostic || null,
+      };
+    }
+    return {
+      ok: true,
+      diagnosis: data.diagnosis,
+      proposals: data.proposals,
+      model: data.model,
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      error: err?.message || 'Erro de conexão ao analisar imagem do veículo.',
+      diagnostic: null,
+    };
+  }
+}
+
+export type RefineVehicleArtAiResult =
+  | {
+      ok: true;
+      updatedProposal: AiArtProposal;
+      reply: string;
+      model?: string;
+    }
+  | {
+      ok: false;
+      error: string;
+      diagnostic?: GeminiBackendErrorDiagnostic | null;
+    };
+
+export async function refineVehicleArtWithAi(payload: {
+  imageDataUrl: string;
+  vehicle: VehicleLabContextInput;
+  currentProposal: AiArtProposal;
+  instruction: string;
+  history?: Array<{ role: 'user' | 'assistant'; text: string }>;
+}): Promise<RefineVehicleArtAiResult> {
+  try {
+    const response = await fetch('/api/gemini/refine-vehicle-art', {
+      method: 'POST',
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data?.updatedProposal) {
+      return {
+        ok: false,
+        error: data?.error || `Refinamento de arte IA indisponível no servidor (HTTP ${response.status}).`,
+        diagnostic: data?.diagnostic || null,
+      };
+    }
+    return {
+      ok: true,
+      updatedProposal: data.updatedProposal,
+      reply: data.reply || 'Ajustes aplicados à proposta.',
+      model: data.model,
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      error: err?.message || 'Erro de conexão ao refinar arte.',
+      diagnostic: null,
+    };
+  }
+}
+
 

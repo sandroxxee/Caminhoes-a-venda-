@@ -1,4 +1,4 @@
-import type { UserProfile } from '../types';
+import type { UserProfile, UserRole } from '../types';
 import type { ProfileSocialUpdateInput, RegistrationPayloadInput } from '../utils/accessControl';
 
 export interface AuthApiResponse {
@@ -15,8 +15,32 @@ export function setServerAuthToken(token: string | null): void {
   serverAuthToken = token;
 }
 
+export function hasServerAuthToken(): boolean {
+  return Boolean(serverAuthToken);
+}
+
 export function getServerAuthHeaders(): Record<string, string> {
   return serverAuthToken ? { Authorization: `Bearer ${serverAuthToken}` } : {};
+}
+
+export async function requestDevSessionApi(role: UserRole): Promise<AuthApiResponse> {
+  if (!import.meta.env.DEV) {
+    return { error: 'Sessão de demonstração indisponível em produção.' };
+  }
+  try {
+    const resp = await fetch('/api/auth/dev-session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role }),
+    });
+    const data = (await resp.json().catch(() => ({}))) as AuthApiResponse;
+    if (!resp.ok) {
+      return { error: data.error || 'Não foi possível iniciar sessão de teste no servidor.' };
+    }
+    return data;
+  } catch {
+    return { error: 'Erro de conexão ao autenticar sessão de teste.' };
+  }
 }
 
 export async function registerAccountApi(

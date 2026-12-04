@@ -4,6 +4,7 @@ import type { TruckItem, UserProfile } from '../types';
 import {
   canUserEditTruck,
   getEffectiveNegotiationStatus,
+  getMissingTruckSpecs,
   getNegotiationStatusBadge,
   resolveNegotiationStateUpdate,
   validateAndNormalizeTruckEdit,
@@ -210,3 +211,72 @@ test('validateAndNormalizeTruckEdit normalizes valid inputs and rejects invalid 
   );
   assert.equal(badUf.ok, false);
 });
+
+test('getMissingTruckSpecs detects blank specifications and validateAndNormalizeTruckEdit supports optional KM, photos, and full technical specs', () => {
+  const incompleteTruck = baseTruck({
+    marca: 'Volkswagen',
+    modelo: '26260',
+    carroceria: 'Cavalo mecânico',
+    tracao: '4x2',
+    cambio: 'Não informado',
+    motor: '',
+    cor: 'Não informada',
+    quilometragem: 0,
+    imagens: [],
+  });
+
+  const missing = getMissingTruckSpecs(incompleteTruck);
+  const missingKeys = missing.map((item) => item.key);
+  assert.equal(missingKeys.includes('fotos'), true);
+  assert.equal(missingKeys.includes('cambio'), true);
+  assert.equal(missingKeys.includes('motor'), true);
+  assert.equal(missingKeys.includes('cor'), true);
+  assert.equal(missingKeys.includes('quilometragem'), true);
+  assert.equal(missingKeys.includes('marca'), false);
+  assert.equal(missingKeys.includes('tracao'), false);
+
+  const editWithoutKm = validateAndNormalizeTruckEdit(
+    {
+      titulo: 'Volkswagen 26260 6x4',
+      marca: 'Volkswagen',
+      modelo: '26.260',
+      perfil: 'caminhoes',
+      ano_fabricacao: 2011,
+      ano_modelo: 2012,
+      tracao: '6x4',
+      cambio: 'Manual',
+      motor: '260 cv',
+      carroceria: 'Caçamba Basculante',
+      combustivel: 'Diesel',
+      cor: 'Branco',
+      preco: 215000,
+      preco_fipe: '',
+      quilometragem: 350000,
+      mostrar_quilometragem: false,
+      cidade: 'Joinville',
+      estado: 'SC',
+      descricao: 'Volkswagen 26.260 traçado revisado pronto para trabalhar.',
+      whatsapp: '47999887766',
+      status_negociacao: 'disponivel',
+      abaixo_fipe: false,
+      imagens: ['https://example.com/vw-1.jpg', 'https://example.com/vw-2.jpg'],
+    },
+    incompleteTruck
+  );
+
+  assert.equal(editWithoutKm.ok, true);
+  if (editWithoutKm.ok) {
+    assert.equal(editWithoutKm.updates.marca, 'Volkswagen');
+    assert.equal(editWithoutKm.updates.modelo, '26.260');
+    assert.equal(editWithoutKm.updates.tracao, '6x4');
+    assert.equal(editWithoutKm.updates.cambio, 'Manual');
+    assert.equal(editWithoutKm.updates.motor, '260 cv');
+    assert.equal(editWithoutKm.updates.carroceria, 'Caçamba Basculante');
+    assert.equal(editWithoutKm.updates.cor, 'Branco');
+    assert.equal(editWithoutKm.updates.quilometragem, 0);
+    assert.equal(editWithoutKm.updates.imagens?.length, 2);
+    assert.equal(editWithoutKm.updates.imagens?.[0].image_url, 'https://example.com/vw-1.jpg');
+    assert.equal(editWithoutKm.updates.imagens?.[0].principal, true);
+  }
+});
+

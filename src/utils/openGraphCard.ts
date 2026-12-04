@@ -125,14 +125,14 @@ export function buildTruckOpenGraphMeta(
   const kmStr = formatOgKm(truck.quilometragem);
   const title = `${truck.titulo} ${yearStr} por ${priceStr} | ${siteName}`;
   const flags = [
-    truck.verificado ? 'Procedência verificada' : null,
+    truck.verificado ? 'Cadastro conferido' : null,
     truck.abaixo_fipe ? 'Abaixo da tabela FIPE' : null,
   ]
     .filter(Boolean)
     .join(' · ');
   const description = [
     `${truck.titulo} (${yearStr}) com ${kmStr} em ${truck.cidade}/${truck.estado} por ${priceStr}.`,
-    flags || 'Negociação direta e documentação pronta no portal Caminhões à Venda.',
+    flags || 'Anúncio publicado por terceiro. Consulte disponibilidade e negocie diretamente com o anunciante.',
   ]
     .join(' ')
     .slice(0, 160);
@@ -405,8 +405,8 @@ export async function renderTruckOpenGraphCard(
     (truck.abaixo_fipe
       ? 'OPORTUNIDADE ABAIXO DA FIPE'
       : truck.verificado
-        ? 'PROCEDÊNCIA VERIFICADA'
-        : 'DISPONÍVEL PARA NEGOCIAÇÃO');
+        ? 'ANÚNCIO NO PORTAL'
+        : 'NEGOCIAÇÃO DIRETA');
 
   if (options.template === 'estilo-minimalista') {
     // ESTILO MINIMALISTA: Architectural gallery-white split card
@@ -610,7 +610,7 @@ export async function renderTruckOpenGraphCard(
     ctx.fillText(`Chame no WhatsApp: ${phone}`, padX, H - 56, leftW);
     ctx.fillStyle = '#94a3b8';
     ctx.font = '600 14px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText('Aceita financiamento · Vistoria e documentação prontas', padX, H - 30, leftW);
+    ctx.fillText('Negociação direta com o anunciante · Consulte condições', padX, H - 30, leftW);
 
     if (qrImg) {
       drawQrBlock(ctx, qrImg, W - 40 - 104, H - 36 - 104, 104);
