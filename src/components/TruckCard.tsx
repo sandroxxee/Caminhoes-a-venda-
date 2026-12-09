@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, memo, useMemo, useState } from 'react';
+import React, { Suspense, lazy, memo, useMemo, useState, useEffect, useRef } from 'react';
 import { TruckItem } from '../types';
 import { useFavorites, useNavigateActions } from '../context/AppContext';
 import { Calendar, Star, Heart, BookmarkCheck, GitCompareArrows, Check, Maximize2 } from 'lucide-react';
@@ -7,6 +7,7 @@ import { normalizeGalleryImages } from '../utils/lightboxGallery';
 import { getEffectiveNegotiationStatus } from '../utils/truckEdit';
 import { buildTruckListingPath } from '../utils/smartShare';
 import { warmTruckDetailPhotosOnHover } from '../utils/imageCacheWarmup';
+import { observeScrollStagger } from '../utils/scrollStaggerEngine';
 
 const ListingImageLightbox = lazy(() =>
   import('./ListingImageLightbox').then((m) => ({ default: m.ListingImageLightbox }))
@@ -34,12 +35,31 @@ export const TruckCard: React.FC<TruckCardProps> = memo(({
   const { favoriteSet, toggleFavorite } = useFavorites();
   const { navigate, prefetch } = useNavigateActions();
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const cardRef = useRef<HTMLDivElement>(null);
+
+  // Priority cards above the fold render immediately without delay
+  const [scrollVisible, setScrollVisible] = useState(() => priority || typeof window === 'undefined');
+  const [scrollDelayMs, setScrollDelayMs] = useState(() => {
+    if (priority && typeof staggerIndex === 'number' && staggerIndex > 0) {
+      return Math.min(staggerIndex, 4) * 35;
+    }
+    return 0;
+  });
+
   const isFavorite = favoriteSet.has(truck.id);
   const detailPath = buildTruckListingPath(truck);
   const negotiationStatus = getEffectiveNegotiationStatus(truck);
-  const fadeDelayMs = typeof staggerIndex === 'number' && staggerIndex > 0
-    ? Math.min(staggerIndex, 8) * 35
-    : 0;
+
+  useEffect(() => {
+    if (priority || scrollVisible) return;
+    const el = cardRef.current;
+    if (!el) return;
+
+    return observeScrollStagger(el, (delayMs) => {
+      setScrollDelayMs(delayMs);
+      setScrollVisible(true);
+    });
+  }, [priority, scrollVisible]);
 
   const principalImg =
     truck.imagens?.find(img => img.principal)?.image_url ||
@@ -55,22 +75,29 @@ export const TruckCard: React.FC<TruckCardProps> = memo(({
 
   return (
     <div
+      ref={cardRef}
       onClick={() => navigate(detailPath)}
       onPointerEnter={() => {
         prefetch(detailPath);
         warmTruckDetailPhotosOnHover(truck);
       }}
-      style={fadeDelayMs > 0 ? { animationDelay: `${fadeDelayMs}ms` } : undefined}
+      style={scrollDelayMs > 0 ? { animationDelay: `${scrollDelayMs}ms` } : undefined}
       className={`${
         priority ? 'card-perf' : 'cv-auto cv-auto-card truck-card-perf'
-      } truck-card-interactive bg-white dark:bg-gradient-to-b dark:from-[#0a1633] dark:via-[#071126] dark:to-[#050c1d] rounded-2xl border shadow-[0_2px_12px_rgba(15,23,42,0.06)] dark:shadow-[0_6px_20px_rgba(0,0,0,0.55)] hover:border-[#1d4ed8] dark:hover:border-[#38bdf8] overflow-hidden flex flex-col group cursor-pointer relative ${
+      } truck-card-interactive ${
+        priority
+          ? 'truck-card-scroll-instant'
+          : scrollVisible
+          ? 'truck-card-scroll-visible'
+          : 'truck-card-scroll-ready'
+      } bg-white dark:bg-gradient-to-b dark:from-[#0a1633] dark:via-[#071126] dark:to-[#050c1d] rounded-2xl border shadow-[0_2px_12px_rgba(15,23,42,0.06)] dark:shadow-[0_6px_20px_rgba(0,0,0,0.55)] hover:border-[#1d4ed8] dark:hover:border-[#38bdf8] overflow-hidden flex flex-col group cursor-pointer relative ${
         isCompared
           ? 'border-[#1d4ed8] ring-2 ring-[#1d4ed8]/30 dark:border-[#38bdf8] dark:ring-[#38bdf8]/40'
           : 'border-slate-200/95 dark:border-blue-500/35'
       }`}
     >
       {/* Image Container — absolute inset-0 + object-contain guarantees 100% uncropped view of any aspect ratio */}
-      <div className="relative w-full aspect-[4/3] shrink-0 overflow-hidden cv-auto-img-placeholder">
+      <div className="relative w-full aspect-[4/3] min-h-[215px] sm:min-h-[235px] shrink-0 overflow-hidden cv-auto-img-placeholder">
         <OptimizedImage
           src={principalImg}
           alt={truck.titulo}
@@ -88,13 +115,13 @@ export const TruckCard: React.FC<TruckCardProps> = memo(({
         <div className="absolute top-2.5 left-2.5 z-20 flex flex-wrap items-center gap-1.5">
           {truck.destaque && (
             <span className="bg-gradient-to-r from-[#1d4ed8] to-[#2563eb] border border-blue-400/50 text-white text-[11px] font-bold px-2.5 py-0.5 rounded-md shadow-md flex items-center gap-1">
-              <Star className="w-3 h-3 text-[#facc15] fill-[#facc15]" />
+              <Star className="w-3.5 h-3.5 text-[#facc15] fill-[#facc15]" />
               <span>Destaque</span>
             </span>
           )}
           {negotiationStatus === 'reservado' && (
             <span className="bg-amber-500 border border-amber-300 text-slate-950 text-[11px] font-black px-2.5 py-0.5 rounded-md shadow-md flex items-center gap-1">
-              <BookmarkCheck className="w-3 h-3" />
+              <BookmarkCheck className="w-3.5 h-3.5" />
               <span>Reservado</span>
             </span>
           )}
@@ -118,11 +145,11 @@ export const TruckCard: React.FC<TruckCardProps> = memo(({
             toggleFavorite(truck.id);
           }}
           aria-label={isFavorite ? `Remover ${truck.titulo} dos favoritos` : `Favoritar ${truck.titulo}`}
-          className="btn-modern-icon absolute top-2.5 right-2.5 z-20 p-1 bg-transparent border-0 shadow-none flex items-center justify-center cursor-pointer"
+          className="btn-modern-icon absolute top-2.5 right-2.5 z-20 p-1.5 bg-transparent border-0 shadow-none flex items-center justify-center cursor-pointer"
           title={isFavorite ? 'Remover dos favoritos' : 'Favoritar'}
         >
           <Heart
-            className={`w-5 h-5 drop-shadow-[0_1.5px_4px_rgba(0,0,0,0.85)] transition-colors ${
+            className={`w-6 h-6 drop-shadow-[0_1.5px_4px_rgba(0,0,0,0.85)] transition-colors ${
               isFavorite
                 ? 'text-red-500 fill-red-500'
                 : 'text-white fill-black/25 hover:text-red-400'
@@ -140,9 +167,9 @@ export const TruckCard: React.FC<TruckCardProps> = memo(({
           }}
           aria-label={`Ampliar fotos de ${truck.titulo}`}
           title={lightboxImages.length > 1 ? `Ampliar galeria (${lightboxImages.length} fotos)` : 'Ampliar foto'}
-          className="btn-modern-icon absolute bottom-2 right-2.5 z-20 p-1 bg-transparent border-0 shadow-none text-white hover:text-[#38bdf8] flex items-center gap-1 text-[11px] font-extrabold opacity-95 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer"
+          className="btn-modern-icon absolute bottom-2 right-2.5 z-20 p-1.5 bg-transparent border-0 shadow-none text-white hover:text-[#38bdf8] flex items-center gap-1 text-xs font-extrabold opacity-95 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer"
         >
-          <Maximize2 className="w-4 h-4 shrink-0 drop-shadow-[0_1.5px_4px_rgba(0,0,0,0.9)]" />
+          <Maximize2 className="w-5 h-5 shrink-0 drop-shadow-[0_1.5px_4px_rgba(0,0,0,0.9)]" />
           {lightboxImages.length > 1 && (
             <span className="tabular-nums drop-shadow-[0_1.5px_4px_rgba(0,0,0,0.9)]">
               {lightboxImages.length}

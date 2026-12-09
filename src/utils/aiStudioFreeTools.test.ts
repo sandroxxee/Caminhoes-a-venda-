@@ -6,6 +6,9 @@ import {
   normalizePdfBlueprint,
   buildAiStudioPdfDoc,
   buildBlueprintFromChatText,
+  buildLocalStrategistContingencyReply,
+  buildLocalPdfBlueprintContingency,
+  buildLocalSvgIconsContingency,
   DEFAULT_MANUAL_PDF_BLUEPRINT,
 } from './aiStudioFreeTools';
 
@@ -86,4 +89,32 @@ Recorrência mensal previsível.
   assert.equal(bp.sections.length, 2);
   assert.equal(bp.sections[0].bullets.length, 2);
   assert.equal(bp.sections[1].bullets.length, 2);
+});
+
+test('local 429 quota contingency builders return structured answers, PDF blueprints, and sanitized SVG icons', () => {
+  const reply = buildLocalStrategistContingencyReply({
+    question: 'Como monetizar revendas?',
+    mode: 'monetizacao',
+  });
+  assert.ok(reply.includes('Modo de Contingência Local Ativo'));
+  assert.ok(reply.includes('Plano Prático de Monetização'));
+
+  const bp = buildLocalPdfBlueprintContingency({
+    topic: 'Apresentação para revendas de caminhões',
+    audience: 'Lojistas de pesados',
+    format: 'mobile',
+    accentColor: '#0f766e',
+  });
+  assert.equal(bp.badge, 'APRESENTAÇÃO MOBILE');
+  assert.equal(bp.accentColor, '#0f766e');
+  assert.ok(bp.sections.length >= 3);
+
+  const icons = buildLocalSvgIconsContingency({
+    concept: 'Caminhão Pesado',
+    style: 'gradiente-3d',
+    primaryColor: '#1d4ed8',
+    secondaryColor: '#0ea5e9',
+  });
+  assert.equal(icons.length, 3);
+  assert.ok(icons.every((ic) => ic.svg.startsWith('<svg') && ic.svg.endsWith('</svg>')));
 });

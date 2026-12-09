@@ -29,7 +29,7 @@ export const CategoryRow: React.FC = memo(() => {
     <div className="bg-white dark:bg-transparent border-b border-slate-100/90 dark:border-transparent transition-colors duration-150">
       <div className="site-container pt-3.5 sm:pt-4 pb-2.5 sm:pb-3.5">
         <div className="cat-glass-tray">
-          <div className="flex items-center justify-start sm:justify-center overflow-x-auto no-scrollbar snap-x snap-mandatory gap-3.5 sm:gap-5 lg:gap-7 px-1 py-1.5">
+          <div className="flex items-start justify-start sm:justify-center overflow-x-auto no-scrollbar snap-x snap-mandatory gap-4 sm:gap-6 lg:gap-8 px-2 py-2">
             {CATEGORY_ITEMS.map((cat) => {
               const Icon = cat.icon;
               return (
@@ -41,12 +41,14 @@ export const CategoryRow: React.FC = memo(() => {
                   onClick={() => navigate(cat.path)}
                   onPointerEnter={() => prefetch(cat.path)}
                   onFocus={() => prefetch(cat.path)}
-                  className="btn-modern-icon shrink-0 snap-start w-12 h-12 sm:w-14 sm:h-14 lg:w-15 lg:h-15 flex items-center justify-center rounded-2xl bg-transparent hover:bg-transparent border-0 shadow-none text-slate-900 dark:text-white group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1877f2]"
+                  className="btn-modern-icon shrink-0 snap-start min-w-[74px] sm:min-w-[88px] lg:min-w-[96px] py-1.5 px-1.5 flex flex-col items-center justify-center gap-1.5 rounded-2xl bg-transparent hover:bg-transparent border-0 shadow-none text-slate-900 dark:text-white group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1877f2]"
                 >
-                  <span className="icon-3d-stage w-11 h-11 sm:w-13 sm:h-13 lg:w-14 lg:h-14 relative z-10">
-                    <Icon className="w-11 h-11 sm:w-13 sm:h-13 lg:w-14 lg:h-14" />
+                  <span className="icon-3d-stage w-14 h-14 sm:w-16 sm:h-16 lg:w-18 lg:h-18 relative z-10 transition-transform duration-200 group-hover:scale-105">
+                    <Icon className="w-14 h-14 sm:w-16 sm:h-16 lg:w-18 lg:h-18" />
                   </span>
-                  <span className="sr-only">{cat.label}</span>
+                  <span className="text-[11px] sm:text-xs font-extrabold tracking-tight text-slate-800 dark:text-slate-100 group-hover:text-[#1d4ed8] dark:group-hover:text-[#fde047] leading-tight text-center whitespace-nowrap">
+                    {cat.label}
+                  </span>
                 </button>
               );
             })}

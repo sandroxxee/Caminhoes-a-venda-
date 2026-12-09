@@ -17,6 +17,12 @@ import {
   X,
   AlertTriangle,
   Briefcase,
+  Bell,
+  BellRing,
+  BellOff,
+  Volume2,
+  VolumeX,
+  CheckCircle2,
 } from 'lucide-react';
 import {
   COMMERCIAL_QUICK_REPLIES,
@@ -26,6 +32,15 @@ import {
   getTruckMessageStatsMap,
   resolveConversationCounterpartId,
 } from '../utils/savedSearchAndChat';
+import {
+  getBrowserNotificationPermission,
+  requestBrowserNotificationPermission,
+  getChatNotificationPreferences,
+  setChatNotificationPreferences,
+  triggerTestChatNotification,
+  playChatNotificationChime,
+  type BrowserNotificationStatus,
+} from '../utils/browserChatNotification';
 import { formatBRL } from '../utils/massBroadcast';
 
 const PartnerLeadsPanel = lazy(() =>
@@ -38,6 +53,8 @@ export const PanelMensagensPage: React.FC = () => {
     userRole,
     users,
     chatMessages,
+    activeChatTruckId,
+    setActiveChatTruckId,
     sendChatMessage,
     markConversationRead,
     markAllConversationsRead,
@@ -60,6 +77,14 @@ export const PanelMensagensPage: React.FC = () => {
   const canViewPartnerLeads =
     userRole === 'vendedor' || userRole === 'revenda' || userRole === 'admin';
   const [activeTab, setActiveTab] = useState<'chat' | 'partner_leads'>('chat');
+
+  const [notificationPermission, setNotificationPermission] = useState<BrowserNotificationStatus>(() =>
+    getBrowserNotificationPermission()
+  );
+  const [notificationPrefs, setNotificationPrefs] = useState(() =>
+    getChatNotificationPreferences()
+  );
+  const [isTestingNotification, setIsTestingNotification] = useState(false);
 
   const replyInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -99,15 +124,86 @@ export const PanelMensagensPage: React.FC = () => {
     });
   }, [trucks, messageStatsMap, onlyWithConversations, threadSearch, lastMessageByTruck]);
 
-  const [selectedTruckId, setSelectedTruckId] = useState<string>(
-    () => orderedThreads[0]?.id || trucks[0]?.id || ''
-  );
+  const getUrlConversationId = () => {
+    if (typeof window === 'undefined') return '';
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('conversa') || params.get('caminhao') || params.get('truck_id') || '';
+    } catch {
+      return '';
+    }
+  };
+
+  const [selectedTruckId, setSelectedTruckId] = useState<string>(() => {
+    const fromUrl = getUrlConversationId();
+    if (fromUrl) return fromUrl;
+    return orderedThreads[0]?.id || trucks[0]?.id || '';
+  });
+
+  // Sync with URL deep link if arrived from notification click or external link
+  useEffect(() => {
+    const fromUrl = getUrlConversationId();
+    if (fromUrl && trucks.some((t) => t.id === fromUrl) && fromUrl !== selectedTruckId) {
+      setSelectedTruckId(fromUrl);
+    }
+  }, [trucks]);
+
+  // Keep activeChatTruckId in AppContext synced so incoming notifications know the user is active in this thread
+  useEffect(() => {
+    setActiveChatTruckId(selectedTruckId || null);
+    return () => {
+      setActiveChatTruckId(null);
+    };
+  }, [selectedTruckId, setActiveChatTruckId]);
 
   useEffect(() => {
     if (orderedThreads.length > 0 && !orderedThreads.some((t) => t.id === selectedTruckId)) {
       setSelectedTruckId(orderedThreads[0].id);
     }
   }, [orderedThreads, selectedTruckId]);
+
+  const handleRequestNotificationPermission = async () => {
+    const status = await requestBrowserNotificationPermission();
+    setNotificationPermission(status);
+    if (status === 'granted') {
+      const next = setChatNotificationPreferences({ enabled: true });
+      setNotificationPrefs(next);
+      showToast('Notificações no navegador ativadas para novas mensagens!', 'success');
+    } else if (status === 'denied') {
+      showToast('Notificações bloqueadas nas configurações do seu navegador.', 'warning');
+    }
+  };
+
+  const handleToggleSound = () => {
+    const nextVal = !notificationPrefs.soundEnabled;
+    const next = setChatNotificationPreferences({ soundEnabled: nextVal });
+    setNotificationPrefs(next);
+    if (nextVal) {
+      playChatNotificationChime(0.25);
+      showToast('Som de aviso ativado (harmônico suave).', 'info');
+    } else {
+      showToast('Som de aviso desativado.', 'info');
+    }
+  };
+
+  const handleTestNotification = async () => {
+    setIsTestingNotification(true);
+    try {
+      const result = await triggerTestChatNotification((route) => navigate(route));
+      setNotificationPermission(result.status);
+      if (result.success) {
+        showToast('Notificação de teste disparada!', 'success');
+      } else if (result.status === 'denied') {
+        showToast('Notificação bloqueada no navegador. Permita nas configurações de privacidade.', 'error');
+      } else if (result.status === 'unsupported') {
+        showToast('Notificações nativas não são suportadas neste navegador.', 'warning');
+      } else {
+        showToast('Permissão pendente. Clique em "Ativar Notificações" para autorizar.', 'info');
+      }
+    } finally {
+      setIsTestingNotification(false);
+    }
+  };
 
   // Reset per-thread transient selection/confirmations when switching conversation
   useEffect(() => {
@@ -276,6 +372,111 @@ export const PanelMensagensPage: React.FC = () => {
           )}
         </div>
       </div>
+
+      {activeTab === 'chat' && (
+        <div
+          data-testid="chat-notification-settings-bar"
+          className="bg-white dark:bg-[#09132b] rounded-2xl border border-slate-200 dark:border-blue-500/25 p-4 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4"
+        >
+          <div className="flex items-start sm:items-center gap-3">
+            <div
+              className={`p-2.5 rounded-xl flex items-center justify-center shrink-0 ${
+                notificationPermission === 'granted'
+                  ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30'
+                  : notificationPermission === 'denied'
+                  ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-500/30'
+                  : 'bg-blue-50 dark:bg-blue-500/15 text-[#1877f2] dark:text-[#38bdf8] border border-blue-200 dark:border-blue-500/30'
+              }`}
+            >
+              {notificationPermission === 'granted' ? (
+                <BellRing className="w-5 h-5" />
+              ) : notificationPermission === 'denied' ? (
+                <BellOff className="w-5 h-5" />
+              ) : (
+                <Bell className="w-5 h-5" />
+              )}
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-black text-slate-900 dark:text-white">
+                  Notificações do Navegador em Segundo Plano
+                </span>
+                {notificationPermission === 'granted' && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">
+                    <CheckCircle2 className="w-3 h-3" /> Ativas
+                  </span>
+                )}
+                {notificationPermission === 'denied' && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300">
+                    Bloqueadas
+                  </span>
+                )}
+                {notificationPermission === 'default' && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300">
+                    Pendente
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                {notificationPermission === 'granted'
+                  ? 'Você receberá avisos sonoros e alertas nativos do navegador quando receber novas mensagens, mesmo com a aba minimizada ou fora do site.'
+                  : notificationPermission === 'denied'
+                  ? 'Notificações foram bloqueadas nas permissões do seu navegador. Clique no cadeado ao lado da URL para liberar alertas.'
+                  : 'Ative as notificações para ser alertado instantaneamente no computador ou celular sempre que um comprador ou revenda enviar uma mensagem.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 w-full md:w-auto shrink-0">
+            {notificationPermission !== 'granted' && (
+              <button
+                type="button"
+                data-testid="mensagens-request-notification-btn"
+                onClick={handleRequestNotificationPermission}
+                className="inline-flex items-center justify-center gap-1.5 bg-[#1877f2] hover:bg-[#166fe5] text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-xs cursor-pointer transition w-full sm:w-auto"
+              >
+                <Bell className="w-3.5 h-3.5" />
+                <span>Ativar Notificações</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              data-testid="mensagens-test-notification-btn"
+              disabled={isTestingNotification}
+              onClick={handleTestNotification}
+              className="inline-flex items-center justify-center gap-1.5 bg-slate-100 dark:bg-blue-950/60 hover:bg-slate-200 dark:hover:bg-blue-900/60 border border-slate-300 dark:border-blue-500/30 text-slate-800 dark:text-slate-200 px-3 py-2 rounded-xl text-xs font-bold cursor-pointer transition disabled:opacity-50"
+            >
+              <BellRing className="w-3.5 h-3.5 text-[#1877f2] dark:text-[#38bdf8]" />
+              <span>{isTestingNotification ? 'Testando...' : 'Testar Notificação'}</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="mensagens-toggle-sound-btn"
+              onClick={handleToggleSound}
+              title={notificationPrefs.soundEnabled ? 'Silenciar avisos sonoros' : 'Ativar avisos sonoros'}
+              className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                notificationPrefs.soundEnabled
+                  ? 'bg-slate-100 dark:bg-blue-950/60 border-slate-300 dark:border-blue-500/30 text-slate-800 dark:text-slate-200 hover:border-slate-400'
+                  : 'bg-slate-50 dark:bg-[#050c1d] border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500 line-through'
+              }`}
+            >
+              {notificationPrefs.soundEnabled ? (
+                <>
+                  <Volume2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span>Som Ativo</span>
+                </>
+              ) : (
+                <>
+                  <VolumeX className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Som Mudo</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      )}
 
       {canViewPartnerLeads && activeTab === 'partner_leads' ? (
         <Suspense

@@ -37,7 +37,7 @@ export const Navbar: React.FC<NavbarProps> = memo(({ onCollapse }) => {
       className="bg-white border-b border-slate-200/80 dark:bg-[#050d22] dark:border-blue-950/75 py-1.5 shadow-2xs dark:shadow-md transition-colors duration-150"
     >
       <div className="site-container">
-        <div className="flex items-center justify-start sm:justify-center gap-3 sm:gap-5 lg:gap-6 overflow-x-auto scrollbar-none py-1">
+        <div className="flex items-center justify-start sm:justify-center gap-3.5 sm:gap-6 lg:gap-7 overflow-x-auto scrollbar-none py-1.5">
           {NAV_CATEGORIES.map((cat) => {
             const Icon = cat.icon;
             const isActive =
@@ -56,14 +56,17 @@ export const Navbar: React.FC<NavbarProps> = memo(({ onCollapse }) => {
                 }}
                 onPointerEnter={() => prefetch(cat.path)}
                 onFocus={() => prefetch(cat.path)}
-                className={`btn-modern-icon relative flex items-center justify-center w-11 h-11 sm:w-13 sm:h-13 rounded-2xl bg-transparent hover:bg-transparent border-0 shadow-none group shrink-0 cursor-pointer transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1877f2] ${
+                className={`btn-modern-icon relative flex flex-col items-center justify-center gap-1 min-w-[68px] sm:min-w-[82px] py-1.5 px-1.5 rounded-2xl bg-transparent hover:bg-transparent border-0 shadow-none group shrink-0 cursor-pointer transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1877f2] ${
                   isActive
                     ? 'scale-105 text-[#1d4ed8] dark:text-[#fde047]'
                     : 'text-slate-800 dark:text-white'
                 }`}
               >
-                <span className="icon-3d-stage w-10 h-10 sm:w-12 sm:h-12 relative z-10">
-                  <Icon className="w-10 h-10 sm:w-12 sm:h-12" />
+                <span className="icon-3d-stage w-12 h-12 sm:w-14 sm:h-14 lg:w-16 lg:h-16 relative z-10 transition-transform duration-150 group-hover:scale-105">
+                  <Icon className="w-12 h-12 sm:w-14 sm:h-14 lg:w-16 lg:h-16" />
+                </span>
+                <span className="text-[11px] sm:text-xs font-extrabold tracking-tight leading-tight whitespace-nowrap">
+                  {cat.label}
                 </span>
                 {isActive && (
                   <span
@@ -71,7 +74,6 @@ export const Navbar: React.FC<NavbarProps> = memo(({ onCollapse }) => {
                     className="absolute bottom-0 left-2 right-2 h-[3px] rounded-full bg-gradient-to-r from-[#1d4ed8] via-[#38bdf8] to-[#1d4ed8] dark:from-[#38bdf8] dark:via-[#fde047] dark:to-[#38bdf8]"
                   />
                 )}
-                <span className="sr-only">{cat.label}</span>
               </button>
             );
           })}

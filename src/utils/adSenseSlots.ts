@@ -7,6 +7,7 @@ import type {
   CategoriaVeiculo,
   DirectSponsorBanner,
   DirectSponsorCategory,
+  DirectSponsorContentType,
   DirectSponsorMode,
   DirectSponsorPlacement,
   TruckItem,
@@ -60,6 +61,23 @@ export const DIRECT_SPONSOR_MODE_OPTIONS: ReadonlyArray<{
   },
 ];
 
+export const DIRECT_SPONSOR_CONTENT_TYPE_OPTIONS: ReadonlyArray<{
+  id: DirectSponsorContentType;
+  label: string;
+  description: string;
+}> = [
+  {
+    id: 'card_texto',
+    label: 'Card Completo (Texto + Botão + Thumbnail)',
+    description: 'Layout comercial com título, subtítulo, botão e imagem em miniatura.',
+  },
+  {
+    id: 'apenas_imagem',
+    label: 'Apenas Imagem (Banner Gráfico 100%)',
+    description: 'Exibe a arte gráfica completa em largura total (Photoshop, Canva, IA). Com ou sem link.',
+  },
+];
+
 export const ADSENSE_PLACEMENT_OPTIONS: ReadonlyArray<{
   id: AdSensePlacement;
   label: string;
@@ -96,6 +114,108 @@ export const ADSENSE_FORMAT_OPTIONS: ReadonlyArray<{
   { id: 'fluid', label: 'In-Feed Nativo (fluid)', description: 'Ideal entre listagens com layout-key.' },
   { id: 'horizontal', label: 'Banner Horizontal', description: 'Formato leaderboard 728x90 / 970x90.' },
   { id: 'rectangle', label: 'Retângulo Médio', description: 'Formato 336x280 / 300x250 responsivo.' },
+];
+
+export interface MarketingBannerPreset {
+  id: string;
+  badge: string;
+  nomeAnunciante: string;
+  categoria: DirectSponsorCategory;
+  titulo: string;
+  subtitulo: string;
+  ctaTexto: string;
+  destinoUrl: string;
+  imagemUrl: string;
+  temaCor: DirectSponsorBanner['temaCor'];
+  tipoConteudo?: DirectSponsorContentType;
+  recomendacaoUso: string;
+}
+
+export const ANUNCIE_AQUI_MARKETING_PRESETS: ReadonlyArray<MarketingBannerPreset> = [
+  {
+    id: 'preset-anuncie-frotas',
+    badge: 'Mais Popular · Frotistas',
+    nomeAnunciante: 'Caminhões à Venda · Espaço Comercial',
+    categoria: 'revenda',
+    titulo: 'Anuncie Sua Marca Aqui · Alcance Mais de 50 Mil Compradores de Pesados',
+    subtitulo: 'A maior vitrine do transporte rodoviário. Destaque sua revenda, concessionária ou transportadora para quem decide a compra.',
+    ctaTexto: 'Anunciar Minha Empresa',
+    destinoUrl: '/contato',
+    imagemUrl: '/assets/banners/anuncie_aqui_frotas.jpg',
+    temaCor: 'azul',
+    tipoConteudo: 'card_texto',
+    recomendacaoUso: 'Ideal para monetizar espaços vazios e atrair novos anunciantes e revendas parceiras.',
+  },
+  {
+    id: 'preset-whatsapp-grupo-vip',
+    badge: 'Comunidade · Grupo WhatsApp',
+    nomeAnunciante: 'Grupo VIP de Ofertas & Repasse',
+    categoria: 'revenda',
+    titulo: 'Participe do Maior Grupo no WhatsApp de Ofertas e Repasse de Pesados',
+    subtitulo: 'Receba caminhões, carretas e cavalos mecânicos com preço de oportunidade direto no seu WhatsApp.',
+    ctaTexto: 'Entrar no Grupo WhatsApp',
+    destinoUrl: 'https://chat.whatsapp.com/GExemploCaminhoesPesados',
+    imagemUrl: '/assets/banners/anuncie_aqui_frotas.jpg',
+    temaCor: 'verde',
+    tipoConteudo: 'card_texto',
+    recomendacaoUso: 'Gera leads imediatos ao canalizar motoristas e compradores para seu grupo ou canal no WhatsApp.',
+  },
+  {
+    id: 'preset-banner-grafico-imagem',
+    badge: 'Banner 100% Imagem · Full Width',
+    nomeAnunciante: 'Arte Gráfica Promocional',
+    categoria: 'outro',
+    titulo: 'Banner Publicitário Gráfico (Apenas Imagem)',
+    subtitulo: '',
+    ctaTexto: 'Acessar Link',
+    destinoUrl: 'https://wa.me/5511999999999?text=Ola,%20vi%20o%20banner%20no%20portal%20Caminhoes%20a%20Venda',
+    imagemUrl: '/assets/banners/anuncie_aqui_pecas.jpg',
+    temaCor: 'azul',
+    tipoConteudo: 'apenas_imagem',
+    recomendacaoUso: 'Exibe a arte completa em tela cheia sem textos por cima. Ideal para artes feitas no Canva, Photoshop ou IA com link direto para WhatsApp ou site parceiro.',
+  },
+  {
+    id: 'preset-financiamento-pesado',
+    badge: 'Crédito & Financiamento',
+    nomeAnunciante: 'Crédito Pesado · Financiamentos',
+    categoria: 'financiadora',
+    titulo: 'Financiamento de Caminhões com 1ª Parcela em até 90 Dias',
+    subtitulo: 'Condições especiais para motoristas autônomos e frotistas. Simule sem burocracia com as menores taxas do mercado.',
+    ctaTexto: 'Simular Financiamento',
+    destinoUrl: '/contato',
+    imagemUrl: '/assets/banners/anuncie_aqui_financiamento.jpg',
+    temaCor: 'verde',
+    tipoConteudo: 'card_texto',
+    recomendacaoUso: 'Excelente para parcerias com bancos, cooperativas de crédito e correspondentes bancários.',
+  },
+  {
+    id: 'preset-pecas-implementos',
+    badge: 'Peças & Oficinas',
+    nomeAnunciante: 'Rede Diesel Peças & Implementos',
+    categoria: 'pecas_servicos',
+    titulo: 'Peças Genuínas, Implementos e Pneus com Entrega para Todo o País',
+    subtitulo: 'A maior rede de peças pesadas, semi-reboques e manutenção com garantia de fábrica e entrega rápida.',
+    ctaTexto: 'Conferir Catálogo',
+    destinoUrl: '/caminhoes?categoria=pecas',
+    imagemUrl: '/assets/banners/anuncie_aqui_pecas.jpg',
+    temaCor: 'escuro',
+    tipoConteudo: 'card_texto',
+    recomendacaoUso: 'Perfeito para distribuidoras de autopeças, recapagens de pneus e fabricantes de implementos.',
+  },
+  {
+    id: 'preset-consorcio-rodoviario',
+    badge: 'Consórcio & Frotas',
+    nomeAnunciante: 'Consórcio Nacional Rodoviário',
+    categoria: 'consorcio',
+    titulo: 'Cartas de Crédito Contempladas para Renovar sua Frota sem Juros',
+    subtitulo: 'Planeje a compra do cavalo mecânico ou carreta com parcelas reduzidas e suporte de especialistas.',
+    ctaTexto: 'Consultar Cartas',
+    destinoUrl: '/contato',
+    imagemUrl: '/assets/banners/anuncie_aqui_financiamento.jpg',
+    temaCor: 'dourado',
+    tipoConteudo: 'card_texto',
+    recomendacaoUso: 'Gera alto interesse entre motoristas autônomos e pequenas frotas buscando expansão.',
+  },
 ];
 
 export const DEFAULT_ADSENSE_SETTINGS: AdSenseSettings = {
@@ -372,18 +492,64 @@ const VALID_SPONSOR_THEMES = new Set<DirectSponsorBanner['temaCor']>([
   'escuro',
 ]);
 
+export function isWhatsAppUrl(url?: string): boolean {
+  if (!url) return false;
+  const trimmed = url.trim().toLowerCase();
+  return (
+    trimmed.includes('chat.whatsapp.com') ||
+    trimmed.includes('wa.me') ||
+    trimmed.includes('api.whatsapp.com') ||
+    trimmed.startsWith('whatsapp://')
+  );
+}
+
+export function isWhatsAppGroupUrl(url?: string): boolean {
+  if (!url) return false;
+  const trimmed = url.trim().toLowerCase();
+  return trimmed.includes('chat.whatsapp.com');
+}
+
+export type SponsorLinkClassification =
+  | 'whatsapp_group'
+  | 'whatsapp_direct'
+  | 'external'
+  | 'internal'
+  | 'none';
+
+export function classifyDestinationUrl(url?: string): SponsorLinkClassification {
+  if (!url || !url.trim()) return 'none';
+  const trimmed = url.trim().toLowerCase();
+  if (trimmed.includes('chat.whatsapp.com')) return 'whatsapp_group';
+  if (
+    trimmed.includes('wa.me') ||
+    trimmed.includes('api.whatsapp.com') ||
+    trimmed.startsWith('whatsapp://')
+  ) {
+    return 'whatsapp_direct';
+  }
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return 'internal';
+  return 'external';
+}
+
 export function sanitizeSponsorDestinationUrl(
-  raw: unknown
+  raw: unknown,
+  allowEmpty = false
 ): { ok: true; url: string } | { ok: false; error: string } {
+  if (raw === undefined || raw === null) {
+    if (allowEmpty) return { ok: true, url: '' };
+    return { ok: false, error: 'Informe o link de destino do patrocinador.' };
+  }
   if (typeof raw !== 'string') {
+    if (allowEmpty) return { ok: true, url: '' };
     return { ok: false, error: 'Informe o link de destino do patrocinador.' };
   }
   const trimmed = raw.trim();
   if (!trimmed) {
+    if (allowEmpty) return { ok: true, url: '' };
     return { ok: false, error: 'Informe o link de destino do patrocinador.' };
   }
-  if (trimmed.length > 400) {
-    return { ok: false, error: 'Link de destino muito longo (máximo 400 caracteres).' };
+  if (trimmed.length > 500) {
+    return { ok: false, error: 'Link de destino muito longo (máximo 500 caracteres).' };
   }
 
   const lower = trimmed.toLowerCase();
@@ -394,11 +560,19 @@ export function sanitizeSponsorDestinationUrl(
     lower.startsWith('file:') ||
     lower.startsWith('blob:')
   ) {
-    return { ok: false, error: 'Protocolo de link não permitido. Use https:// ou rota interna (/...).' };
+    return {
+      ok: false,
+      error: 'Protocolo de link não permitido. Use https://, link do WhatsApp ou rota interna (/...).',
+    };
   }
 
   // Allow safe internal portal routes
   if (trimmed.startsWith('/') && !trimmed.startsWith('//') && !trimmed.includes('\\')) {
+    return { ok: true, url: trimmed };
+  }
+
+  // Direct whatsapp:// protocol if used by app
+  if (lower.startsWith('whatsapp://')) {
     return { ok: true, url: trimmed };
   }
 
@@ -470,14 +644,32 @@ export function validateDirectSponsorBanner(
       ? obj.id.trim()
       : `sponsor-${Date.now()}-${fallbackIndex + 1}`;
 
+  const tipoConteudo: DirectSponsorContentType =
+    obj.tipoConteudo === 'apenas_imagem' ? 'apenas_imagem' : 'card_texto';
+
   const nomeAnunciante =
     typeof obj.nomeAnunciante === 'string' ? obj.nomeAnunciante.trim().slice(0, 80) : '';
   if (nomeAnunciante.length < 2) {
     return { ok: false, error: 'Informe o nome do anunciante/parceiro (mínimo 2 caracteres).' };
   }
 
-  const titulo = typeof obj.titulo === 'string' ? obj.titulo.trim().slice(0, 110) : '';
-  if (titulo.length < 4) {
+  const imgCheck = sanitizeSponsorImageUrl(obj.imagemUrl);
+  if (!imgCheck.ok) {
+    return imgCheck;
+  }
+  if (tipoConteudo === 'apenas_imagem' && !imgCheck.url) {
+    return {
+      ok: false,
+      error: 'Para criar um banner no modo "Apenas Imagem", selecione ou envie a imagem da arte publicitária.',
+    };
+  }
+
+  let titulo = typeof obj.titulo === 'string' ? obj.titulo.trim().slice(0, 110) : '';
+  if (tipoConteudo === 'apenas_imagem') {
+    if (!titulo) {
+      titulo = nomeAnunciante || 'Banner Promocional';
+    }
+  } else if (titulo.length < 4) {
     return { ok: false, error: 'Informe um título chamativo para o banner (mínimo 4 caracteres).' };
   }
 
@@ -487,16 +679,13 @@ export function validateDirectSponsorBanner(
       : undefined;
 
   const ctaRaw = typeof obj.ctaTexto === 'string' ? obj.ctaTexto.trim().slice(0, 32) : '';
-  const ctaTexto = ctaRaw || 'Saiba Mais';
+  const ctaTexto = ctaRaw || (tipoConteudo === 'apenas_imagem' ? 'Acessar' : 'Saiba Mais');
 
-  const destCheck = sanitizeSponsorDestinationUrl(obj.destinoUrl);
+  const allowEmptyDest =
+    tipoConteudo === 'apenas_imagem' && (!obj.destinoUrl || String(obj.destinoUrl).trim() === '');
+  const destCheck = sanitizeSponsorDestinationUrl(obj.destinoUrl, allowEmptyDest);
   if (!destCheck.ok) {
     return destCheck;
-  }
-
-  const imgCheck = sanitizeSponsorImageUrl(obj.imagemUrl);
-  if (!imgCheck.ok) {
-    return imgCheck;
   }
 
   const categoria = VALID_SPONSOR_CATEGORIES.has(obj.categoria as DirectSponsorCategory)
@@ -552,6 +741,7 @@ export function validateDirectSponsorBanner(
       modoExibicao,
       prioridade: clampInteger(obj.prioridade, 1, 99, fallbackIndex + 1),
       temaCor,
+      tipoConteudo,
       ativo: Boolean(obj.ativo),
       categoriasAlvo,
       precoMin: priceRange.precoMin,

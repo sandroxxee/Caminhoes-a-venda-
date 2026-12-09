@@ -125,6 +125,10 @@ import {
   type ChatPreviewSyncBridge,
 } from '../utils/browserPreviewSync';
 import {
+  dispatchBrowserChatNotification,
+  isConversationTabActive,
+} from '../utils/browserChatNotification';
+import {
   fetchBroadcastState,
   fetchPublicGlobalBanner,
   persistCampaignApi,
@@ -348,6 +352,8 @@ interface AppContextType {
   saveSearch: (termo: string, filtros: any) => void;
   removeSavedSearch: (id: string) => void;
   chatMessages: ChatMessage[];
+  activeChatTruckId: string | null;
+  setActiveChatTruckId: (truckId: string | null) => void;
   sendChatMessage: (truckId: string, receiverId: string, mensagem: string) => void;
   markConversationRead: (truckId: string) => void;
   markAllConversationsRead: () => void;
@@ -543,6 +549,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       STORAGE_LIMITS.chatMessages
     )
   );
+  const [activeChatTruckId, setActiveChatTruckId] = useState<string | null>(null);
+  const activeChatTruckIdRef = useRef<string | null>(null);
+  activeChatTruckIdRef.current = activeChatTruckId;
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(() =>
     pruneBoundedList(
       safeStorageRead(storage, 'cv_audit_logs', [
@@ -1920,6 +1929,55 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [recordAudit, showToast]
   );
 
+  const initialChatProcessedRef = useRef(false);
+  const notifiedChatMsgIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!currentUser) {
+      notifiedChatMsgIdsRef.current.clear();
+      initialChatProcessedRef.current = false;
+      return;
+    }
+
+    if (!initialChatProcessedRef.current) {
+      for (const msg of chatMessages) {
+        if (msg.receiver_id === currentUser.id && !msg.lida) {
+          notifiedChatMsgIdsRef.current.add(msg.id);
+        }
+      }
+      initialChatProcessedRef.current = true;
+      return;
+    }
+
+    for (const msg of chatMessages) {
+      if (
+        msg.receiver_id === currentUser.id &&
+        !msg.lida &&
+        !notifiedChatMsgIdsRef.current.has(msg.id)
+      ) {
+        notifiedChatMsgIdsRef.current.add(msg.id);
+
+        if (isConversationTabActive(activeChatTruckIdRef.current, msg.truck_id)) {
+          continue;
+        }
+
+        const sender = usersRef.current.find((u) => u.id === msg.sender_id);
+        const matchedTruck = trucksRef.current.find((t) => t.id === msg.truck_id);
+
+        void dispatchBrowserChatNotification({
+          messageId: msg.id,
+          senderName: sender?.nome || 'Comprador Interessado',
+          truckTitle: matchedTruck?.titulo,
+          truckId: msg.truck_id,
+          messageText: msg.mensagem,
+          onNavigate: (route) => {
+            navigate(route);
+          },
+        });
+      }
+    }
+  }, [chatMessages, currentUser, navigate]);
+
   const runListingMutationWithDevRetry = useCallback(
     async (
       exec: () => Promise<ListingMutationResult>
@@ -2856,6 +2914,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       saveSearch,
       removeSavedSearch,
       chatMessages,
+      activeChatTruckId,
+      setActiveChatTruckId,
       sendChatMessage,
       markConversationRead,
       markAllConversationsRead,
@@ -2952,6 +3012,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       saveSearch,
       removeSavedSearch,
       chatMessages,
+      activeChatTruckId,
+      setActiveChatTruckId,
       sendChatMessage,
       markConversationRead,
       markAllConversationsRead,

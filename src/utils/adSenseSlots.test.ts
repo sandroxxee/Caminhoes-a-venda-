@@ -5,11 +5,14 @@ import {
   buildAdSenseScriptUrl,
   buildListingsFeedWithAds,
   canRenderSlot,
+  classifyDestinationUrl,
   generateAdsTxtSnippet,
   getActiveSlotsByPlacement,
   isTruckVipAdFree,
   isValidAdSlotId,
   isValidPublisherId,
+  isWhatsAppGroupUrl,
+  isWhatsAppUrl,
   normalizePublisherId,
   selectDirectSponsorForSlot,
   validateAdSenseSettings,
@@ -362,5 +365,67 @@ describe('adSenseSlots utilities', () => {
     const mockItems = Array.from({ length: 8 }, (_, idx) => ({ id: `t-${idx + 1}` }));
     const vipFeed = buildListingsFeedWithAds(mockItems, settings, { isVipAdFree: true });
     assert.equal(vipFeed.every((entry) => entry.type === 'item'), true);
+  });
+
+  it('validates pure image banners ("apenas_imagem") and WhatsApp group / external site links', () => {
+    // 1. Pure image banner with NO link (display only)
+    const pureImageNoLink = validateDirectSponsorBanner({
+      nomeAnunciante: 'Banner Institucional',
+      imagemUrl: '/assets/banners/anuncie_aqui_frotas.jpg',
+      tipoConteudo: 'apenas_imagem',
+      destinoUrl: '',
+      ativo: true,
+    });
+    assert.equal(pureImageNoLink.ok, true);
+    if (pureImageNoLink.ok) {
+      assert.equal(pureImageNoLink.value.tipoConteudo, 'apenas_imagem');
+      assert.equal(pureImageNoLink.value.destinoUrl, '');
+      assert.equal(pureImageNoLink.value.titulo, 'Banner Institucional');
+    }
+
+    // 2. Pure image banner requiring an image
+    const pureImageMissingUrl = validateDirectSponsorBanner({
+      nomeAnunciante: 'Sem Imagem',
+      tipoConteudo: 'apenas_imagem',
+      ativo: true,
+    });
+    assert.equal(pureImageMissingUrl.ok, false);
+
+    // 3. WhatsApp group link
+    const waGroupBanner = validateDirectSponsorBanner({
+      nomeAnunciante: 'Grupo de Ofertas VIP',
+      titulo: 'Receba caminhões com preço de repasse',
+      destinoUrl: 'chat.whatsapp.com/GHY789ExemploGrupo',
+      tipoConteudo: 'card_texto',
+      ativo: true,
+    });
+    assert.equal(waGroupBanner.ok, true);
+    if (waGroupBanner.ok) {
+      assert.equal(
+        waGroupBanner.value.destinoUrl,
+        'https://chat.whatsapp.com/GHY789ExemploGrupo'
+      );
+      assert.equal(isWhatsAppUrl(waGroupBanner.value.destinoUrl), true);
+      assert.equal(isWhatsAppGroupUrl(waGroupBanner.value.destinoUrl), true);
+      assert.equal(classifyDestinationUrl(waGroupBanner.value.destinoUrl), 'whatsapp_group');
+    }
+
+    // 4. WhatsApp direct link (wa.me)
+    const waDirectUrl = 'https://wa.me/5511999999999?text=Ola';
+    assert.equal(isWhatsAppUrl(waDirectUrl), true);
+    assert.equal(isWhatsAppGroupUrl(waDirectUrl), false);
+    assert.equal(classifyDestinationUrl(waDirectUrl), 'whatsapp_direct');
+
+    // 5. External site link
+    const externalUrl = 'https://lojadocaminhoneiro.com.br/pecas';
+    assert.equal(isWhatsAppUrl(externalUrl), false);
+    assert.equal(classifyDestinationUrl(externalUrl), 'external');
+
+    // 6. Internal portal route
+    const internalUrl = '/caminhoes?categoria=carretas';
+    assert.equal(classifyDestinationUrl(internalUrl), 'internal');
+
+    // 7. Empty destination
+    assert.equal(classifyDestinationUrl(''), 'none');
   });
 });

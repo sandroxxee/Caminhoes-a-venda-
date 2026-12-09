@@ -304,6 +304,8 @@ export type DirectSponsorPlacement = AdSensePlacement | 'all';
 
 export type DirectSponsorMode = 'fallback_only' | 'priority_direct';
 
+export type DirectSponsorContentType = 'card_texto' | 'apenas_imagem';
+
 export interface DirectSponsorBanner {
   id: string;
   nomeAnunciante: string;
@@ -318,6 +320,7 @@ export interface DirectSponsorBanner {
   prioridade: number;
   temaCor: 'azul' | 'verde' | 'dourado' | 'escuro';
   ativo: boolean;
+  tipoConteudo?: DirectSponsorContentType;
   categoriasAlvo?: CategoriaVeiculo[];
   precoMin?: number;
   precoMax?: number;

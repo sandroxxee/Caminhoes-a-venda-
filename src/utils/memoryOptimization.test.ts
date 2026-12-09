@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  PHOTO_COMPRESSION_PRESETS,
   computeCompressedSize,
+  computeSavingsPercent,
+  estimateDataUrlBytes,
+  formatByteSize,
+  getPhotoCompressionPreset,
   pruneBoundedList,
   safeStorageRead,
   safeStorageWrite,
@@ -12,6 +17,24 @@ test('computeCompressedSize preserves aspect ratio and avoids upscaling', () => 
   assert.deepEqual(computeCompressedSize(4000, 3000, 1200), { width: 1200, height: 900 });
   assert.deepEqual(computeCompressedSize(1800, 2400, 1200), { width: 900, height: 1200 });
   assert.deepEqual(computeCompressedSize(800, 600, 1200), { width: 800, height: 600 });
+});
+
+test('getPhotoCompressionPreset returns configured presets and defaults to equilibrado', () => {
+  assert.equal(PHOTO_COMPRESSION_PRESETS.length, 3);
+  assert.equal(getPhotoCompressionPreset('rapido').maxDimension, 960);
+  assert.equal(getPhotoCompressionPreset('equilibrado').maxDimension, 1280);
+  assert.equal(getPhotoCompressionPreset('hd').maxDimension, 1600);
+});
+
+test('estimateDataUrlBytes, formatByteSize, and computeSavingsPercent calculate accurate metrics', () => {
+  const sampleBase64 = Buffer.alloc(1200, 0x41).toString('base64');
+  const dataUrl = `data:image/jpeg;base64,${sampleBase64}`;
+  assert.equal(estimateDataUrlBytes(dataUrl), 1200);
+  assert.equal(formatByteSize(512), '512 B');
+  assert.equal(formatByteSize(153600), '150 KB');
+  assert.equal(formatByteSize(2 * 1024 * 1024), '2,00 MB');
+  assert.equal(computeSavingsPercent(1000, 250), 75);
+  assert.equal(computeSavingsPercent(250, 400), 0);
 });
 
 test('pruneBoundedList caps long lists without mutating original array', () => {

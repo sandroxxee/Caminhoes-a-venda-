@@ -19,6 +19,10 @@ import {
   sanitizeSvgMarkup,
   normalizePdfBlueprint,
   normalizeHexColor,
+  buildLocalStrategistContingencyReply,
+  buildLocalPdfBlueprintContingency,
+  buildLocalSvgIconsContingency,
+  type AssistantSpecialistMode,
 } from './src/utils/aiStudioFreeTools';
 import {
   parseValidatedImageDataUrl,
@@ -43,13 +47,20 @@ import {
   buildFacebookExportFilename,
 } from './src/utils/facebookVideoExport';
 import { validateSocialCopyAiRequest } from './src/utils/smartShare';
-import { validatePromoKitAiRequest } from './src/utils/promoKit';
+import {
+  validatePromoKitAiRequest,
+  buildLocalPromoKitCaptions,
+} from './src/utils/promoKit';
 import { validateCreativeStudioAiRequest } from './src/utils/socialCreativeStudio';
 import {
   validatePaidAdsCampaignRequest,
   normalizePaidAdsAiResponse,
+  buildInstantPaidAdsPack,
 } from './src/utils/paidAdsIntelligence';
-import { sanitizeExtractedListingFields } from './src/utils/listingDescriptionParser';
+import {
+  sanitizeExtractedListingFields,
+  parseListingDescription,
+} from './src/utils/listingDescriptionParser';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
   DEFAULT_PROFILE_TABLE_CANDIDATES,
@@ -207,6 +218,10 @@ function createAiClientForKey(apiKey: string) {
 }
 
 function getAiClient() {
+  const candidates = videoAccountPool.getCandidateOrder();
+  if (candidates.length > 0) {
+    return createAiClientForKey(candidates[0].apiKey);
+  }
   const apiKey = process.env.GEMINI_API_KEY || '';
   if (!apiKey) return null;
   return createAiClientForKey(apiKey);
@@ -216,6 +231,53 @@ const videoAccountPool = new VideoAccountPool(
   loadGeminiAccountsFromEnv(process.env),
   'round-robin'
 );
+
+function isGeminiQuotaExhaustedError(error: any): boolean {
+  const status = Number(error?.status || error?.statusCode || 0);
+  const msg = String(error?.message || '').toLowerCase();
+  return (
+    status === 429 ||
+    msg.includes('resource_exhausted') ||
+    msg.includes('exceeded your current quota') ||
+    msg.includes('rate limit')
+  );
+}
+
+async function executeWithGeminiPool<T>(
+  operationLabel: string,
+  fn: (ai: GoogleGenAI, accountLabel: string) => Promise<T>
+): Promise<{ result: T; accountLabel: string }> {
+  const candidates = videoAccountPool.getCandidateOrder();
+  if (candidates.length === 0) {
+    const fallbackClient = getAiClient();
+    if (!fallbackClient) {
+      const missingErr: any = new Error('GEMINI_API_KEY não configurada no servidor.');
+      missingErr.status = 400;
+      missingErr.requiresApiKey = true;
+      throw missingErr;
+    }
+    const result = await fn(fallbackClient, 'Chave Padrão');
+    return { result, accountLabel: 'Chave Padrão' };
+  }
+
+  let lastError: any = null;
+  for (const acc of candidates) {
+    try {
+      const client = createAiClientForKey(acc.apiKey);
+      const result = await fn(client, acc.label);
+      videoAccountPool.recordSuccess(acc.id, `${operationLabel} concluído`);
+      return { result, accountLabel: acc.label };
+    } catch (err: any) {
+      lastError = err;
+      const status = Number(err?.status || err?.statusCode || 500);
+      const classification = videoAccountPool.recordFailure(acc.id, status, err?.message);
+      if (!classification.retryNextAccount) {
+        break;
+      }
+    }
+  }
+  throw lastError;
+}
 
 interface ServerSupabaseConfig {
   configured: boolean;
@@ -952,20 +1014,34 @@ async function startServer() {
         });
       }
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: `Escreva uma descrição comercial profissional, clara e objetiva para um anúncio de veículo pesado publicado por terceiro no Brasil com base APENAS nestas informações fornecidas pelo anunciante: ${promptText}. Regra obrigatória: NÃO invente revisões, estado de pneus, único dono, documentação em dia, garantia ou propriedade pela plataforma; mencione apenas fatos informados e convide o interessado a conferir pessoalmente com o anunciante.`,
-      });
+      const { result: response } = await executeWithGeminiPool('Descrição Gemini', (client) =>
+        client.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: `Escreva uma descrição comercial profissional, clara e objetiva para um anúncio de veículo pesado publicado por terceiro no Brasil com base APENAS nestas informações fornecidas pelo anunciante: ${promptText}. Regra obrigatória: NÃO invente revisões, estado de pneus, único dono, documentação em dia, garantia ou propriedade pela plataforma; mencione apenas fatos informados e convide o interessado a conferir pessoalmente com o anunciante.`,
+        })
+      );
 
       return res.json({ text: response.text || 'Veículo anunciado para consulta e negociação direta com o anunciante.' });
     } catch (error: any) {
-      console.error('Erro ao gerar descrição com Gemini:', error);
+      const isQuota = isGeminiQuotaExhaustedError(error);
       recordGeminiDiagnostic({
         err: error,
         route: '/api/gemini/description',
         model: 'gemini-4-hydrogen',
-        httpStatus: 500,
+        httpStatus: isQuota ? 429 : 500,
       });
+      if (isQuota) {
+        console.warn('[Gemini Description] Cota temporária 429 atingida — servindo descrição comercial local.');
+        const rawSummary = typeof req.body?.promptText === 'string' ? req.body.promptText.trim() : '';
+        return res.json({
+          text: rawSummary
+            ? `${rawSummary}. Veículo anunciado para consulta e negociação direta com o anunciante. Agende visita presencial para conferir estado mecânico, documentação e condições comerciais.`
+            : 'Veículo anunciado para consulta e negociação direta com o anunciante. Agende visita presencial para conferir estado mecânico, documentação e condições comerciais.',
+          model: 'motor-local-contingencia',
+          quotaFallback: true,
+        });
+      }
+      console.warn('[Gemini Description] Falha:', error?.message || 500);
       return res.status(500).json({
         error: error?.message || 'Erro ao gerar descrição com Gemini.',
         text: 'Veículo anunciado para consulta direta com o anunciante. Confirme disponibilidade, documentação e condições pessoalmente.',
@@ -996,37 +1072,39 @@ async function startServer() {
         });
       }
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: `Extraia os dados estruturados do anúncio brasileiro de veículo pesado abaixo. Preencha apenas os campos claramente presentes ou fortemente implícitos no texto; omita ou deixe vazio o que não constar.\n\nDESCRIÇÃO:\n${description}`,
-        config: {
-          systemInstruction:
-            'Você é um especialista em classificação de anúncios de caminhões, carretas, implementos, máquinas pesadas e peças no Brasil. Normalize marcas (ex: MB -> Mercedes-Benz, VW -> Volkswagen), câmbios (I-Shift/Opticruise/PowerShift -> Automatizado), preços e quilometragem como números inteiros em reais/km, UF com 2 letras maiúsculas e WhatsApp somente dígitos com DDI 55 quando houver telefone.',
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              perfil: {
-                type: Type.STRING,
-                description: 'Um de: caminhoes, carretas, implementos, maquinas, pecas',
+      const { result: response } = await executeWithGeminiPool('Extração de Anúncio', (client) =>
+        client.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: `Extraia os dados estruturados do anúncio brasileiro de veículo pesado abaixo. Preencha apenas os campos claramente presentes ou fortemente implícitos no texto; omita ou deixe vazio o que não constar.\n\nDESCRIÇÃO:\n${description}`,
+          config: {
+            systemInstruction:
+              'Você é um especialista em classificação de anúncios de caminhões, carretas, implementos, máquinas pesadas e peças no Brasil. Normalize marcas (ex: MB -> Mercedes-Benz, VW -> Volkswagen), câmbios (I-Shift/Opticruise/PowerShift -> Automatizado), preços e quilometragem como números inteiros em reais/km, UF com 2 letras maiúsculas e WhatsApp somente dígitos com DDI 55 quando houver telefone.',
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                perfil: {
+                  type: Type.STRING,
+                  description: 'Um de: caminhoes, carretas, implementos, maquinas, pecas',
+                },
+                marca: { type: Type.STRING },
+                modelo: { type: Type.STRING },
+                anoFabricacao: { type: Type.INTEGER },
+                anoModelo: { type: Type.INTEGER },
+                preco: { type: Type.INTEGER },
+                quilometragem: { type: Type.INTEGER },
+                cidade: { type: Type.STRING },
+                estado: { type: Type.STRING, description: 'Sigla UF brasileira com 2 letras' },
+                carroceria: { type: Type.STRING },
+                tracao: { type: Type.STRING, description: 'Ex: 4x2, 6x2, 6x4, 8x2, 8x4, 4x4' },
+                cambio: { type: Type.STRING, description: 'Automático, Automatizado ou Manual' },
+                combustivel: { type: Type.STRING, description: 'Ex: Diesel S10, Diesel, Elétrico' },
+                whatsapp: { type: Type.STRING, description: 'Apenas dígitos com DDI 55' },
               },
-              marca: { type: Type.STRING },
-              modelo: { type: Type.STRING },
-              anoFabricacao: { type: Type.INTEGER },
-              anoModelo: { type: Type.INTEGER },
-              preco: { type: Type.INTEGER },
-              quilometragem: { type: Type.INTEGER },
-              cidade: { type: Type.STRING },
-              estado: { type: Type.STRING, description: 'Sigla UF brasileira com 2 letras' },
-              carroceria: { type: Type.STRING },
-              tracao: { type: Type.STRING, description: 'Ex: 4x2, 6x2, 6x4, 8x2, 8x4, 4x4' },
-              cambio: { type: Type.STRING, description: 'Automático, Automatizado ou Manual' },
-              combustivel: { type: Type.STRING, description: 'Ex: Diesel S10, Diesel, Elétrico' },
-              whatsapp: { type: Type.STRING, description: 'Apenas dígitos com DDI 55' },
             },
           },
-        },
-      });
+        })
+      );
 
       const rawJson = (response.text ?? '{}').trim();
       const parsed = JSON.parse(rawJson);
@@ -1041,13 +1119,26 @@ async function startServer() {
         fields,
       });
     } catch (error: any) {
-      console.error('Erro ao extrair dados do anúncio com Gemini:', error);
+      const isQuota = isGeminiQuotaExhaustedError(error);
       recordGeminiDiagnostic({
         err: error,
         route: '/api/gemini/extract-listing',
         model: 'gemini-4-hydrogen',
-        httpStatus: 500,
+        httpStatus: isQuota ? 429 : 500,
       });
+      if (isQuota) {
+        console.warn('[Gemini Extract Listing] Cota temporária 429 atingida — extraindo campos com o parser determinístico local.');
+        const description = typeof req.body?.description === 'string' ? req.body.description.trim() : '';
+        const localParsed = parseListingDescription(description);
+        return res.json({
+          ok: true,
+          source: 'motor-local-contingencia',
+          model: 'motor-local-contingencia',
+          quotaFallback: true,
+          fields: localParsed.fields,
+        });
+      }
+      console.warn('[Gemini Extract Listing] Falha:', error?.message || 500);
       return res.status(500).json({
         error: error?.message || 'Não foi possível extrair os dados com IA no momento.',
       });
@@ -1509,15 +1600,17 @@ async function startServer() {
       currentParts.push({ text: rawQuestion });
       contents.push({ role: 'user', parts: currentParts });
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents,
-        config: {
-          systemInstruction,
-          thinkingConfig: { thinkingLevel },
-          ...(useWebSearch ? { tools: [{ googleSearch: {} }] } : {}),
-        },
-      });
+      const { result: response } = await executeWithGeminiPool('Assistente Gemini', (client) =>
+        client.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents,
+          config: {
+            systemInstruction,
+            thinkingConfig: { thinkingLevel },
+            ...(useWebSearch ? { tools: [{ googleSearch: {} }] } : {}),
+          },
+        })
+      );
 
       const rawChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks;
       const sources: Array<{ title: string; uri: string }> = [];
@@ -1544,20 +1637,39 @@ async function startServer() {
     } catch (error: any) {
       const status = Number(error?.status || error?.statusCode || 500);
       const httpStatus = status >= 400 && status < 600 ? status : 500;
-      console.error('Erro no assistente Gemini:', error);
+      const rawQuestion = typeof req.body?.question === 'string' ? req.body.question.trim() : '';
+      const mode = (typeof req.body?.mode === 'string' ? req.body.mode : 'geral') as AssistantSpecialistMode;
+
       recordGeminiDiagnostic({
         err: error,
         route: '/api/gemini/assistant',
         model: 'gemini-4-hydrogen',
         httpStatus,
       });
+
+      if (isGeminiQuotaExhaustedError(error)) {
+        console.warn('[Gemini Assistant] Cota temporária 429 atingida — servindo contingência estratégica local.');
+        return res.json({
+          text: buildLocalStrategistContingencyReply({
+            question: rawQuestion,
+            mode,
+            hasAttachment: Boolean(req.body?.attachment),
+          }),
+          model: 'motor-local-contingencia',
+          thinkingLevel: typeof req.body?.thinkingLevel === 'string' ? req.body.thinkingLevel.toUpperCase() : 'HIGH',
+          usedWebSearch: false,
+          usedAttachment: Boolean(req.body?.attachment),
+          sources: [],
+          quotaFallback: true,
+        });
+      }
+
+      console.warn('[Gemini Assistant] Falha na consulta:', error?.message || status);
       return res.status(httpStatus).json({
         error:
           status === 403 || status === 400
             ? 'Chave da API Gemini inválida ou sem permissão. Verifique sua chave gratuita em Settings > Secrets.'
-            : status === 429
-              ? 'Limite temporário da API gratuita Gemini atingido. Aguarde alguns segundos e tente novamente.'
-              : error?.message || 'Erro ao consultar a Central de Inteligência Gemini.',
+            : error?.message || 'Erro ao consultar a Central de Inteligência Gemini.',
       });
     }
   });
@@ -1614,66 +1726,68 @@ async function startServer() {
           .join('\n'),
       });
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: { parts: promptParts },
-        config: {
-          thinkingConfig: {
-            thinkingLevel: deepReasoning ? ThinkingLevel.XHIGH : ThinkingLevel.HIGH,
-          },
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              title: { type: Type.STRING },
-              subtitle: { type: Type.STRING },
-              badge: { type: Type.STRING },
-              accentColor: { type: Type.STRING },
-              executiveSummary: { type: Type.STRING },
-              kpis: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    label: { type: Type.STRING },
-                    value: { type: Type.STRING },
-                    note: { type: Type.STRING },
-                  },
-                  required: ['label', 'value'],
-                },
-              },
-              sections: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    heading: { type: Type.STRING },
-                    summary: { type: Type.STRING },
-                    bullets: { type: Type.ARRAY, items: { type: Type.STRING } },
-                  },
-                  required: ['heading', 'summary', 'bullets'],
-                },
-              },
-              table: {
-                type: Type.OBJECT,
-                properties: {
-                  title: { type: Type.STRING },
-                  headers: { type: Type.ARRAY, items: { type: Type.STRING } },
-                  rows: {
-                    type: Type.ARRAY,
-                    items: { type: Type.ARRAY, items: { type: Type.STRING } },
-                  },
-                },
-                required: ['title', 'headers', 'rows'],
-              },
-              ctaTitle: { type: Type.STRING },
-              ctaText: { type: Type.STRING },
-              footerNote: { type: Type.STRING },
+      const { result: response } = await executeWithGeminiPool('Estruturar PDF IA', (client) =>
+        client.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: { parts: promptParts },
+          config: {
+            thinkingConfig: {
+              thinkingLevel: deepReasoning ? ThinkingLevel.XHIGH : ThinkingLevel.HIGH,
             },
-            required: ['title', 'subtitle', 'badge', 'executiveSummary', 'kpis', 'sections'],
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                subtitle: { type: Type.STRING },
+                badge: { type: Type.STRING },
+                accentColor: { type: Type.STRING },
+                executiveSummary: { type: Type.STRING },
+                kpis: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      label: { type: Type.STRING },
+                      value: { type: Type.STRING },
+                      note: { type: Type.STRING },
+                    },
+                    required: ['label', 'value'],
+                  },
+                },
+                sections: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      heading: { type: Type.STRING },
+                      summary: { type: Type.STRING },
+                      bullets: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    },
+                    required: ['heading', 'summary', 'bullets'],
+                  },
+                },
+                table: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    headers: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    rows: {
+                      type: Type.ARRAY,
+                      items: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    },
+                  },
+                  required: ['title', 'headers', 'rows'],
+                },
+                ctaTitle: { type: Type.STRING },
+                ctaText: { type: Type.STRING },
+                footerNote: { type: Type.STRING },
+              },
+              required: ['title', 'subtitle', 'badge', 'executiveSummary', 'kpis', 'sections'],
+            },
           },
-        },
-      });
+        })
+      );
 
       const parsed = JSON.parse((response.text || '{}').trim());
       const blueprint = normalizePdfBlueprint({ ...parsed, accentColor });
@@ -1685,20 +1799,32 @@ async function startServer() {
     } catch (error: any) {
       const status = Number(error?.status || error?.statusCode || 500);
       const httpStatus = status >= 400 && status < 600 ? status : 500;
-      console.error('Erro ao estruturar PDF com Gemini:', error);
       recordGeminiDiagnostic({
         err: error,
         route: '/api/gemini/pdf-blueprint',
         model: 'gemini-4-hydrogen',
         httpStatus,
       });
+
+      if (isGeminiQuotaExhaustedError(error)) {
+        console.warn('[Gemini PDF Blueprint] Cota temporária 429 atingida — servindo estrutura local.');
+        const topic = typeof req.body?.topic === 'string' ? req.body.topic.trim() : '';
+        const audience = typeof req.body?.audience === 'string' ? req.body.audience.trim().slice(0, 180) : '';
+        const format = req.body?.format === 'mobile' ? 'mobile' : 'a4';
+        const accentColor = normalizeHexColor(req.body?.accentColor, '#1d4ed8');
+        return res.json({
+          blueprint: buildLocalPdfBlueprintContingency({ topic, audience, format, accentColor }),
+          model: 'motor-local-contingencia',
+          quotaFallback: true,
+        });
+      }
+
+      console.warn('[Gemini PDF Blueprint] Falha:', error?.message || status);
       return res.status(httpStatus).json({
         error:
           status === 403 || status === 400
             ? 'Chave da API Gemini inválida ou sem permissão. Verifique em Settings > Secrets.'
-            : status === 429
-              ? 'Limite temporário da API gratuita Gemini atingido. Tente novamente em instantes.'
-              : 'Não foi possível estruturar o PDF com a IA Gemini agora.',
+            : 'Não foi possível estruturar o PDF com a IA Gemini agora.',
       });
     }
   });
@@ -1755,33 +1881,35 @@ async function startServer() {
         'Responda estritamente no JSON estruturado em português do Brasil.',
       ].join('\n');
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: prompt,
-        config: {
-          thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH },
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              icons: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    name: { type: Type.STRING },
-                    description: { type: Type.STRING },
-                    palette: { type: Type.ARRAY, items: { type: Type.STRING } },
-                    svg: { type: Type.STRING },
+      const { result: response } = await executeWithGeminiPool('Ícones SVG IA', (client) =>
+        client.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: prompt,
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH },
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                icons: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      name: { type: Type.STRING },
+                      description: { type: Type.STRING },
+                      palette: { type: Type.ARRAY, items: { type: Type.STRING } },
+                      svg: { type: Type.STRING },
+                    },
+                    required: ['name', 'description', 'svg'],
                   },
-                  required: ['name', 'description', 'svg'],
                 },
               },
+              required: ['icons'],
             },
-            required: ['icons'],
           },
-        },
-      });
+        })
+      );
 
       const parsed = JSON.parse((response.text || '{}').trim());
       const rawIcons = Array.isArray(parsed?.icons) ? parsed.icons : [];
@@ -1820,20 +1948,37 @@ async function startServer() {
     } catch (error: any) {
       const status = Number(error?.status || error?.statusCode || 500);
       const httpStatus = status >= 400 && status < 600 ? status : 500;
-      console.error('Erro ao gerar ícones SVG com Gemini:', error);
       recordGeminiDiagnostic({
         err: error,
         route: '/api/gemini/svg-icons',
         model: 'gemini-4-hydrogen',
         httpStatus,
       });
+
+      if (isGeminiQuotaExhaustedError(error)) {
+        console.warn('[Gemini SVG Icons] Cota temporária 429 atingida — servindo ícones vetoriais locais.');
+        const concept = typeof req.body?.concept === 'string' ? req.body.concept.trim() : 'Ícone Caminhões';
+        const style =
+          req.body?.style === 'duotone' ||
+          req.body?.style === 'gradiente-3d' ||
+          req.body?.style === 'selo-badge'
+            ? req.body.style
+            : 'material-minimal';
+        const primaryColor = normalizeHexColor(req.body?.primaryColor, '#1d4ed8');
+        const secondaryColor = normalizeHexColor(req.body?.secondaryColor, '#0ea5e9');
+        return res.json({
+          icons: buildLocalSvgIconsContingency({ concept, style, primaryColor, secondaryColor }),
+          model: 'motor-local-contingencia',
+          quotaFallback: true,
+        });
+      }
+
+      console.warn('[Gemini SVG Icons] Falha:', error?.message || status);
       return res.status(httpStatus).json({
         error:
           status === 403 || status === 400
             ? 'Chave da API Gemini inválida ou sem permissão. Verifique em Settings > Secrets.'
-            : status === 429
-              ? 'Limite temporário da API gratuita Gemini atingido. Tente novamente em instantes.'
-              : 'Não foi possível gerar os ícones vetoriais agora.',
+            : 'Não foi possível gerar os ícones vetoriais agora.',
       });
     }
   });
@@ -1909,37 +2054,39 @@ async function startServer() {
     parts.push({ text: promptText });
 
     try {
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: { parts },
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              hook: {
-                type: Type.STRING,
-                description: 'Frase de abertura curta e chamativa para o anúncio.',
+      const { result: response } = await executeWithGeminiPool('Legenda Social', (client) =>
+        client.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: { parts },
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                hook: {
+                  type: Type.STRING,
+                  description: 'Frase de abertura curta e chamativa para o anúncio.',
+                },
+                photoQuickCaption: {
+                  type: Type.STRING,
+                  description:
+                    'Descrição rápida de 1 a 2 frases curtas pronta para acompanhar a foto no WhatsApp ou Stories.',
+                },
+                caption: {
+                  type: Type.STRING,
+                  description: 'Legenda completa otimizada para o canal escolhido.',
+                },
+                hashtags: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                  description: 'Lista de 4 a 8 hashtags brasileiras relevantes para o veículo.',
+                },
               },
-              photoQuickCaption: {
-                type: Type.STRING,
-                description:
-                  'Descrição rápida de 1 a 2 frases curtas pronta para acompanhar a foto no WhatsApp ou Stories.',
-              },
-              caption: {
-                type: Type.STRING,
-                description: 'Legenda completa otimizada para o canal escolhido.',
-              },
-              hashtags: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-                description: 'Lista de 4 a 8 hashtags brasileiras relevantes para o veículo.',
-              },
+              required: ['hook', 'photoQuickCaption', 'caption', 'hashtags'],
             },
-            required: ['hook', 'photoQuickCaption', 'caption', 'hashtags'],
           },
-        },
-      });
+        })
+      );
 
       const rawText = (response.text || '').trim();
       const parsed = JSON.parse(rawText);
@@ -1957,20 +2104,48 @@ async function startServer() {
     } catch (error: any) {
       const status = Number(error?.status || error?.statusCode || 500);
       const httpStatus = status >= 400 && status < 600 ? status : 500;
-      console.error('Erro ao gerar legenda social com Gemini:', error);
       recordGeminiDiagnostic({
         err: error,
         route: '/api/gemini/social-copy',
         model: 'gemini-4-hydrogen',
         httpStatus,
       });
+      if (isGeminiQuotaExhaustedError(error)) {
+        console.warn('[Gemini Social Copy] Cota temporária 429 atingida — servindo legenda social determinística.');
+        const hook = `${d.titulo}${d.ano ? ` (${d.ano})` : ''}${d.preco ? ` — ${d.preco}` : ''}`;
+        const photoQuickCaption = [
+          hook,
+          [d.quilometragem, d.cidadeEstado].filter(Boolean).join(' · '),
+        ]
+          .filter(Boolean)
+          .join(' | ');
+        const caption = [
+          d.channel === 'whatsapp' ? `*${hook}*` : hook,
+          [d.specs, d.quilometragem ? `KM: ${d.quilometragem}` : '', d.cidadeEstado ? `Local: ${d.cidadeEstado}` : '']
+            .filter(Boolean)
+            .join(' · '),
+          d.customHighlight || 'Informações declaradas pelo anunciante. Consulte disponibilidade e condições diretamente.',
+          d.contactPhone ? `Contato/WhatsApp: ${d.contactPhone}` : '',
+          d.listingUrl ? `Link do anúncio: ${d.listingUrl}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n');
+        return res.json({
+          hook,
+          photoQuickCaption,
+          caption,
+          hashtags: ['#CaminhoesAVenda', '#CaminhoesBrasil', '#TransporteRodoviario', '#FrotaPesada', '#Caminhoneiros'],
+          model: 'motor-local-contingencia',
+          quotaFallback: true,
+          usedPhotoVision: false,
+        });
+      }
+      console.warn('[Gemini Social Copy] Falha:', error?.message || status);
       return res.status(httpStatus).json({
         error:
           status === 403 || status === 400
             ? 'Chave da API Gemini sem permissão ou inválida. Verifique Settings > Secrets.'
-            : status === 429
-              ? 'Limite temporário da API Gemini atingido. Aguarde alguns instantes e tente novamente.'
-              : 'Não foi possível gerar a legenda com a IA Gemini agora.',
+            : 'Não foi possível gerar a legenda com a IA Gemini agora.',
       });
     }
   });
@@ -2033,42 +2208,44 @@ async function startServer() {
       .join('\n');
 
     try {
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: promptText,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              kicker: { type: Type.STRING },
-              headline: { type: Type.STRING },
-              subheadline: { type: Type.STRING },
-              specChips: { type: Type.ARRAY, items: { type: Type.STRING } },
-              ctaText: { type: Type.STRING },
-              reelsScenes: { type: Type.ARRAY, items: { type: Type.STRING } },
-              captions: {
-                type: Type.OBJECT,
-                properties: {
-                  whatsapp: { type: Type.STRING },
-                  instagramFeed: { type: Type.STRING },
-                  reelsStatus: { type: Type.STRING },
+      const { result: response } = await executeWithGeminiPool('Estúdio Criativo', (client) =>
+        client.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: promptText,
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                kicker: { type: Type.STRING },
+                headline: { type: Type.STRING },
+                subheadline: { type: Type.STRING },
+                specChips: { type: Type.ARRAY, items: { type: Type.STRING } },
+                ctaText: { type: Type.STRING },
+                reelsScenes: { type: Type.ARRAY, items: { type: Type.STRING } },
+                captions: {
+                  type: Type.OBJECT,
+                  properties: {
+                    whatsapp: { type: Type.STRING },
+                    instagramFeed: { type: Type.STRING },
+                    reelsStatus: { type: Type.STRING },
+                  },
+                  required: ['whatsapp', 'instagramFeed', 'reelsStatus'],
                 },
-                required: ['whatsapp', 'instagramFeed', 'reelsStatus'],
               },
+              required: [
+                'kicker',
+                'headline',
+                'subheadline',
+                'specChips',
+                'ctaText',
+                'reelsScenes',
+                'captions',
+              ],
             },
-            required: [
-              'kicker',
-              'headline',
-              'subheadline',
-              'specChips',
-              'ctaText',
-              'reelsScenes',
-              'captions',
-            ],
           },
-        },
-      });
+        })
+      );
 
       const parsed = JSON.parse((response.text || '{}').trim());
       return res.json({
@@ -2104,6 +2281,45 @@ async function startServer() {
         model: 'gemini-4-hydrogen',
         httpStatus,
       });
+      if (isGeminiQuotaExhaustedError(err)) {
+        console.warn('[Gemini Creative Studio] Cota temporária 429 atingida — servindo direção criativa local.');
+        const kicker =
+          d.objective === 'abaixo-fipe'
+            ? 'OPORTUNIDADE ABAIXO DA FIPE'
+            : d.objective === 'revenda-premium'
+              ? 'DESTAQUE EM ESTOQUE'
+              : 'VEÍCULO ANUNCIADO';
+        const chips = [
+          d.yearText ? `Ano ${d.yearText}` : '',
+          d.traction ? `Tração ${d.traction}` : '',
+          d.kmText || '',
+          d.cityState || 'Brasil',
+        ]
+          .filter(Boolean)
+          .slice(0, 4);
+        const waCaption = `*${d.title}*${d.yearText ? ` (${d.yearText})` : ''}\nValor: *${d.priceText}*\nLocal: ${d.cityState}${d.whatsapp ? `\nWhatsApp: ${d.whatsapp}` : ''}${d.listingUrl ? `\nConfira: ${d.listingUrl}` : ''}`;
+        return res.json({
+          kicker,
+          headline: d.title.slice(0, 42),
+          subheadline: `${d.priceText} · ${d.cityState} · Negociação direta com o anunciante`.slice(0, 68),
+          specChips: chips,
+          ctaText: d.whatsapp ? `WhatsApp ${d.whatsapp}`.slice(0, 38) : 'Chame no WhatsApp',
+          reelsScenes: [
+            d.title.slice(0, 38),
+            chips.join(' · ').slice(0, 38),
+            `Valor: ${d.priceText}`.slice(0, 38),
+            'Fale direto com o anunciante',
+          ],
+          captions: {
+            whatsapp: waCaption,
+            instagramFeed: `${d.title} (${d.priceText})\n• Local: ${d.cityState}\n• Consulte diretamente com o anunciante.\n\n#CaminhoesAVenda #CaminhoesBrasil #TransporteRodoviario #FrotaPesada`,
+            reelsStatus: `${d.title} · ${d.priceText} em ${d.cityState}. Chame no WhatsApp! #CaminhoesAVenda #Caminhoneiros`,
+          },
+          model: 'motor-local-contingencia',
+          quotaFallback: true,
+        });
+      }
+      console.warn('[Gemini Creative Studio] Falha:', err?.message || status);
       const msg = err?.message || 'Não foi possível gerar o pacote criativo com a IA agora.';
       return res.status(502).json({ error: msg });
     }
@@ -2231,45 +2447,47 @@ async function startServer() {
     parts.push({ text: promptText });
 
     try {
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: { parts },
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              facebook: {
-                type: Type.OBJECT,
-                properties: {
-                  headline: { type: Type.STRING },
-                  body: { type: Type.STRING },
-                  hashtags: { type: Type.ARRAY, items: { type: Type.STRING } },
+      const { result: response } = await executeWithGeminiPool('Pacote de Divulgação', (client) =>
+        client.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: { parts },
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                facebook: {
+                  type: Type.OBJECT,
+                  properties: {
+                    headline: { type: Type.STRING },
+                    body: { type: Type.STRING },
+                    hashtags: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  },
+                  required: ['headline', 'body', 'hashtags'],
                 },
-                required: ['headline', 'body', 'hashtags'],
-              },
-              instagram: {
-                type: Type.OBJECT,
-                properties: {
-                  headline: { type: Type.STRING },
-                  body: { type: Type.STRING },
-                  hashtags: { type: Type.ARRAY, items: { type: Type.STRING } },
+                instagram: {
+                  type: Type.OBJECT,
+                  properties: {
+                    headline: { type: Type.STRING },
+                    body: { type: Type.STRING },
+                    hashtags: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  },
+                  required: ['headline', 'body', 'hashtags'],
                 },
-                required: ['headline', 'body', 'hashtags'],
-              },
-              whatsapp: {
-                type: Type.OBJECT,
-                properties: {
-                  headline: { type: Type.STRING },
-                  body: { type: Type.STRING },
+                whatsapp: {
+                  type: Type.OBJECT,
+                  properties: {
+                    headline: { type: Type.STRING },
+                    body: { type: Type.STRING },
+                  },
+                  required: ['headline', 'body'],
                 },
-                required: ['headline', 'body'],
               },
+              required: ['facebook', 'instagram', 'whatsapp'],
             },
-            required: ['facebook', 'instagram', 'whatsapp'],
           },
-        },
-      });
+        })
+      );
 
       const rawText = (response.text || '').trim();
       const parsed = JSON.parse(rawText);
@@ -2308,20 +2526,40 @@ async function startServer() {
     } catch (error: any) {
       const status = Number(error?.status || error?.statusCode || 500);
       const httpStatus = status >= 400 && status < 600 ? status : 500;
-      console.error('Erro ao gerar Pacote de Divulgação com Gemini:', error);
       recordGeminiDiagnostic({
         err: error,
         route: '/api/gemini/promo-kit',
         model: 'gemini-4-hydrogen',
         httpStatus,
       });
+      if (isGeminiQuotaExhaustedError(error)) {
+        console.warn('[Gemini Promo Kit] Cota temporária 429 atingida — servindo pacote de divulgação local.');
+        const localPack = buildLocalPromoKitCaptions(
+          {
+            title: d.title,
+            priceText: d.priceText,
+            subtitle: d.subtitle,
+            badge: d.badge,
+            whatsapp: d.whatsapp,
+            highlight: d.highlight,
+            listingUrl: d.listingUrl,
+            videoFormatLabel: d.videoFormatLabel,
+          },
+          d.tone
+        );
+        return res.json({
+          ...localPack,
+          model: 'motor-local-contingencia',
+          quotaFallback: true,
+          usedPhotoVision: false,
+        });
+      }
+      console.warn('[Gemini Promo Kit] Falha:', error?.message || status);
       return res.status(httpStatus).json({
         error:
           status === 403 || status === 400
             ? 'Chave da API Gemini sem permissão ou inválida. Verifique Settings > Secrets.'
-            : status === 429
-              ? 'Limite temporário da API Gemini atingido. Aguarde alguns instantes e tente novamente.'
-              : 'Não foi possível gerar as legendas do pacote com a IA Gemini agora.',
+            : 'Não foi possível gerar as legendas do pacote com a IA Gemini agora.',
       });
     }
   });
@@ -2418,106 +2656,110 @@ async function startServer() {
     parts.push({ text: promptText });
 
     try {
-      const invokePaidAdsModel = async () =>
-        ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: { parts },
-          config: {
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                strategySummary: {
-                  type: Type.OBJECT,
-                  properties: {
-                    recommendedObjective: { type: Type.STRING },
-                    targetAudienceSummary: { type: Type.STRING },
-                    abTestHookTip: { type: Type.STRING },
-                    conversionSetupTip: { type: Type.STRING },
-                  },
-                  required: [
-                    'recommendedObjective',
-                    'targetAudienceSummary',
-                    'abTestHookTip',
-                    'conversionSetupTip',
-                  ],
-                },
-                metaAds: {
-                  type: Type.OBJECT,
-                  properties: {
-                    primaryText: { type: Type.STRING },
-                    primaryTextAlt: { type: Type.STRING },
-                    headline: { type: Type.STRING },
-                    linkDescription: { type: Type.STRING },
-                    ctaButton: { type: Type.STRING },
-                    interests: { type: Type.ARRAY, items: { type: Type.STRING } },
-                    placements: { type: Type.ARRAY, items: { type: Type.STRING } },
-                  },
-                  required: [
-                    'primaryText',
-                    'primaryTextAlt',
-                    'headline',
-                    'linkDescription',
-                    'ctaButton',
-                    'interests',
-                    'placements',
-                  ],
-                },
-                youtubeAds: {
-                  type: Type.OBJECT,
-                  properties: {
-                    hook0to5s: { type: Type.STRING },
-                    body5to20s: { type: Type.STRING },
-                    cta20to30s: { type: Type.STRING },
-                    videoTitle: { type: Type.STRING },
-                    shortsTitle: { type: Type.STRING },
-                    companionBannerText: { type: Type.STRING },
-                    targetingChannelsAndKeywords: {
-                      type: Type.ARRAY,
-                      items: { type: Type.STRING },
+      const invokePaidAdsModel = async () => {
+        const { result } = await executeWithGeminiPool('Tráfego Pago', (client) =>
+          client.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: { parts },
+            config: {
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  strategySummary: {
+                    type: Type.OBJECT,
+                    properties: {
+                      recommendedObjective: { type: Type.STRING },
+                      targetAudienceSummary: { type: Type.STRING },
+                      abTestHookTip: { type: Type.STRING },
+                      conversionSetupTip: { type: Type.STRING },
                     },
+                    required: [
+                      'recommendedObjective',
+                      'targetAudienceSummary',
+                      'abTestHookTip',
+                      'conversionSetupTip',
+                    ],
                   },
-                  required: [
-                    'hook0to5s',
-                    'body5to20s',
-                    'cta20to30s',
-                    'videoTitle',
-                    'shortsTitle',
-                    'companionBannerText',
-                    'targetingChannelsAndKeywords',
-                  ],
-                },
-                googleAds: {
-                  type: Type.OBJECT,
-                  properties: {
-                    headlines: { type: Type.ARRAY, items: { type: Type.STRING } },
-                    descriptions: { type: Type.ARRAY, items: { type: Type.STRING } },
-                    keywordsExact: { type: Type.ARRAY, items: { type: Type.STRING } },
-                    negativeKeywords: { type: Type.ARRAY, items: { type: Type.STRING } },
-                    sitelinks: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  metaAds: {
+                    type: Type.OBJECT,
+                    properties: {
+                      primaryText: { type: Type.STRING },
+                      primaryTextAlt: { type: Type.STRING },
+                      headline: { type: Type.STRING },
+                      linkDescription: { type: Type.STRING },
+                      ctaButton: { type: Type.STRING },
+                      interests: { type: Type.ARRAY, items: { type: Type.STRING } },
+                      placements: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    },
+                    required: [
+                      'primaryText',
+                      'primaryTextAlt',
+                      'headline',
+                      'linkDescription',
+                      'ctaButton',
+                      'interests',
+                      'placements',
+                    ],
                   },
-                  required: [
-                    'headlines',
-                    'descriptions',
-                    'keywordsExact',
-                    'negativeKeywords',
-                    'sitelinks',
-                  ],
-                },
-                tiktokAds: {
-                  type: Type.OBJECT,
-                  properties: {
-                    sparkHook: { type: Type.STRING },
-                    caption: { type: Type.STRING },
-                    hashtags: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  youtubeAds: {
+                    type: Type.OBJECT,
+                    properties: {
+                      hook0to5s: { type: Type.STRING },
+                      body5to20s: { type: Type.STRING },
+                      cta20to30s: { type: Type.STRING },
+                      videoTitle: { type: Type.STRING },
+                      shortsTitle: { type: Type.STRING },
+                      companionBannerText: { type: Type.STRING },
+                      targetingChannelsAndKeywords: {
+                        type: Type.ARRAY,
+                        items: { type: Type.STRING },
+                      },
+                    },
+                    required: [
+                      'hook0to5s',
+                      'body5to20s',
+                      'cta20to30s',
+                      'videoTitle',
+                      'shortsTitle',
+                      'companionBannerText',
+                      'targetingChannelsAndKeywords',
+                    ],
                   },
-                  required: ['sparkHook', 'caption', 'hashtags'],
+                  googleAds: {
+                    type: Type.OBJECT,
+                    properties: {
+                      headlines: { type: Type.ARRAY, items: { type: Type.STRING } },
+                      descriptions: { type: Type.ARRAY, items: { type: Type.STRING } },
+                      keywordsExact: { type: Type.ARRAY, items: { type: Type.STRING } },
+                      negativeKeywords: { type: Type.ARRAY, items: { type: Type.STRING } },
+                      sitelinks: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    },
+                    required: [
+                      'headlines',
+                      'descriptions',
+                      'keywordsExact',
+                      'negativeKeywords',
+                      'sitelinks',
+                    ],
+                  },
+                  tiktokAds: {
+                    type: Type.OBJECT,
+                    properties: {
+                      sparkHook: { type: Type.STRING },
+                      caption: { type: Type.STRING },
+                      hashtags: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    },
+                    required: ['sparkHook', 'caption', 'hashtags'],
+                  },
                 },
+                required: ['strategySummary', 'metaAds', 'youtubeAds', 'googleAds', 'tiktokAds'],
               },
-              required: ['strategySummary', 'metaAds', 'youtubeAds', 'googleAds', 'tiktokAds'],
             },
-          },
-        });
+          })
+        );
+        return result;
+      };
 
       let response;
       try {
@@ -2544,22 +2786,30 @@ async function startServer() {
     } catch (error: any) {
       const status = Number(error?.status || error?.statusCode || 500);
       const httpStatus = status >= 400 && status < 600 ? status : 500;
-      console.error('Erro ao gerar campanha de tráfego pago com Gemini:', error);
       recordGeminiDiagnostic({
         err: error,
         route: '/api/gemini/paid-ads',
         model: 'gemini-4-hydrogen',
         httpStatus,
       });
+      if (isGeminiQuotaExhaustedError(error)) {
+        console.warn('[Gemini Paid Ads] Cota temporária 429 atingida — servindo plano de tráfego pago determinístico.');
+        const localPack = buildInstantPaidAdsPack(d);
+        return res.json({
+          ...localPack,
+          model: 'motor-local-contingencia',
+          quotaFallback: true,
+          usedPhotoVision: false,
+        });
+      }
+      console.warn('[Gemini Paid Ads] Falha:', error?.message || status);
       return res.status(httpStatus).json({
         error:
           status === 403 || status === 400
             ? 'Chave da API Gemini sem permissão ou inválida. Verifique Settings > Secrets.'
-            : status === 429
-              ? 'Limite temporário da API Gemini atingido. Aguarde alguns instantes e tente novamente.'
-              : status === 503
-                ? 'O serviço da API Gemini está temporariamente indisponível (503). Aguarde alguns instantes e tente novamente.'
-                : 'Não foi possível gerar a campanha de anúncios pagos com a IA Gemini agora.',
+            : status === 503
+              ? 'O serviço da API Gemini está temporariamente indisponível (503). Aguarde alguns instantes e tente novamente.'
+              : 'Não foi possível gerar a campanha de anúncios pagos com a IA Gemini agora.',
       });
     }
   });

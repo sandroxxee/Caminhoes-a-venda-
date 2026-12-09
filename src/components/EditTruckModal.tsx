@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react';
 import {
   X,
   Save,
@@ -13,6 +13,8 @@ import {
   Plus,
   Image as ImageIcon,
   BellRing,
+  EyeOff,
+  Sparkles,
 } from 'lucide-react';
 import type { CategoriaVeiculo, StatusNegociacao, TruckImage, TruckItem } from '../types';
 import { BRAZILIAN_UFS } from '../utils/accessControl';
@@ -23,7 +25,16 @@ import {
   validateAndNormalizeTruckEdit,
 } from '../utils/truckEdit';
 import { estimateHeavyVehicleFipe, isBelowFipeDeal } from '../utils/fipeLookup';
-import { compressImageFileToDataUrl } from '../utils/memoryOptimization';
+import {
+  PHOTO_COMPRESSION_PRESETS,
+  compressImageFileWithMetrics,
+  formatByteSize,
+  getPhotoCompressionPreset,
+  type CompressedPhotoMetrics,
+  type PhotoCompressionPresetId,
+} from '../utils/memoryOptimization';
+import type { BlurRegion } from '../utils/imageBlur';
+import { TruckPhotoCompressorModal } from './TruckPhotoCompressorModal';
 import {
   ALL_CAMBIO_OPTIONS,
   ALL_CARROCERIA_OPTIONS,
@@ -33,6 +44,10 @@ import {
   getBrandsForCategory,
   getModelsForBrand,
 } from '../data/vehicleCatalog';
+
+const PhotoBlurEditor = lazy(() =>
+  import('./PhotoBlurEditor').then((m) => ({ default: m.PhotoBlurEditor }))
+);
 
 export interface EditTruckModalProps {
   truck: TruckItem;
@@ -123,6 +138,11 @@ export const EditTruckModal: React.FC<EditTruckModalProps> = ({
   );
   const [photoUrlInput, setPhotoUrlInput] = useState('');
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
+  const [photoCompressionPreset, setPhotoCompressionPreset] =
+    useState<PhotoCompressionPresetId>('equilibrado');
+  const [showPhotoCompressorModal, setShowPhotoCompressorModal] = useState(false);
+  const [blurringPhotoId, setBlurringPhotoId] = useState<string | null>(null);
+  const [lastCompressionNote, setLastCompressionNote] = useState<string | null>(null);
 
   const [error, setError] = useState<string | null>(null);
   const [loadingFipe, setLoadingFipe] = useState(false);
@@ -167,20 +187,30 @@ export const EditTruckModal: React.FC<EditTruckModalProps> = ({
   const numericFipe = Number(precoFipe) || 0;
   const isPriceBelowFipe = numericFipe > 0 && numericPrice > 0 && numericPrice < numericFipe;
 
+  const blurringPhoto = imagens.find((img) => img.id === blurringPhotoId) || null;
+
   const handleUploadFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
     setUploadingPhotos(true);
+    const presetCfg = getPhotoCompressionPreset(photoCompressionPreset);
     try {
       const added: TruckImage[] = [];
+      let totalOrig = 0;
+      let totalComp = 0;
       for (let i = 0; i < files.length; i += 1) {
         const file = files[i];
         if (!file.type.startsWith('image/')) continue;
-        const dataUrl = await compressImageFileToDataUrl(file);
-        if (!dataUrl) continue;
+        const metrics = await compressImageFileWithMetrics(file, {
+          maxDimension: presetCfg.maxDimension,
+          quality: presetCfg.quality,
+        });
+        if (!metrics) continue;
+        totalOrig += metrics.originalBytes;
+        totalComp += metrics.compressedBytes;
         added.push({
           id: `photo-${Date.now()}-${i}`,
-          image_url: dataUrl,
+          image_url: metrics.dataUrl,
           principal: false,
           ordem: imagens.length + added.length + 1,
         });
@@ -193,11 +223,57 @@ export const EditTruckModal: React.FC<EditTruckModalProps> = ({
           }
           return next.map((img, idx) => ({ ...img, ordem: idx + 1 }));
         });
+        const savedPct =
+          totalOrig > totalComp && totalOrig > 0
+            ? Math.round(((totalOrig - totalComp) / totalOrig) * 100)
+            : 0;
+        setLastCompressionNote(
+          savedPct > 0
+            ? `${added.length} foto(s) redimensionada(s) em ${presetCfg.maxDimension}px (${formatByteSize(totalOrig)} → ${formatByteSize(totalComp)}, -${savedPct}%).`
+            : `${added.length} foto(s) otimizada(s) em ${presetCfg.maxDimension}px.`
+        );
       }
     } finally {
       setUploadingPhotos(false);
       e.target.value = '';
     }
+  };
+
+  const handleUseCompressedFromModal = (items: CompressedPhotoMetrics[]) => {
+    if (items.length === 0) return;
+    const totalOrig = items.reduce((acc, it) => acc + it.originalBytes, 0);
+    const totalComp = items.reduce((acc, it) => acc + it.compressedBytes, 0);
+    const savedPct =
+      totalOrig > totalComp && totalOrig > 0
+        ? Math.round(((totalOrig - totalComp) / totalOrig) * 100)
+        : 0;
+    setImagens((prev) => {
+      const added: TruckImage[] = items.map((it, idx) => ({
+        id: `photo-batch-${Date.now()}-${idx + 1}`,
+        image_url: it.dataUrl,
+        principal: false,
+        ordem: prev.length + idx + 1,
+      }));
+      const next = [...prev, ...added];
+      if (!next.some((img) => img.principal) && next.length > 0) {
+        next[0] = { ...next[0], principal: true };
+      }
+      return next.map((img, idx) => ({ ...img, ordem: idx + 1 }));
+    });
+    setLastCompressionNote(
+      savedPct > 0
+        ? `${items.length} foto(s) do compactador adicionada(s) (${formatByteSize(totalOrig)} → ${formatByteSize(totalComp)}, -${savedPct}%).`
+        : `${items.length} foto(s) do compactador adicionada(s).`
+    );
+    setShowPhotoCompressorModal(false);
+  };
+
+  const handleApplyBlurToExistingPhoto = (bakedDataUrl: string, _regions: BlurRegion[]) => {
+    if (!blurringPhotoId) return;
+    setImagens((prev) =>
+      prev.map((img) => (img.id === blurringPhotoId ? { ...img, image_url: bakedDataUrl } : img))
+    );
+    setBlurringPhotoId(null);
   };
 
   const handleAddPhotoByUrl = () => {
@@ -399,13 +475,22 @@ export const EditTruckModal: React.FC<EditTruckModalProps> = ({
               <div>
                 <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 dark:text-white flex items-center gap-1.5">
                   <ImageIcon className="w-3.5 h-3.5 text-[#1877f2] dark:text-[#38bdf8]" />
-                  <span>Fotos do Anúncio ({imagens.length})</span>
+                  <span>Fotos do Anúncio ({imagens.length}) — Redimensionamento & Desfoque</span>
                 </h3>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Adicione novas fotos, escolha qual será a foto principal (Capa) ou remova imagens antigas.
+                  Compacte automaticamente novas fotos, desfoque placas/adesivos ou altere a foto de capa.
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="edit-truck-open-photo-compressor-btn"
+                  onClick={() => setShowPhotoCompressorModal(true)}
+                  className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#09132b] hover:bg-blue-50 dark:hover:bg-blue-950/60 border border-slate-200 dark:border-blue-500/30 text-slate-800 dark:text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-[#1877f2] dark:text-[#38bdf8]" />
+                  <span>Compactador em Lote</span>
+                </button>
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -421,10 +506,43 @@ export const EditTruckModal: React.FC<EditTruckModalProps> = ({
                   className="px-3 py-1.5 rounded-xl bg-[#1877f2] hover:bg-[#0f5fc8] disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Upload className="w-3.5 h-3.5" />
-                  <span>{uploadingPhotos ? 'Carregando...' : '+ Enviar Fotos'}</span>
+                  <span>{uploadingPhotos ? 'Compactando...' : '+ Enviar Fotos'}</span>
                 </button>
               </div>
             </div>
+
+            {/* Automatic Compression Preset Selector inside Edit Modal */}
+            <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-white dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/20">
+              <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                Modo de compactação ao enviar:
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {PHOTO_COMPRESSION_PRESETS.map((preset) => {
+                  const active = photoCompressionPreset === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => setPhotoCompressionPreset(preset.id)}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-extrabold border transition cursor-pointer ${
+                        active
+                          ? 'bg-[#1877f2] text-white border-[#1877f2]'
+                          : 'bg-slate-50 dark:bg-[#050c1d] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-blue-500/25 hover:border-[#1877f2]'
+                      }`}
+                    >
+                      {preset.label} ({preset.maxDimension}px)
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {lastCompressionNote && (
+              <div className="px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-500/35 text-[11px] font-bold text-emerald-800 dark:text-emerald-200 flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-[#4ade80] shrink-0" />
+                <span>{lastCompressionNote}</span>
+              </div>
+            )}
 
             {imagens.length === 0 ? (
               <div className="py-6 px-4 rounded-xl border border-dashed border-slate-300 dark:border-blue-500/30 text-center text-xs text-slate-500 dark:text-slate-300">
@@ -451,6 +569,15 @@ export const EditTruckModal: React.FC<EditTruckModalProps> = ({
                         Capa
                       </span>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => setBlurringPhotoId(img.id)}
+                      title="Selecionar Placa / Desfocar"
+                      className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10px] font-extrabold inline-flex items-center gap-1 shadow cursor-pointer"
+                    >
+                      <EyeOff className="w-3 h-3" />
+                      <span>Placa</span>
+                    </button>
                     <div className="absolute inset-x-0 bottom-0 p-1.5 bg-gradient-to-t from-black/85 via-black/50 to-transparent flex items-center justify-between gap-1">
                       {index !== 0 && (
                         <button
@@ -1011,6 +1138,31 @@ export const EditTruckModal: React.FC<EditTruckModalProps> = ({
           </div>
         </form>
       </div>
+
+      {showPhotoCompressorModal && (
+        <TruckPhotoCompressorModal
+          initialPreset={photoCompressionPreset}
+          onClose={() => setShowPhotoCompressorModal(false)}
+          onUseCompressedPhotos={handleUseCompressedFromModal}
+        />
+      )}
+
+      {blurringPhoto && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center text-white text-xs font-bold">
+              Abrindo editor de desfoque...
+            </div>
+          }
+        >
+          <PhotoBlurEditor
+            imageSrc={blurringPhoto.image_url}
+            initialRegions={[]}
+            onCancel={() => setBlurringPhotoId(null)}
+            onApply={handleApplyBlurToExistingPhoto}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

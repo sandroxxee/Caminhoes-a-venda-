@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, ExternalLink, Sparkles } from 'lucide-react';
+import { ArrowRight, ExternalLink, MessageCircle, Sparkles } from 'lucide-react';
 import type {
   AdSenseSettings,
   AdSenseSlotConfig,
@@ -10,9 +10,12 @@ import {
   DIRECT_SPONSOR_CATEGORY_OPTIONS,
   VEHICLE_CATEGORY_TARGETING_OPTIONS,
   canRenderSlot,
+  classifyDestinationUrl,
   isValidAdSlotId,
   isValidPublisherId,
   isVipAdFreeProtected,
+  isWhatsAppGroupUrl,
+  isWhatsAppUrl,
   selectDirectSponsorForSlot,
 } from '../utils/adSenseSlots';
 import {
@@ -303,6 +306,13 @@ export const AdSenseBannerSlot: React.FC<AdSenseBannerSlotProps> = ({
       ? activeDirectSponsor.destinoUrl
       : '#';
 
+  const linkClassification = activeDirectSponsor
+    ? classifyDestinationUrl(activeDirectSponsor.destinoUrl)
+    : 'none';
+  const isWhatsApp =
+    linkClassification === 'whatsapp_group' || linkClassification === 'whatsapp_direct';
+  const isWhatsAppGroup = linkClassification === 'whatsapp_group';
+
   const handleSponsorClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
     if (!activeDirectSponsor) return;
     void trackDirectSponsorEventApi(activeDirectSponsor.id, 'click');
@@ -334,7 +344,7 @@ export const AdSenseBannerSlot: React.FC<AdSenseBannerSlotProps> = ({
         {settings.modoPreviewAdmin && (
           <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
             {activeDirectSponsor
-              ? `${activeDirectSponsor.modoExibicao === 'priority_direct' ? 'Patrocinador Direto' : 'Fallback AdSense'} · ${slot.nome}`
+              ? `${activeDirectSponsor.tipoConteudo === 'apenas_imagem' ? 'Banner Imagem' : activeDirectSponsor.modoExibicao === 'priority_direct' ? 'Patrocinador Direto' : 'Fallback AdSense'} · ${slot.nome}`
               : `${slot.nome} · ${slot.formato}${slot.slotId ? ` · #${slot.slotId}` : ' · sem slot ID'}`}
             {targeting?.categoria && targeting.categoria !== 'todos'
               ? ` · ${VEHICLE_CATEGORY_LABEL_MAP.get(targeting.categoria) || targeting.categoria}`
@@ -361,56 +371,108 @@ export const AdSenseBannerSlot: React.FC<AdSenseBannerSlotProps> = ({
           />
         )}
 
-        {activeDirectSponsor && sponsorTheme && (
-          <a
-            href={sponsorSafeHref}
-            target={sponsorIsInternal ? undefined : '_blank'}
-            rel={sponsorIsInternal ? undefined : 'noopener noreferrer sponsored'}
-            onClick={handleSponsorClick}
-            data-testid={`direct-sponsor-banner-${activeDirectSponsor.id}`}
-            className={`group flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 rounded-xl border p-4 transition-transform duration-150 hover:brightness-105 ${sponsorTheme.wrapper}`}
-          >
-            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 min-w-0 flex-1">
-              {activeDirectSponsor.imagemUrl && (
-                <div className="w-full sm:w-44 h-28 sm:h-24 rounded-lg overflow-hidden bg-black/25 shrink-0 border border-white/15">
-                  <img
-                    src={activeDirectSponsor.imagemUrl}
-                    alt={activeDirectSponsor.nomeAnunciante}
-                    loading="lazy"
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                  />
-                </div>
-              )}
-
-              <div className="space-y-1 min-w-0">
-                <div className={`text-[11px] font-bold tracking-wide uppercase ${sponsorTheme.eyebrow}`}>
-                  {CATEGORY_LABEL_MAP.get(activeDirectSponsor.categoria) || 'Parceiro Comercial'} ·{' '}
-                  {activeDirectSponsor.nomeAnunciante}
-                </div>
-                <div className={`text-sm sm:text-base font-black leading-snug ${sponsorTheme.title}`}>
-                  {activeDirectSponsor.titulo}
-                </div>
-                {activeDirectSponsor.subtitulo && (
-                  <p className={`text-xs leading-relaxed line-clamp-2 ${sponsorTheme.subtitle}`}>
-                    {activeDirectSponsor.subtitulo}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            <div className="shrink-0 flex sm:flex-col items-center sm:items-end justify-between gap-2">
-              <span
-                className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-extrabold whitespace-nowrap transition-colors ${sponsorTheme.cta}`}
+        {activeDirectSponsor && (
+          activeDirectSponsor.tipoConteudo === 'apenas_imagem' && activeDirectSponsor.imagemUrl ? (
+            sponsorSafeHref && sponsorSafeHref !== '#' ? (
+              <a
+                href={sponsorSafeHref}
+                target={sponsorIsInternal ? undefined : '_blank'}
+                rel={sponsorIsInternal ? undefined : 'noopener noreferrer sponsored'}
+                onClick={handleSponsorClick}
+                data-testid={`direct-sponsor-banner-${activeDirectSponsor.id}`}
+                className="group relative block w-full overflow-hidden rounded-xl border border-slate-200 dark:border-blue-500/30 bg-black/10 shadow-xs hover:shadow-md transition-all duration-200 cursor-pointer"
               >
-                <span>{activeDirectSponsor.ctaTexto}</span>
-                {sponsorIsInternal ? (
-                  <ArrowRight className="w-3.5 h-3.5" />
-                ) : (
-                  <ExternalLink className="w-3.5 h-3.5" />
+                <img
+                  src={activeDirectSponsor.imagemUrl}
+                  alt={activeDirectSponsor.titulo || activeDirectSponsor.nomeAnunciante}
+                  loading="lazy"
+                  className="w-full h-auto max-h-[380px] object-cover sm:object-contain mx-auto group-hover:scale-[1.01] transition-transform duration-300"
+                />
+                {isWhatsApp && (
+                  <div className="absolute bottom-3 right-3 bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-1.5 rounded-full text-xs font-black shadow-lg flex items-center gap-1.5 backdrop-blur-xs transition-transform group-hover:scale-105">
+                    <MessageCircle className="w-4 h-4 fill-white" />
+                    <span>{isWhatsAppGroup ? 'Entrar no Grupo WhatsApp' : 'Falar no WhatsApp'}</span>
+                  </div>
                 )}
-              </span>
-            </div>
-          </a>
+                {!isWhatsApp && !sponsorIsInternal && (
+                  <div className="absolute top-3 right-3 bg-black/60 hover:bg-black/80 text-white/90 p-1.5 rounded-lg text-[10px] font-bold shadow flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Visitar site</span>
+                  </div>
+                )}
+              </a>
+            ) : (
+              <div
+                data-testid={`direct-sponsor-banner-${activeDirectSponsor.id}`}
+                className="relative block w-full overflow-hidden rounded-xl border border-slate-200 dark:border-blue-500/30 bg-black/10 shadow-xs"
+              >
+                <img
+                  src={activeDirectSponsor.imagemUrl}
+                  alt={activeDirectSponsor.titulo || activeDirectSponsor.nomeAnunciante}
+                  loading="lazy"
+                  className="w-full h-auto max-h-[380px] object-cover sm:object-contain mx-auto"
+                />
+              </div>
+            )
+          ) : (
+            sponsorTheme && (
+              <a
+                href={sponsorSafeHref}
+                target={sponsorIsInternal ? undefined : '_blank'}
+                rel={sponsorIsInternal ? undefined : 'noopener noreferrer sponsored'}
+                onClick={handleSponsorClick}
+                data-testid={`direct-sponsor-banner-${activeDirectSponsor.id}`}
+                className={`group flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 rounded-xl border p-4 transition-transform duration-150 hover:brightness-105 ${sponsorTheme.wrapper}`}
+              >
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 min-w-0 flex-1">
+                  {activeDirectSponsor.imagemUrl && (
+                    <div className="w-full sm:w-44 h-28 sm:h-24 rounded-lg overflow-hidden bg-black/25 shrink-0 border border-white/15">
+                      <img
+                        src={activeDirectSponsor.imagemUrl}
+                        alt={activeDirectSponsor.nomeAnunciante}
+                        loading="lazy"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    </div>
+                  )}
+
+                  <div className="space-y-1 min-w-0">
+                    <div className={`text-[11px] font-bold tracking-wide uppercase flex items-center gap-2 ${sponsorTheme.eyebrow}`}>
+                      <span>{CATEGORY_LABEL_MAP.get(activeDirectSponsor.categoria) || 'Parceiro Comercial'} · {activeDirectSponsor.nomeAnunciante}</span>
+                      {isWhatsAppGroup && (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 text-[10px] font-black">
+                          <MessageCircle className="w-2.5 h-2.5 fill-current" /> grupo whatsapp
+                        </span>
+                      )}
+                    </div>
+                    <div className={`text-sm sm:text-base font-black leading-snug ${sponsorTheme.title}`}>
+                      {activeDirectSponsor.titulo}
+                    </div>
+                    {activeDirectSponsor.subtitulo && (
+                      <p className={`text-xs leading-relaxed line-clamp-2 ${sponsorTheme.subtitle}`}>
+                        {activeDirectSponsor.subtitulo}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="shrink-0 flex sm:flex-col items-center sm:items-end justify-between gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-extrabold whitespace-nowrap transition-colors ${sponsorTheme.cta}`}
+                  >
+                    <span>{activeDirectSponsor.ctaTexto}</span>
+                    {isWhatsApp ? (
+                      <MessageCircle className="w-3.5 h-3.5 fill-current" />
+                    ) : sponsorIsInternal ? (
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    ) : (
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    )}
+                  </span>
+                </div>
+              </a>
+            )
+          )
         )}
 
         {showPreviewSurface && (

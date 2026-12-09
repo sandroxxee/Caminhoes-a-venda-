@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import { OptimizedImage } from '../components/OptimizedImage';
 import { SalesReceiptModal } from '../components/SalesReceiptModal';
@@ -7,13 +7,20 @@ import { FinancingSimulatorModal } from '../components/FinancingSimulatorModal';
 import { EditTruckModal } from '../components/EditTruckModal';
 import { TruckDatasheetModal } from '../components/TruckDatasheetModal';
 import { CommercialInspectionModal } from '../components/CommercialInspectionModal';
+import { DynamicSiteIcon } from '../components/Icons3D';
+import { resolveCategoryIconKey } from '../utils/siteIconEngine';
+import { VEHICLE_CATEGORIES } from '../data/vehicleCatalog';
+import {
+  computeCategoryInventoryCounts,
+  getCategoryDisplayLabel,
+} from '../utils/panelCategoryFilter';
+import type { CategoriaVeiculo, TruckItem } from '../types';
 import {
   canAccessAdsManagementPanel,
   buildLoginRedirectUrl,
 } from '../utils/accessControl';
 import { getEffectiveNegotiationStatus, getMissingTruckSpecs } from '../utils/truckEdit';
 import { buildTruckListingPath } from '../utils/smartShare';
-import type { TruckItem } from '../types';
 import {
   Truck,
   PlusCircle,
@@ -29,6 +36,8 @@ import {
   BookmarkCheck,
   Sparkles,
   ClipboardCheck,
+  Filter,
+  X,
 } from 'lucide-react';
 
 export const PanelAnunciosPage: React.FC = () => {
@@ -46,6 +55,9 @@ export const PanelAnunciosPage: React.FC = () => {
     navigate,
   } = useApp();
   const [filterStatus, setFilterStatus] = useState<string>('todos');
+  const [filterCategory, setFilterCategory] = useState<'todos' | CategoriaVeiculo>('todos');
+  const [highlightPulseKey, setHighlightPulseKey] = useState<string | null>(null);
+
   const [receiptTruck, setReceiptTruck] = useState<TruckItem | null>(null);
   const [contractTruck, setContractTruck] = useState<TruckItem | null>(null);
   const [financingTruck, setFinancingTruck] = useState<TruckItem | null>(null);
@@ -61,23 +73,56 @@ export const PanelAnunciosPage: React.FC = () => {
     }
   }, [hasAdsAccess, navigate]);
 
-  if (!hasAdsAccess) {
-    return null;
-  }
+  const handleCategorySelect = (category: 'todos' | CategoriaVeiculo) => {
+    setFilterCategory(category);
+    setHighlightPulseKey(`${category}-${Date.now()}`);
+  };
+
+  useEffect(() => {
+    if (!highlightPulseKey) return;
+    const timer = setTimeout(() => {
+      setHighlightPulseKey(null);
+    }, 750);
+    return () => clearTimeout(timer);
+  }, [highlightPulseKey]);
 
   const canIssueSalesDocuments = Boolean(currentUser);
 
-  const myTrucks = trucks.filter(
-    (t) => currentUser && t.user_id === currentUser.id
+  const myTrucks = useMemo(
+    () => trucks.filter((t) => currentUser && t.user_id === currentUser.id),
+    [trucks, currentUser]
   );
-  const filtered = myTrucks.filter((t) => {
-    const negStatus = getEffectiveNegotiationStatus(t);
-    if (filterStatus === 'ativos') return t.status_publicacao === 'aprovado' && !t.vendido;
-    if (filterStatus === 'reservados') return negStatus === 'reservado';
-    if (filterStatus === 'pendentes') return t.status_publicacao === 'pendente';
-    if (filterStatus === 'vendidos') return t.vendido;
-    return true;
-  });
+
+  const categoryCounts = useMemo(() => {
+    return computeCategoryInventoryCounts(myTrucks);
+  }, [myTrucks]);
+
+  const filtered = useMemo(() => {
+    return myTrucks.filter((t) => {
+      if (filterCategory !== 'todos' && t.perfil !== filterCategory) {
+        return false;
+      }
+      const negStatus = getEffectiveNegotiationStatus(t);
+      if (filterStatus === 'ativos') return t.status_publicacao === 'aprovado' && !t.vendido;
+      if (filterStatus === 'reservados') return negStatus === 'reservado';
+      if (filterStatus === 'pendentes') return t.status_publicacao === 'pendente';
+      if (filterStatus === 'vendidos') return t.vendido;
+      return true;
+    });
+  }, [myTrucks, filterCategory, filterStatus]);
+
+  const activeCategoryMeta = useMemo(() => {
+    if (filterCategory === 'todos') return null;
+    return VEHICLE_CATEGORIES.find((c) => c.id === filterCategory) || null;
+  }, [filterCategory]);
+
+  const getCategoryLabel = (perfil?: string) => {
+    return getCategoryDisplayLabel(perfil);
+  };
+
+  if (!hasAdsAccess) {
+    return null;
+  }
 
   const formatPrice = (val: number) => {
     return new Intl.NumberFormat('pt-BR', {
@@ -118,6 +163,116 @@ export const PanelAnunciosPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Interactive Category Filter Bar with Micro-Animations & Highlight */}
+      <div className="bg-white dark:bg-[#0b162f] p-4 sm:p-5 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Filter className="w-4 h-4 text-[#1877f2] dark:text-[#38bdf8]" />
+            <h2 className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-300">
+              Categorias Principais
+            </h2>
+            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-blue-500/20 text-slate-700 dark:text-blue-300 tabular-nums">
+              {myTrucks.length} no estoque
+            </span>
+          </div>
+          {activeCategoryMeta && (
+            <button
+              type="button"
+              onClick={() => handleCategorySelect('todos')}
+              className="text-[11px] font-bold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white inline-flex items-center gap-1 cursor-pointer transition"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>Ver todas as categorias</span>
+            </button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Filtrar por categoria principal">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={filterCategory === 'todos'}
+            onClick={() => handleCategorySelect('todos')}
+            className={`px-3.5 py-2 rounded-2xl text-xs font-black border transition-all cursor-pointer inline-flex items-center gap-2 ${
+              filterCategory === 'todos'
+                ? 'bg-[#1877f2] text-white border-[#1877f2] shadow-sm category-filter-btn-active'
+                : 'bg-slate-50 dark:bg-[#060f24] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-blue-500/25 hover:border-blue-400/50 hover:bg-slate-100 dark:hover:bg-[#0c1a3b]'
+            }`}
+          >
+            <span>Todos</span>
+            <span
+              className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full tabular-nums ${
+                filterCategory === 'todos'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-slate-200/80 dark:bg-blue-500/25 text-slate-700 dark:text-blue-300'
+              }`}
+            >
+              {categoryCounts.todos}
+            </span>
+          </button>
+
+          {VEHICLE_CATEGORIES.map((cat) => {
+            const isSelected = filterCategory === cat.id;
+            const count = categoryCounts[cat.id] || 0;
+            const iconKey = resolveCategoryIconKey(cat.id);
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                data-testid={`panel-anuncios-filter-${cat.id}`}
+                onClick={() => handleCategorySelect(cat.id)}
+                className={`px-3.5 py-2 rounded-2xl text-xs font-black border transition-all cursor-pointer inline-flex items-center gap-2 ${
+                  isSelected
+                    ? 'bg-[#1877f2] text-white border-[#1877f2] shadow-sm category-filter-btn-active'
+                    : 'bg-slate-50 dark:bg-[#060f24] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-blue-500/25 hover:border-blue-400/50 hover:bg-slate-100 dark:hover:bg-[#0c1a3b]'
+                }`}
+              >
+                <span className="w-4 h-4 flex items-center justify-center shrink-0">
+                  <DynamicSiteIcon iconKey={iconKey} preset="compact" className="w-4 h-4 object-contain" />
+                </span>
+                <span>{cat.label}</span>
+                <span
+                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full tabular-nums ${
+                    isSelected
+                      ? 'bg-white/20 text-white'
+                      : count > 0
+                      ? 'bg-blue-100 dark:bg-blue-500/30 text-[#1d4ed8] dark:text-[#38bdf8]'
+                      : 'bg-slate-200/60 dark:bg-slate-800 text-slate-400 dark:text-slate-500'
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {activeCategoryMeta && (
+          <div
+            data-testid="panel-anuncios-active-strip"
+            className="flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-500/30 text-xs text-[#1d4ed8] dark:text-[#38bdf8] category-badge-pop"
+          >
+            <div className="flex items-center gap-2">
+              <span className="w-4 h-4 flex items-center justify-center shrink-0">
+                <DynamicSiteIcon iconKey={resolveCategoryIconKey(activeCategoryMeta.id)} preset="compact" className="w-4 h-4 object-contain" />
+              </span>
+              <span className="font-extrabold">
+                Filtro ativo: {activeCategoryMeta.label} ({filtered.length} veículo{filtered.length === 1 ? '' : 's'} exibido{filtered.length === 1 ? '' : 's'})
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleCategorySelect('todos')}
+              className="text-[11px] font-bold underline hover:no-underline cursor-pointer"
+            >
+              Limpar
+            </button>
+          </div>
+        )}
+      </div>
+
       {filtered.length === 0 ? (
         <div className="bg-white dark:bg-[#0b162f] p-16 rounded-3xl text-center border border-slate-200 dark:border-blue-500/25 space-y-4 shadow-sm">
           <Truck className="w-12 h-12 text-slate-400 mx-auto" />
@@ -134,7 +289,7 @@ export const PanelAnunciosPage: React.FC = () => {
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4">
+        <div key={highlightPulseKey || `${filterCategory}-${filterStatus}`} className="grid grid-cols-1 gap-4">
           {filtered.map((truck, idx) => {
             const img =
               truck.imagens?.[0]?.image_url ||
@@ -143,9 +298,12 @@ export const PanelAnunciosPage: React.FC = () => {
             return (
               <div
                 key={truck.id}
+                style={{ animationDelay: `${Math.min(idx, 8) * 40}ms` }}
                 className={`${
                   isTopRow ? 'card-perf' : 'cv-auto cv-auto-row truck-row-perf'
-                } bg-white dark:bg-[#0b162f] p-5 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm flex flex-col lg:flex-row items-start lg:items-center justify-between gap-5`}
+                } category-filter-item-enter ${
+                  highlightPulseKey ? 'category-highlight-pulse-active' : ''
+                } bg-white dark:bg-[#0b162f] p-5 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm flex flex-col lg:flex-row items-start lg:items-center justify-between gap-5 transition-all`}
               >
                 <div className="flex items-center gap-4 w-full lg:w-auto">
                   <OptimizedImage
@@ -159,7 +317,11 @@ export const PanelAnunciosPage: React.FC = () => {
                     className="w-full h-full object-cover"
                   />
                   <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="bg-slate-100 dark:bg-blue-500/15 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-blue-500/30 text-[10px] font-bold px-2 py-0.5 rounded-full inline-flex items-center gap-1">
+                        <DynamicSiteIcon iconKey={resolveCategoryIconKey(truck.perfil)} preset="compact" className="w-3.5 h-3.5 object-contain inline-block" />
+                        <span>{getCategoryLabel(truck.perfil)}</span>
+                      </span>
                       {truck.status_publicacao === 'aprovado' && !truck.vendido && (
                         <span className="bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-[#4ade80] border border-emerald-200 dark:border-emerald-500/30 text-[10px] font-bold px-2.5 py-0.5 rounded-full">
                           Publicado

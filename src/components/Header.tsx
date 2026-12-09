@@ -31,7 +31,7 @@ import { resolveHeaderIconToSiteIconKey } from '../utils/siteIconEngine';
 import { DynamicSiteIcon } from './Icons3D';
 
 export const BrandTruckGraphic: React.FC<{ className?: string }> = memo(
-  ({ className = 'w-10 h-8' }) => {
+  ({ className = 'w-12 h-9' }) => {
     const [failed, setFailed] = useState(false);
     if (failed) {
       return <Truck className={`${className} text-[#1d4ed8] dark:text-[#38bdf8]`} strokeWidth={2} />;
@@ -51,7 +51,7 @@ BrandTruckGraphic.displayName = 'BrandTruckGraphic';
 
 const renderHeader3DIcon = (
   iconKey: HeaderIconKey,
-  className = 'w-6 h-6 lg:w-[26px] lg:h-[26px]',
+  className = 'w-7 h-7 lg:w-[30px] lg:h-[30px]',
   filled = false
 ) => {
   const mappedSiteKey = resolveHeaderIconToSiteIconKey(iconKey);
@@ -246,7 +246,7 @@ export const Header: React.FC = memo(() => {
           aria-label="Caminhões à Venda — Ir para o início"
           className="flex items-center gap-2 text-left group min-w-0 shrink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4ed8] rounded-xl cursor-pointer"
         >
-          <BrandTruckGraphic className="w-8 h-6 sm:w-10 sm:h-8 shrink-0 transition-transform duration-150 group-hover:scale-105" />
+          <BrandTruckGraphic className="w-10 h-8 sm:w-12 sm:h-9 shrink-0 transition-transform duration-150 group-hover:scale-105" />
           <span className="font-display italic font-black tracking-tight text-[13.5px] sm:text-[18.5px] leading-none whitespace-nowrap truncate min-w-0 max-w-full hero-line-enter">
             <span className="text-slate-900 dark:text-white">CAMINHÕES </span>
             <span
@@ -286,7 +286,7 @@ export const Header: React.FC = memo(() => {
               >
                 {renderHeader3DIcon(
                   item.iconKey,
-                  'w-6 h-6 lg:w-[26px] lg:h-[26px] shrink-0',
+                  'w-7 h-7 lg:w-[29px] lg:h-[29px] shrink-0',
                   item.iconKey === 'favorites' && (item.badgeCount || 0) > 0
                 )}
                 {!item.iconOnly && <span className="whitespace-nowrap">{item.label}</span>}

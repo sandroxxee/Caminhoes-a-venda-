@@ -33,10 +33,14 @@ import {
   TrendingDown,
   Check,
   X,
+  Filter,
   HardDrive,
+  ImageDown,
 } from 'lucide-react';
 import { BrowserCacheCleanupModal } from '../components/BrowserCacheCleanupModal';
+import { TruckPhotoCompressorModal } from '../components/TruckPhotoCompressorModal';
 import {
+  DynamicSiteIcon,
   Icon3DCaminhoes,
   Icon3DChat,
   Icon3DFavorites,
@@ -48,6 +52,12 @@ import {
   Icon3DUltimo,
   Icon3DUser,
 } from '../components/Icons3D';
+import { resolveCategoryIconKey } from '../utils/siteIconEngine';
+import { VEHICLE_CATEGORIES } from '../data/vehicleCatalog';
+import {
+  computeCategoryInventoryCounts,
+  getCategoryDisplayLabel,
+} from '../utils/panelCategoryFilter';
 import { SupabaseProfileImporter } from '../components/SupabaseProfileImporter';
 import { SalesReceiptModal } from '../components/SalesReceiptModal';
 import { SalesContractModal } from '../components/SalesContractModal';
@@ -60,7 +70,7 @@ import { SellerOnboardingForm } from '../components/SellerOnboardingForm';
 import { PanelNotificationsTab } from '../components/PanelNotificationsTab';
 import { PanelRecentListingsTab } from '../components/PanelRecentListingsTab';
 import { UserProfilePanel } from '../components/UserProfilePanel';
-import type { TruckItem } from '../types';
+import type { CategoriaVeiculo, TruckItem } from '../types';
 import { formatBRL } from '../utils/massBroadcast';
 import { buildWhatsappLink } from '../utils/accessControl';
 import { getEffectiveNegotiationStatus } from '../utils/truckEdit';
@@ -149,12 +159,35 @@ export const PanelPage: React.FC = () => {
   const [showFinancingModal, setShowFinancingModal] = useState(false);
   const [showFacebookExtractorModal, setShowFacebookExtractorModal] = useState(false);
   const [showCleanupModal, setShowCleanupModal] = useState(false);
+  const [showPhotoCompressorModal, setShowPhotoCompressorModal] = useState(false);
   const [editingTruck, setEditingTruck] = useState<TruckItem | null>(null);
   const [datasheetTruck, setDatasheetTruck] = useState<TruckItem | null>(null);
   const [listingStatusFilter, setListingStatusFilter] = useState<string>('todos');
+  const [listingCategoryFilter, setListingCategoryFilter] = useState<'todos' | CategoriaVeiculo>('todos');
+  const [listingHighlightKey, setListingHighlightKey] = useState<string | null>(null);
+
+  const handleListingCategorySelect = (cat: 'todos' | CategoriaVeiculo) => {
+    setListingCategoryFilter(cat);
+    setListingHighlightKey(`${cat}-${Date.now()}`);
+  };
+
+  useEffect(() => {
+    if (!listingHighlightKey) return;
+    const timer = setTimeout(() => {
+      setListingHighlightKey(null);
+    }, 750);
+    return () => clearTimeout(timer);
+  }, [listingHighlightKey]);
+
+  const quickCategoryCounts = useMemo(() => {
+    return computeCategoryInventoryCounts(myTrucks);
+  }, [myTrucks]);
 
   const filteredMyTrucks = useMemo(() => {
     return myTrucks.filter((t) => {
+      if (listingCategoryFilter !== 'todos' && t.perfil !== listingCategoryFilter) {
+        return false;
+      }
       const negStatus = getEffectiveNegotiationStatus(t);
       if (listingStatusFilter === 'ativos') return t.status_publicacao === 'aprovado' && !t.vendido;
       if (listingStatusFilter === 'reservados') return negStatus === 'reservado';
@@ -162,7 +195,12 @@ export const PanelPage: React.FC = () => {
       if (listingStatusFilter === 'vendidos') return t.vendido;
       return true;
     });
-  }, [myTrucks, listingStatusFilter]);
+  }, [myTrucks, listingCategoryFilter, listingStatusFilter]);
+
+  const activeQuickCategoryMeta = useMemo(() => {
+    if (listingCategoryFilter === 'todos') return null;
+    return VEHICLE_CATEGORIES.find((c) => c.id === listingCategoryFilter) || null;
+  }, [listingCategoryFilter]);
 
   const scrollToQuickListings = () => {
     const el = document.getElementById('meus-anuncios-rapidos');
@@ -301,6 +339,15 @@ export const PanelPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            data-testid="panel-open-photo-compressor-btn"
+            onClick={() => setShowPhotoCompressorModal(true)}
+            className="btn-ui btn-ui-secondary"
+          >
+            <ImageDown className="w-4 h-4 text-[#1d4ed8] dark:text-[#38bdf8]" />
+            <span>Compactar Fotos</span>
+          </button>
           <button
             type="button"
             data-testid="panel-open-cache-cleanup-btn"
@@ -1069,8 +1116,88 @@ export const PanelPage: React.FC = () => {
             </div>
           </div>
 
+          {/* Category Filter Chips with highlight pulse & 3D icons */}
+          <div className="space-y-2 pt-1">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-300">
+              <Filter className="w-3.5 h-3.5 text-[#1877f2] dark:text-[#38bdf8]" />
+              <span>Categorias Principais:</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Filtrar por categoria principal">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={listingCategoryFilter === 'todos'}
+                onClick={() => handleListingCategorySelect('todos')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                  listingCategoryFilter === 'todos'
+                    ? 'bg-[#1877f2] text-white border-[#1877f2] shadow-sm category-filter-btn-active'
+                    : 'bg-slate-50 dark:bg-[#050c1d] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-blue-500/25 hover:border-blue-400/60'
+                }`}
+              >
+                <span>Todas</span>
+                <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full tabular-nums ${
+                  listingCategoryFilter === 'todos' ? 'bg-white/20 text-white' : 'bg-slate-200/80 dark:bg-blue-500/25 text-slate-700 dark:text-blue-300'
+                }`}>
+                  {quickCategoryCounts.todos}
+                </span>
+              </button>
+              {VEHICLE_CATEGORIES.map((cat) => {
+                const isSelected = listingCategoryFilter === cat.id;
+                const count = quickCategoryCounts[cat.id] || 0;
+                const iconKey = resolveCategoryIconKey(cat.id);
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    data-testid={`panel-quick-category-${cat.id}`}
+                    onClick={() => handleListingCategorySelect(cat.id)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                      isSelected
+                        ? 'bg-[#1877f2] text-white border-[#1877f2] shadow-sm category-filter-btn-active'
+                        : 'bg-slate-50 dark:bg-[#050c1d] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-blue-500/25 hover:border-blue-400/60'
+                    }`}
+                  >
+                    <span className="w-4 h-4 flex items-center justify-center shrink-0">
+                      <DynamicSiteIcon iconKey={iconKey} preset="compact" className="w-4 h-4 object-contain" />
+                    </span>
+                    <span>{cat.label}</span>
+                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full tabular-nums ${
+                      isSelected ? 'bg-white/20 text-white' : count > 0 ? 'bg-blue-100 dark:bg-blue-500/30 text-[#1d4ed8] dark:text-[#38bdf8]' : 'bg-slate-200/60 dark:bg-slate-800 text-slate-400'
+                    }`}>
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            {activeQuickCategoryMeta && (
+              <div
+                data-testid="panel-quick-active-category-strip"
+                className="flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-500/30 text-xs text-[#1d4ed8] dark:text-[#38bdf8] category-badge-pop"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="w-4 h-4 flex items-center justify-center shrink-0">
+                    <DynamicSiteIcon iconKey={resolveCategoryIconKey(activeQuickCategoryMeta.id)} preset="compact" className="w-4 h-4 object-contain" />
+                  </span>
+                  <span className="font-extrabold">
+                    Exibindo apenas {activeQuickCategoryMeta.label} ({filteredMyTrucks.length} anúncio{filteredMyTrucks.length === 1 ? '' : 's'})
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleListingCategorySelect('todos')}
+                  className="text-[11px] font-bold underline hover:no-underline cursor-pointer"
+                >
+                  Limpar
+                </button>
+              </div>
+            )}
+          </div>
+
           {filteredMyTrucks.length === 0 ? (
-            <div className="bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/20 rounded-2xl p-8 text-center space-y-3">
+            <div className="bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/20 rounded-2xl p-8 text-center space-y-3 category-filter-item-enter">
               <Truck className="w-10 h-10 text-slate-400 mx-auto" />
               <p className="text-sm font-bold text-slate-900 dark:text-white">
                 {myTrucks.length === 0
@@ -1102,17 +1229,21 @@ export const PanelPage: React.FC = () => {
               </div>
             </div>
           ) : (
-            <div className="space-y-3">
-              {filteredMyTrucks.map((truck) => {
+            <div key={listingHighlightKey || `${listingCategoryFilter}-${listingStatusFilter}`} className="space-y-3">
+              {filteredMyTrucks.map((truck, idx) => {
                 const img =
                   truck.imagens?.[0]?.image_url ||
                   '/src/assets/images/truck_actros_white_1794670547112.jpg';
                 const negStatus = getEffectiveNegotiationStatus(truck);
+                const categoryLabel = getCategoryDisplayLabel(truck.perfil);
                 return (
                   <div
                     key={truck.id}
                     data-testid={`panel-quick-truck-row-${truck.id}`}
-                    className="bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/25 rounded-2xl p-4 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4"
+                    style={{ animationDelay: `${Math.min(idx, 8) * 35}ms` }}
+                    className={`bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/25 rounded-2xl p-4 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 category-filter-item-enter ${
+                      listingHighlightKey ? 'category-highlight-pulse-active' : ''
+                    } transition-all`}
                   >
                     <div className="flex items-center gap-3.5 min-w-0 w-full lg:w-auto">
                       <OptimizedImage
@@ -1124,6 +1255,10 @@ export const PanelPage: React.FC = () => {
                       />
                       <div className="space-y-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="bg-slate-200/70 dark:bg-blue-500/15 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-blue-500/30 text-[10px] font-bold px-2 py-0.5 rounded-full inline-flex items-center gap-1">
+                            <DynamicSiteIcon iconKey={resolveCategoryIconKey(truck.perfil)} preset="compact" className="w-3.5 h-3.5 object-contain inline-block" />
+                            <span>{categoryLabel}</span>
+                          </span>
                           {truck.status_publicacao === 'aprovado' && !truck.vendido && (
                             <span className="bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-[#4ade80] border border-emerald-200 dark:border-emerald-500/30 text-[10px] font-bold px-2 py-0.5 rounded-full">
                               Publicado
@@ -1342,6 +1477,29 @@ export const PanelPage: React.FC = () => {
               : 'md:grid-cols-1 max-w-md'
           }`}
         >
+          {permissions.canPublishListings && (
+            <button
+              type="button"
+              data-testid="panel-menu-compactar-fotos"
+              onClick={() => setShowPhotoCompressorModal(true)}
+              className="btn-modern-cat text-left bg-white dark:bg-[#0b162f] p-5 rounded-3xl border border-slate-200 dark:border-blue-500/35 hover:border-[#1877f2] dark:hover:border-[#60a5fa] shadow-sm flex items-center justify-between gap-3 group cursor-pointer transition-colors"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-600/20 border border-blue-200 dark:border-blue-500/35 flex items-center justify-center shrink-0">
+                  <ImageDown className="w-6 h-6 text-[#1877f2] dark:text-[#38bdf8]" />
+                </div>
+                <div className="space-y-0.5 min-w-0">
+                  <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white group-hover:text-[#1877f2] dark:group-hover:text-[#38bdf8] transition-colors truncate">
+                    Redimensionar & Compactar Fotos
+                  </h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 font-medium">
+                    960px, 1280px ou 1600px HD antes do envio
+                  </p>
+                </div>
+              </div>
+              <ArrowRight className="w-5 h-5 text-slate-500 dark:text-slate-300 group-hover:text-[#1877f2] dark:group-hover:text-[#38bdf8] group-hover:translate-x-1 transition-transform shrink-0" />
+            </button>
+          )}
           {permissions.canPublishListings && (
             <button
               type="button"
@@ -1574,6 +1732,11 @@ export const PanelPage: React.FC = () => {
               'success'
             )
           }
+        />
+      )}
+      {showPhotoCompressorModal && (
+        <TruckPhotoCompressorModal
+          onClose={() => setShowPhotoCompressorModal(false)}
         />
       )}
     </div>

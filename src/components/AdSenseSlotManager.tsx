@@ -3,20 +3,31 @@ import {
   ArrowRight,
   Building2,
   Check,
+  CheckCircle2,
   Code2,
   Copy,
   ExternalLink,
   Eye,
+  FileText,
+  HelpCircle,
+  Home as HomeIcon,
   ImagePlus,
+  Info,
+  Layers,
   LayoutGrid,
   Maximize2,
+  Megaphone,
   Pencil,
   Plus,
   RefreshCw,
   Save,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
+  Truck,
+  MessageCircle,
   X,
+  Zap,
 } from 'lucide-react';
 import { SlotPreviewInspector } from './SlotPreviewInspector';
 import type {
@@ -28,21 +39,28 @@ import type {
   CategoriaVeiculo,
   DirectSponsorBanner,
   DirectSponsorCategory,
+  DirectSponsorContentType,
   DirectSponsorMode,
   DirectSponsorPlacement,
 } from '../types';
 import {
   ADSENSE_FORMAT_OPTIONS,
   ADSENSE_PLACEMENT_OPTIONS,
+  ANUNCIE_AQUI_MARKETING_PRESETS,
   DIRECT_SPONSOR_CATEGORY_OPTIONS,
+  DIRECT_SPONSOR_CONTENT_TYPE_OPTIONS,
   DIRECT_SPONSOR_MODE_OPTIONS,
   VEHICLE_CATEGORY_TARGETING_OPTIONS,
+  type MarketingBannerPreset,
   buildListingsFeedWithAds,
+  classifyDestinationUrl,
   generateAdSenseHeadSnippet,
   generateAdsTxtSnippet,
   isValidAdSlotId,
   isValidPublisherId,
   isVipAdFreeProtected,
+  isWhatsAppGroupUrl,
+  isWhatsAppUrl,
   normalizePublisherId,
   selectDirectSponsorForSlot,
   validateAdSenseSettings,
@@ -197,6 +215,7 @@ function createEmptySponsorDraft(nextPriority: number): DirectSponsorBanner {
     modoExibicao: 'fallback_only',
     prioridade: nextPriority,
     temaCor: 'azul',
+    tipoConteudo: 'card_texto',
     ativo: true,
     dataInicio: '',
     dataFim: '',
@@ -279,6 +298,11 @@ export const AdSenseSlotManager: React.FC<AdSenseSlotManagerProps> = ({
   const [sponsorFormError, setSponsorFormError] = useState<string | null>(null);
   const [uploadingSponsorImage, setUploadingSponsorImage] = useState(false);
   const [showPreviewInspector, setShowPreviewInspector] = useState(false);
+
+  // Simplified vs Advanced mode switches for easy management
+  const [slotEditorMode, setSlotEditorMode] = useState<'simple' | 'advanced'>('simple');
+  const [sponsorEditorMode, setSponsorEditorMode] = useState<'simple' | 'advanced'>('simple');
+  const [showBeginnerGuide, setShowBeginnerGuide] = useState<boolean>(true);
 
   useEffect(() => {
     setDraft(settings);
@@ -495,11 +519,42 @@ export const AdSenseSlotManager: React.FC<AdSenseSlotManagerProps> = ({
     setEditingSponsorId(sponsor.id);
     setSponsorDraft({
       ...sponsor,
+      tipoConteudo: sponsor.tipoConteudo || 'card_texto',
       subtitulo: sponsor.subtitulo || '',
       imagemUrl: sponsor.imagemUrl || '',
       dataInicio: sponsor.dataInicio || '',
       dataFim: sponsor.dataFim || '',
     });
+  };
+
+  const handleApplyMarketingPreset = (preset: MarketingBannerPreset) => {
+    setSponsorFormError(null);
+    setEditingSponsorId('__new__');
+    setSponsorDraft({
+      id: `sponsor-${Date.now().toString(36)}`,
+      nomeAnunciante: preset.nomeAnunciante,
+      categoria: preset.categoria,
+      titulo: preset.titulo,
+      subtitulo: preset.subtitulo,
+      ctaTexto: preset.ctaTexto,
+      destinoUrl: preset.destinoUrl,
+      imagemUrl: preset.imagemUrl,
+      placement: 'all',
+      modoExibicao: 'fallback_only',
+      prioridade: directSponsors.length + 1,
+      temaCor: preset.temaCor,
+      tipoConteudo: preset.tipoConteudo || 'card_texto',
+      ativo: true,
+      dataInicio: '',
+      dataFim: '',
+      impressoes: 0,
+      cliques: 0,
+    });
+    setSponsorEditorMode('simple');
+    onNotify(
+      `Modelo "${preset.badge}" carregado! Você pode ajustar os textos e clicar em Salvar Patrocinador.`,
+      'info'
+    );
   };
 
   const handleCancelSponsorEditor = () => {
@@ -685,6 +740,59 @@ export const AdSenseSlotManager: React.FC<AdSenseSlotManagerProps> = ({
             {formError}
           </div>
         )}
+
+        {/* Beginner Explanatory Guide Card */}
+        <div className="rounded-2xl border border-blue-200 dark:border-blue-500/30 bg-blue-50/70 dark:bg-blue-950/30 p-4.5 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-[#1877f2]/15 text-[#1877f2] dark:text-[#38bdf8] flex items-center justify-center shrink-0">
+                <HelpCircle className="w-4 h-4" />
+              </div>
+              <div>
+                <h4 className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-2">
+                  <span>Como funciona a Monetização &amp; Banners no Portal?</span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300">
+                    Simples e Direto
+                  </span>
+                </h4>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                  Você não precisa ser técnico nem saber programar para começar a faturar com publicidade.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowBeginnerGuide((prev) => !prev)}
+              className="text-xs font-bold text-[#1877f2] dark:text-[#38bdf8] hover:underline cursor-pointer whitespace-nowrap"
+            >
+              {showBeginnerGuide ? 'Ocultar Dicas' : 'Ver Como Funciona'}
+            </button>
+          </div>
+
+          {showBeginnerGuide && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1 border-t border-blue-200/60 dark:border-blue-500/20 text-xs">
+              <div className="space-y-1 bg-white/80 dark:bg-[#071127] p-3 rounded-xl border border-blue-100 dark:border-blue-500/20">
+                <div className="font-black text-slate-900 dark:text-white flex items-center gap-1.5 text-xs">
+                  <span className="w-5 h-5 rounded-lg bg-blue-500 text-white flex items-center justify-center text-[10px] font-mono">1</span>
+                  <span>Google AdSense (Automático)</span>
+                </div>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                  O Google exibe anúncios automáticos nos espaços entre os caminhões e paga a você por impressões e cliques. Basta colar seu Publisher ID e ativar os slots.
+                </p>
+              </div>
+
+              <div className="space-y-1 bg-white/80 dark:bg-[#071127] p-3 rounded-xl border border-blue-100 dark:border-blue-500/20">
+                <div className="font-black text-slate-900 dark:text-white flex items-center gap-1.5 text-xs">
+                  <span className="w-5 h-5 rounded-lg bg-emerald-500 text-white flex items-center justify-center text-[10px] font-mono">2</span>
+                  <span>Banners Próprios &amp; "Anuncie Aqui" (100% seu)</span>
+                </div>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Não tem AdSense ainda? Sem problemas! Escolha um dos <strong>Modelos Prontos de 'Anuncie Aqui'</strong> abaixo com fotos reais de frotas e financiamento para vender publicidade direta.
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
 
         {/* Global AdSense Fields */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -1025,20 +1133,55 @@ export const AdSenseSlotManager: React.FC<AdSenseSlotManagerProps> = ({
           <form
             data-testid="adsense-slot-editor-form"
             onSubmit={handleCommitSlot}
-            className="p-5 rounded-2xl border border-blue-200 dark:border-blue-400/35 bg-slate-50 dark:bg-[#060f24] space-y-4"
+            className="p-5 rounded-2xl border border-blue-200 dark:border-blue-400/35 bg-slate-50 dark:bg-[#060f24] space-y-5"
           >
-            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-blue-500/20">
-              <h4 className="text-sm font-black text-slate-900 dark:text-white">
-                {editingSlotId === '__new__' ? 'Cadastrar Novo Slot AdSense' : `Editar Slot: ${slotDraft.nome}`}
-              </h4>
-              <button
-                type="button"
-                aria-label="Fechar editor de slot"
-                onClick={handleCancelSlotEditor}
-                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-blue-500/20">
+              <div className="space-y-0.5">
+                <h4 className="text-sm font-black text-slate-900 dark:text-white">
+                  {editingSlotId === '__new__' ? 'Cadastrar Novo Espaço de Anúncio' : `Editar Slot: ${slotDraft.nome}`}
+                </h4>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {slotEditorMode === 'simple'
+                    ? 'Modo simplificado para definir onde e como o banner aparecerá.'
+                    : 'Modo técnico com chaves de layout e segmentações de categoria/preço.'}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <div className="inline-flex rounded-xl bg-slate-200 dark:bg-[#0b162f] p-1 border border-slate-300 dark:border-blue-500/30">
+                  <button
+                    type="button"
+                    onClick={() => setSlotEditorMode('simple')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                      slotEditorMode === 'simple'
+                        ? 'bg-[#1877f2] text-white shadow'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                    }`}
+                  >
+                    Básico (Recomendado)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSlotEditorMode('advanced')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                      slotEditorMode === 'advanced'
+                        ? 'bg-[#1877f2] text-white shadow'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                    }`}
+                  >
+                    Avançado
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  aria-label="Fechar editor de slot"
+                  onClick={handleCancelSlotEditor}
+                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             {slotFormError && (
@@ -1050,42 +1193,87 @@ export const AdSenseSlotManager: React.FC<AdSenseSlotManagerProps> = ({
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              <div className="space-y-1">
-                <label htmlFor="slot-name" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                  Nome do Slot
-                </label>
-                <input
-                  id="slot-name"
-                  data-testid="adsense-slot-name-input"
-                  type="text"
-                  required
-                  placeholder="Ex.: In-Feed Caminhões Pesados"
-                  value={slotDraft.nome}
-                  onChange={(e) => setSlotDraft({ ...slotDraft, nome: e.target.value })}
-                  className={inputCls}
-                />
+            {/* Step 1: Visual Placement Picker */}
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-slate-800 dark:text-white">
+                1. Onde você quer que o anúncio apareça no site?
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {[
+                  {
+                    id: 'listings_in_feed' as AdSensePlacement,
+                    label: 'Entre os Caminhões',
+                    sub: 'Na busca (/caminhoes)',
+                    desc: 'Aparece a cada N caminhões enquanto o comprador rola a lista.',
+                    icon: Truck,
+                  },
+                  {
+                    id: 'listings_top' as AdSensePlacement,
+                    label: 'Topo da Lista',
+                    sub: 'Destaque no Catálogo',
+                    desc: 'Banner horizontal amplo acima de todos os resultados.',
+                    icon: Maximize2,
+                  },
+                  {
+                    id: 'home_between_sections' as AdSensePlacement,
+                    label: 'Página Inicial (Home)',
+                    sub: 'Meio da página principal',
+                    desc: 'Banner de alto impacto logo abaixo dos destaques da Home.',
+                    icon: HomeIcon,
+                  },
+                  {
+                    id: 'listing_detail' as AdSensePlacement,
+                    label: 'Página do Caminhão',
+                    sub: 'Detalhes do veículo',
+                    desc: 'Exibido dentro da ficha técnica (bloqueado em planos VIP).',
+                    icon: FileText,
+                  },
+                ].map((item) => {
+                  const isSelected = slotDraft.placement === item.id;
+                  const IconComp = item.icon;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setSlotDraft({ ...slotDraft, placement: item.id })}
+                      className={`flex flex-col text-left p-3.5 rounded-xl border transition-all cursor-pointer ${
+                        isSelected
+                          ? 'border-[#1877f2] bg-blue-50/80 dark:bg-blue-950/60 ring-2 ring-[#1877f2]/30 shadow-xs'
+                          : 'border-slate-200 dark:border-blue-500/20 bg-white dark:bg-[#0b162f] hover:border-blue-300'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between w-full mb-1.5">
+                        <div
+                          className={`w-7 h-7 rounded-lg flex items-center justify-center ${
+                            isSelected
+                              ? 'bg-[#1877f2] text-white'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          <IconComp className="w-3.5 h-3.5" />
+                        </div>
+                        {isSelected && (
+                          <span className="text-[10px] font-black uppercase text-[#1877f2] dark:text-[#38bdf8] flex items-center gap-1">
+                            <CheckCircle2 className="w-3 h-3" /> Selecionado
+                          </span>
+                        )}
+                      </div>
+                      <div className="font-extrabold text-xs text-slate-900 dark:text-white">
+                        {item.label}
+                      </div>
+                      <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
+                        {item.sub}
+                      </div>
+                      <div className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug">
+                        {item.desc}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
 
-              <div className="space-y-1">
-                <label htmlFor="slot-id" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                  ID do Bloco (data-ad-slot)
-                </label>
-                <input
-                  id="slot-id"
-                  data-testid="adsense-slot-id-input"
-                  type="text"
-                  placeholder="Ex.: 8429104512"
-                  value={slotDraft.slotId}
-                  onChange={(e) => setSlotDraft({ ...slotDraft, slotId: e.target.value })}
-                  className={`${inputCls} font-mono tabular-nums`}
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="slot-placement" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                  Posicionamento
-                </label>
+              {/* Underlying select for accessibility and automated tests */}
+              <div className="hidden">
                 <select
                   id="slot-placement"
                   data-testid="adsense-slot-placement-select"
@@ -1093,7 +1281,6 @@ export const AdSenseSlotManager: React.FC<AdSenseSlotManagerProps> = ({
                   onChange={(e) =>
                     setSlotDraft({ ...slotDraft, placement: e.target.value as AdSensePlacement })
                   }
-                  className={`${inputCls} cursor-pointer`}
                 >
                   {ADSENSE_PLACEMENT_OPTIONS.map((opt) => (
                     <option key={opt.id} value={opt.id}>
@@ -1102,32 +1289,86 @@ export const AdSenseSlotManager: React.FC<AdSenseSlotManagerProps> = ({
                   ))}
                 </select>
               </div>
+            </div>
 
+            {/* Core Identification Fields */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
               <div className="space-y-1">
-                <label htmlFor="slot-format" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                  Formato (data-ad-format)
+                <label htmlFor="slot-name" className="block text-xs font-bold text-slate-800 dark:text-white">
+                  2. Nome amigável do espaço
                 </label>
-                <select
-                  id="slot-format"
-                  data-testid="adsense-slot-format-select"
-                  value={slotDraft.formato}
-                  onChange={(e) =>
-                    setSlotDraft({ ...slotDraft, formato: e.target.value as AdSenseFormat })
-                  }
-                  className={`${inputCls} cursor-pointer`}
-                >
-                  {ADSENSE_FORMAT_OPTIONS.map((opt) => (
-                    <option key={opt.id} value={opt.id}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                <input
+                  id="slot-name"
+                  data-testid="adsense-slot-name-input"
+                  type="text"
+                  required
+                  placeholder="Ex.: Banner Entre Caminhões"
+                  value={slotDraft.nome}
+                  onChange={(e) => setSlotDraft({ ...slotDraft, nome: e.target.value })}
+                  className={inputCls}
+                />
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Nome interno para você identificar este espaço na lista.
+                </p>
               </div>
 
-              {slotDraft.placement === 'listings_in_feed' && (
-                <div className="space-y-1">
-                  <label htmlFor="slot-interval" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                    Inserir a cada N caminhões
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <label htmlFor="slot-id" className="block text-xs font-bold text-slate-800 dark:text-white">
+                    3. Código do Google (ID do Bloco)
+                  </label>
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400">Opcional para início</span>
+                </div>
+                <input
+                  id="slot-id"
+                  data-testid="adsense-slot-id-input"
+                  type="text"
+                  placeholder="Ex.: 8429104512 (apenas números)"
+                  value={slotDraft.slotId}
+                  onChange={(e) => setSlotDraft({ ...slotDraft, slotId: e.target.value })}
+                  className={`${inputCls} font-mono tabular-nums`}
+                />
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {slotDraft.slotId.trim()
+                    ? 'ID de 10 dígitos do seu painel do Google AdSense.'
+                    : 'Deixe vazio se ainda não gerou o código: seus banners "Anuncie Aqui" aparecerão automaticamente!'}
+                </p>
+              </div>
+            </div>
+
+            {/* Frequency Settings for In-Feed */}
+            {slotDraft.placement === 'listings_in_feed' && (
+              <div className="space-y-2 p-3.5 rounded-xl border border-slate-200 dark:border-blue-500/20 bg-white/70 dark:bg-[#071127]">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                      <span>4. Frequência de exibição entre os veículos</span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Escolha de quantos em quantos caminhões um banner deve aparecer na rolagem:
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {[4, 6, 8].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() => setSlotDraft({ ...slotDraft, intervaloCards: n })}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                          slotDraft.intervaloCards === n
+                            ? 'bg-[#1877f2] text-white border-[#1877f2]'
+                            : 'bg-slate-100 dark:bg-[#050c1d] border-slate-200 dark:border-blue-500/25 text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        A cada {n}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3 pt-1">
+                  <label htmlFor="slot-interval" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                    Número exato de cards:
                   </label>
                   <input
                     id="slot-interval"
@@ -1139,164 +1380,159 @@ export const AdSenseSlotManager: React.FC<AdSenseSlotManagerProps> = ({
                     onChange={(e) =>
                       setSlotDraft({ ...slotDraft, intervaloCards: Number(e.target.value) || 4 })
                     }
-                    className={`${inputCls} font-mono tabular-nums`}
+                    className="w-24 bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/30 rounded-lg px-2.5 py-1 text-xs font-mono font-bold text-slate-900 dark:text-white"
                   />
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    (Recomendamos 4 para equilíbrio entre monetização e experiência do usuário)
+                  </span>
                 </div>
-              )}
-
-              <div className="space-y-1">
-                <label htmlFor="slot-max" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                  Máximo de repetições por página
-                </label>
-                <input
-                  id="slot-max"
-                  type="number"
-                  min={1}
-                  max={6}
-                  value={slotDraft.maxPorPagina}
-                  onChange={(e) =>
-                    setSlotDraft({ ...slotDraft, maxPorPagina: Number(e.target.value) || 1 })
-                  }
-                  className={`${inputCls} font-mono tabular-nums`}
-                />
               </div>
+            )}
 
-              {slotDraft.formato === 'fluid' && (
-                <div className="space-y-1">
-                  <label htmlFor="slot-layout-key" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                    Layout Key (data-ad-layout-key)
-                  </label>
-                  <input
-                    id="slot-layout-key"
-                    type="text"
-                    placeholder="-fb+5w+4e-db+86"
-                    value={slotDraft.layoutKey || ''}
-                    onChange={(e) => setSlotDraft({ ...slotDraft, layoutKey: e.target.value })}
-                    className={`${inputCls} font-mono`}
-                  />
+            {/* Advanced Settings Accordion / Tab */}
+            {slotEditorMode === 'advanced' && (
+              <div className="space-y-4 pt-3 border-t border-slate-200 dark:border-blue-500/20">
+                <div className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5 uppercase tracking-wider">
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-[#1877f2]" />
+                  <span>Configurações Técnicas Avançadas</span>
                 </div>
-              )}
 
-              <div className="space-y-1">
-                <label htmlFor="slot-label" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                  Rótulo de Transparência
-                </label>
-                <input
-                  id="slot-label"
-                  type="text"
-                  maxLength={32}
-                  placeholder="Publicidade"
-                  value={slotDraft.rotuloPatrocinado}
-                  onChange={(e) =>
-                    setSlotDraft({ ...slotDraft, rotuloPatrocinado: e.target.value })
-                  }
-                  className={inputCls}
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="slot-order" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                  Ordem de Prioridade
-                </label>
-                <input
-                  id="slot-order"
-                  type="number"
-                  min={1}
-                  max={99}
-                  value={slotDraft.ordem}
-                  onChange={(e) =>
-                    setSlotDraft({ ...slotDraft, ordem: Number(e.target.value) || 1 })
-                  }
-                  className={`${inputCls} font-mono tabular-nums`}
-                />
-              </div>
-
-              {/* Optional Category & Price Targeting for Slot */}
-              <div className="sm:col-span-2 lg:col-span-3 pt-2 border-t border-slate-200 dark:border-blue-500/20 space-y-3">
-                <div className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                  Segmentação Inteligente do Slot (opcional — vazio exibe em todas as categorias/faixas)
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {VEHICLE_CATEGORY_TARGETING_OPTIONS.map((cat) => {
-                    const selected = (slotDraft.categoriasAlvo || []).includes(cat.id);
-                    return (
-                      <button
-                        key={cat.id}
-                        type="button"
-                        onClick={() =>
-                          setSlotDraft({
-                            ...slotDraft,
-                            categoriasAlvo: toggleCategorySelection(slotDraft.categoriasAlvo, cat.id),
-                          })
-                        }
-                        className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
-                          selected
-                            ? 'bg-[#1877f2] border-[#1877f2] text-white'
-                            : 'bg-white dark:bg-[#0b162f] border-slate-200 dark:border-blue-500/25 text-slate-700 dark:text-slate-300'
-                        }`}
-                      >
-                        {cat.label}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-md">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                   <div className="space-y-1">
-                    <label htmlFor="slot-min-price" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                      Preço Mínimo (R$)
+                    <label htmlFor="slot-format" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                      Formato (data-ad-format)
+                    </label>
+                    <select
+                      id="slot-format"
+                      data-testid="adsense-slot-format-select"
+                      value={slotDraft.formato}
+                      onChange={(e) =>
+                        setSlotDraft({ ...slotDraft, formato: e.target.value as AdSenseFormat })
+                      }
+                      className={`${inputCls} cursor-pointer`}
+                    >
+                      {ADSENSE_FORMAT_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label htmlFor="slot-max" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                      Máximo de repetições por página
                     </label>
                     <input
-                      id="slot-min-price"
+                      id="slot-max"
                       type="number"
-                      min={0}
-                      step={10000}
-                      placeholder="Ex.: 250000"
-                      value={slotDraft.precoMin ?? ''}
+                      min={1}
+                      max={6}
+                      value={slotDraft.maxPorPagina}
                       onChange={(e) =>
-                        setSlotDraft({
-                          ...slotDraft,
-                          precoMin: e.target.value ? Number(e.target.value) : undefined,
-                        })
+                        setSlotDraft({ ...slotDraft, maxPorPagina: Number(e.target.value) || 1 })
                       }
                       className={`${inputCls} font-mono tabular-nums`}
                     />
                   </div>
+
                   <div className="space-y-1">
-                    <label htmlFor="slot-max-price" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                      Preço Máximo (R$)
+                    <label htmlFor="slot-order" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                      Ordem de Prioridade
                     </label>
                     <input
-                      id="slot-max-price"
+                      id="slot-order"
                       type="number"
-                      min={0}
-                      step={10000}
-                      placeholder="Ex.: 800000"
-                      value={slotDraft.precoMax ?? ''}
+                      min={1}
+                      max={99}
+                      value={slotDraft.ordem}
                       onChange={(e) =>
-                        setSlotDraft({
-                          ...slotDraft,
-                          precoMax: e.target.value ? Number(e.target.value) : undefined,
-                        })
+                        setSlotDraft({ ...slotDraft, ordem: Number(e.target.value) || 1 })
                       }
                       className={`${inputCls} font-mono tabular-nums`}
                     />
                   </div>
+
+                  {slotDraft.formato === 'fluid' && (
+                    <div className="space-y-1 sm:col-span-2">
+                      <label htmlFor="slot-layout-key" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                        Layout Key (data-ad-layout-key)
+                      </label>
+                      <input
+                        id="slot-layout-key"
+                        type="text"
+                        placeholder="-fb+5w+4e-db+86"
+                        value={slotDraft.layoutKey || ''}
+                        onChange={(e) => setSlotDraft({ ...slotDraft, layoutKey: e.target.value })}
+                        className={`${inputCls} font-mono`}
+                      />
+                    </div>
+                  )}
+
+                  <div className="space-y-1 sm:col-span-2">
+                    <label htmlFor="slot-label" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                      Rótulo de Transparência
+                    </label>
+                    <input
+                      id="slot-label"
+                      type="text"
+                      maxLength={32}
+                      placeholder="Publicidade"
+                      value={slotDraft.rotuloPatrocinado}
+                      onChange={(e) =>
+                        setSlotDraft({ ...slotDraft, rotuloPatrocinado: e.target.value })
+                      }
+                      className={inputCls}
+                    />
+                  </div>
+                </div>
+
+                {/* Optional Category & Price Targeting */}
+                <div className="pt-2 border-t border-slate-200 dark:border-blue-500/20 space-y-2">
+                  <div className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                    Segmentação por Categoria de Caminhão (opcional):
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {VEHICLE_CATEGORY_TARGETING_OPTIONS.map((cat) => {
+                      const selected = (slotDraft.categoriasAlvo || []).includes(cat.id);
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() =>
+                            setSlotDraft({
+                              ...slotDraft,
+                              categoriasAlvo: toggleCategorySelection(slotDraft.categoriasAlvo, cat.id),
+                            })
+                          }
+                          className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                            selected
+                              ? 'bg-[#1877f2] border-[#1877f2] text-white'
+                              : 'bg-white dark:bg-[#0b162f] border-slate-200 dark:border-blue-500/25 text-slate-700 dark:text-slate-300'
+                          }`}
+                        >
+                          {cat.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
-            <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
+            {/* Bottom Actions & Status */}
+            <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-slate-200 dark:border-blue-500/20">
               <div className="flex flex-wrap items-center gap-5">
-                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={slotDraft.ativo}
                     onChange={(e) => setSlotDraft({ ...slotDraft, ativo: e.target.checked })}
                     className="rounded w-4 h-4 text-[#1877f2]"
                   />
-                  <span>Slot ativo</span>
+                  <span>Ativar este slot no site</span>
                 </label>
-                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={slotDraft.fullWidthResponsive}
@@ -1313,14 +1549,14 @@ export const AdSenseSlotManager: React.FC<AdSenseSlotManagerProps> = ({
                 <button
                   type="button"
                   onClick={handleCancelSlotEditor}
-                  className="px-4 py-2 rounded-xl bg-white dark:bg-[#0b162f] border border-slate-200 dark:border-blue-500/25 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer"
+                  className="px-4 py-2 rounded-xl bg-white dark:bg-[#0b162f] border border-slate-200 dark:border-blue-500/25 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   data-testid="adsense-slot-submit-btn"
-                  className="px-4 py-2 rounded-xl bg-[#1877f2] hover:bg-[#0f5fc8] text-white text-xs font-extrabold cursor-pointer"
+                  className="px-5 py-2 rounded-xl bg-[#1877f2] hover:bg-[#0f5fc8] text-white text-xs font-extrabold cursor-pointer shadow-xs"
                 >
                   Salvar Slot
                 </button>
@@ -1480,6 +1716,66 @@ export const AdSenseSlotManager: React.FC<AdSenseSlotManagerProps> = ({
           </button>
         </div>
 
+        {/* Ready-to-use Marketing Presets Showcase */}
+        <div className="p-5 rounded-2xl border border-blue-200/80 dark:border-blue-500/30 bg-gradient-to-br from-blue-50/70 via-slate-50 to-indigo-50/50 dark:from-[#060f24] dark:via-[#09173a] dark:to-[#07112c] space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-1.5 text-xs font-black text-[#1877f2] dark:text-[#38bdf8]">
+                <Sparkles className="w-4 h-4 text-amber-500 animate-pulse" />
+                <span>Modelos Prontos de "Anuncie Aqui" com Frases de Marketing (1 Clique)</span>
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                Selecione um modelo pronto com imagens realistas de caminhões pesados e textos persuasivos de alta conversão para veicular imediatamente como fallback do AdSense.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
+            {ANUNCIE_AQUI_MARKETING_PRESETS.map((preset) => (
+              <div
+                key={preset.id}
+                className="flex flex-col justify-between rounded-xl border border-slate-200 dark:border-blue-500/25 bg-white dark:bg-[#0b162f] overflow-hidden hover:border-[#1877f2]/50 hover:shadow-md transition-all group"
+              >
+                <div className="relative h-28 overflow-hidden bg-slate-900">
+                  <img
+                    src={preset.imagemUrl}
+                    alt={preset.titulo}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    loading="lazy"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
+                  <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-[#1877f2] text-white text-[10px] font-extrabold uppercase tracking-wider shadow-xs">
+                    {preset.badge}
+                  </span>
+                </div>
+
+                <div className="p-3 flex-1 flex flex-col justify-between space-y-2">
+                  <div className="space-y-1">
+                    <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                      {preset.nomeAnunciante}
+                    </div>
+                    <h5 className="text-xs font-black text-slate-900 dark:text-white leading-snug line-clamp-2">
+                      {preset.titulo}
+                    </h5>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-2 leading-relaxed">
+                      {preset.subtitulo}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleApplyMarketingPreset(preset)}
+                    className="w-full mt-2 py-1.5 px-3 rounded-lg bg-[#1877f2] hover:bg-[#0f5fc8] text-white text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Usar este Modelo</span>
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
         {/* Inline Direct Sponsor Editor Form */}
         {sponsorDraft && (
           <form
@@ -1487,20 +1783,54 @@ export const AdSenseSlotManager: React.FC<AdSenseSlotManagerProps> = ({
             onSubmit={handleCommitSponsor}
             className="p-5 rounded-2xl border border-blue-200 dark:border-blue-400/35 bg-slate-50 dark:bg-[#060f24] space-y-5"
           >
-            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-blue-500/20">
-              <h4 className="text-sm font-black text-slate-900 dark:text-white">
-                {editingSponsorId === '__new__'
-                  ? 'Cadastrar Novo Patrocinador Direto'
-                  : `Editar Patrocinador: ${sponsorDraft.nomeAnunciante}`}
-              </h4>
-              <button
-                type="button"
-                aria-label="Fechar editor de patrocinador"
-                onClick={handleCancelSponsorEditor}
-                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+            {/* Header with Mode Switcher */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-blue-500/20">
+              <div>
+                <h4 className="text-sm font-black text-slate-900 dark:text-white">
+                  {editingSponsorId === '__new__'
+                    ? 'Cadastrar Novo Patrocinador Direto / Anuncie Aqui'
+                    : `Editar Patrocinador: ${sponsorDraft.nomeAnunciante}`}
+                </h4>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Configure banners chamativos para veicular quando o AdSense estiver vazio ou com bloqueador.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-200/80 dark:bg-[#050c1d] border border-slate-300 dark:border-blue-500/30">
+                  <button
+                    type="button"
+                    onClick={() => setSponsorEditorMode('simple')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                      sponsorEditorMode === 'simple'
+                        ? 'bg-[#1877f2] text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                    }`}
+                  >
+                    Básico (Recomendado)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSponsorEditorMode('advanced')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                      sponsorEditorMode === 'advanced'
+                        ? 'bg-[#1877f2] text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                    }`}
+                  >
+                    Opções Avançadas
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  aria-label="Fechar editor de patrocinador"
+                  onClick={handleCancelSponsorEditor}
+                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             {sponsorFormError && (
@@ -1512,23 +1842,202 @@ export const AdSenseSlotManager: React.FC<AdSenseSlotManagerProps> = ({
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {/* 0. Format Selector: Apenas Imagem vs Card Comercial */}
+            <div className="space-y-2 p-3.5 rounded-2xl bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/25">
+              <label className="block text-[11px] font-black text-slate-700 dark:text-slate-200 uppercase tracking-wide">
+                Formato de Exibição do Banner
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  data-testid="sponsor-format-apenas-imagem"
+                  onClick={() =>
+                    setSponsorDraft({
+                      ...sponsorDraft,
+                      tipoConteudo: 'apenas_imagem',
+                      titulo: sponsorDraft.titulo || sponsorDraft.nomeAnunciante || 'Banner Promocional',
+                    })
+                  }
+                  className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                    sponsorDraft.tipoConteudo === 'apenas_imagem'
+                      ? 'border-[#1877f2] bg-blue-50/90 dark:bg-blue-900/40 ring-2 ring-[#1877f2]/40 shadow-xs'
+                      : 'border-slate-200 dark:border-blue-500/25 bg-white dark:bg-[#0b162f] hover:border-slate-300'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                      🖼️ Apenas Imagem (Banner Gráfico 100%)
+                    </span>
+                    {sponsorDraft.tipoConteudo === 'apenas_imagem' && (
+                      <span className="w-4 h-4 rounded-full bg-[#1877f2] text-white flex items-center justify-center text-[10px]">
+                        <Check className="w-3 h-3 stroke-[3]" />
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+                    Exibe a arte completa em tela cheia sem textos por cima. Ideal para artes feitas no Canva, Photoshop ou IA. Com ou sem link (WhatsApp, outro site, etc.).
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="sponsor-format-card-texto"
+                  onClick={() =>
+                    setSponsorDraft({
+                      ...sponsorDraft,
+                      tipoConteudo: 'card_texto',
+                    })
+                  }
+                  className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                    sponsorDraft.tipoConteudo !== 'apenas_imagem'
+                      ? 'border-[#1877f2] bg-blue-50/90 dark:bg-blue-900/40 ring-2 ring-[#1877f2]/40 shadow-xs'
+                      : 'border-slate-200 dark:border-blue-500/25 bg-white dark:bg-[#0b162f] hover:border-slate-300'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                      🎴 Card Completo (Texto + Botão + Thumbnail)
+                    </span>
+                    {sponsorDraft.tipoConteudo !== 'apenas_imagem' && (
+                      <span className="w-4 h-4 rounded-full bg-[#1877f2] text-white flex items-center justify-center text-[10px]">
+                        <Check className="w-3 h-3 stroke-[3]" />
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+                    Combina a imagem miniatura com título promocional, descrição da oferta, botão com chamada para ação (CTA) e cores temáticas.
+                  </p>
+                </button>
+              </div>
+            </div>
+
+            {/* 1-Click Banner Art Picker */}
+            <div className="space-y-2">
+              <label className="block text-[11px] font-black text-slate-700 dark:text-slate-200 uppercase tracking-wide">
+                {sponsorDraft.tipoConteudo === 'apenas_imagem'
+                  ? '1. Escolha ou Envie a Imagem da Arte Visual do Banner'
+                  : '1. Escolha a Arte Visual do Banner (Imagens 3D Realistas de Pesados)'}
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {[
+                  {
+                    id: 'frotas',
+                    title: 'Frotas & Rodovias',
+                    desc: 'Caminhões pesados na estrada ao pôr do sol',
+                    url: '/assets/banners/anuncie_aqui_frotas.jpg',
+                  },
+                  {
+                    id: 'financiamento',
+                    title: 'Financiamento & Revendas',
+                    desc: 'Pátio de concessionária e caminhões novos',
+                    url: '/assets/banners/anuncie_aqui_financiamento.jpg',
+                  },
+                  {
+                    id: 'pecas',
+                    title: 'Peças & Oficinas',
+                    desc: 'Oficina diesel especializada e peças pesadas',
+                    url: '/assets/banners/anuncie_aqui_pecas.jpg',
+                  },
+                ].map((art) => {
+                  const isSelected = sponsorDraft.imagemUrl === art.url;
+                  return (
+                    <button
+                      key={art.id}
+                      type="button"
+                      onClick={() => setSponsorDraft({ ...sponsorDraft, imagemUrl: art.url })}
+                      className={`relative flex items-center gap-2.5 p-2 rounded-xl border text-left cursor-pointer transition-all ${
+                        isSelected
+                          ? 'border-[#1877f2] bg-blue-50/80 dark:bg-blue-900/30 ring-2 ring-[#1877f2]/40'
+                          : 'border-slate-200 dark:border-blue-500/25 bg-white dark:bg-[#0b162f] hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="w-16 h-11 rounded-lg overflow-hidden shrink-0 bg-slate-800">
+                        <img src={art.url} alt={art.title} className="w-full h-full object-cover" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                          {art.title}
+                        </div>
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                          {art.desc}
+                        </div>
+                      </div>
+                      {isSelected && (
+                        <div className="shrink-0 w-5 h-5 rounded-full bg-[#1877f2] text-white flex items-center justify-center">
+                          <Check className="w-3 h-3 stroke-[3]" />
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <input
+                  ref={sponsorImageInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={(e) => void handleSponsorImageFileChange(e)}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={uploadingSponsorImage}
+                  onClick={() => sponsorImageInputRef.current?.click()}
+                  className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#0b162f] border border-slate-300 dark:border-blue-500/30 text-slate-800 dark:text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-2xs hover:bg-slate-50"
+                >
+                  <ImagePlus className="w-3.5 h-3.5 text-[#1877f2] dark:text-[#38bdf8]" />
+                  <span>{uploadingSponsorImage ? 'Processando...' : 'Enviar Minha Imagem'}</span>
+                </button>
+                {sponsorDraft.imagemUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setSponsorDraft({ ...sponsorDraft, imagemUrl: '' })}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-blue-500/25 text-slate-500 hover:text-red-600 text-xs font-bold cursor-pointer"
+                  >
+                    Sem imagem
+                  </button>
+                )}
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {sponsorDraft.imagemUrl
+                    ? sponsorDraft.imagemUrl.startsWith('data:image/')
+                      ? 'Imagem local personalizada anexada'
+                      : `Arte selecionada: ${sponsorDraft.imagemUrl.split('/').pop()}`
+                    : 'Nenhuma imagem selecionada (banner em modo texto)'}
+                </span>
+              </div>
+            </div>
+
+            {/* Core Fields */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-1">
               <div className="space-y-1">
                 <label htmlFor="sponsor-brand" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                  Anunciante / Parceiro
+                  Empresa / Anunciante
                 </label>
                 <input
                   id="sponsor-brand"
                   data-testid="adsense-sponsor-brand-input"
                   type="text"
                   required
-                  placeholder="Ex.: Banco Rodoviário / Porto Pesados"
+                  placeholder="Ex.: Caminhões à Venda · Comercial"
                   value={sponsorDraft.nomeAnunciante}
                   onChange={(e) =>
                     setSponsorDraft({ ...sponsorDraft, nomeAnunciante: e.target.value })
                   }
                   className={inputCls}
                 />
+                <div className="flex flex-wrap gap-1 pt-1">
+                  {['Caminhões à Venda', 'Banco Rodoviário', 'Consórcio Nacional', 'Peças & Diesel'].map((suggestion) => (
+                    <button
+                      key={suggestion}
+                      type="button"
+                      onClick={() => setSponsorDraft({ ...sponsorDraft, nomeAnunciante: suggestion })}
+                      className="text-[10px] px-2 py-0.5 rounded-md bg-slate-200/70 dark:bg-white/10 text-slate-600 dark:text-slate-300 hover:bg-[#1877f2]/15 hover:text-[#1877f2] cursor-pointer"
+                    >
+                      {suggestion}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="space-y-1">
@@ -1579,19 +2088,56 @@ export const AdSenseSlotManager: React.FC<AdSenseSlotManagerProps> = ({
                 </select>
               </div>
 
-              <div className="space-y-1 sm:col-span-2">
-                <label htmlFor="sponsor-title" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                  Título do Banner
-                </label>
+              <div className="space-y-1 sm:col-span-2 lg:col-span-3">
+                <div className="flex items-center justify-between">
+                  <label htmlFor="sponsor-title" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                    Frase Principal de Marketing (Título do Banner)
+                  </label>
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                    Clique nas sugestões abaixo para preencher:
+                  </span>
+                </div>
                 <input
                   id="sponsor-title"
                   data-testid="adsense-sponsor-title-input"
                   type="text"
                   required
                   maxLength={110}
-                  placeholder="Ex.: Financiamento de Caminhões com 1ª parcela em 90 dias"
+                  placeholder="Ex.: Anuncie seu caminhão ou frota para milhares de compradores diários"
                   value={sponsorDraft.titulo}
                   onChange={(e) => setSponsorDraft({ ...sponsorDraft, titulo: e.target.value })}
+                  className={inputCls}
+                />
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {[
+                    'Anuncie seu caminhão ou frota para milhares de compradores diários',
+                    'Financiamento de pesados com aprovação rápida e parcelas sob medida',
+                    'Peças e implementos com pronta entrega para todo o Brasil',
+                    'Consórcio rodoviário sem juros: renove sua frota pagando menos',
+                  ].map((phrase) => (
+                    <button
+                      key={phrase}
+                      type="button"
+                      onClick={() => setSponsorDraft({ ...sponsorDraft, titulo: phrase })}
+                      className="text-[10px] px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-900/25 border border-blue-200/80 dark:border-blue-500/25 text-[#1877f2] dark:text-[#38bdf8] hover:bg-[#1877f2] hover:text-white transition-colors cursor-pointer text-left"
+                    >
+                      "{phrase}"
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1 sm:col-span-2">
+                <label htmlFor="sponsor-subtitle" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                  Descrição / Oferta (opcional)
+                </label>
+                <input
+                  id="sponsor-subtitle"
+                  type="text"
+                  maxLength={180}
+                  placeholder="Ex.: Destaque sua revenda para frotistas e autônomos que buscam pesados todos os dias."
+                  value={sponsorDraft.subtitulo || ''}
+                  onChange={(e) => setSponsorDraft({ ...sponsorDraft, subtitulo: e.target.value })}
                   className={inputCls}
                 />
               </div>
@@ -1605,259 +2151,273 @@ export const AdSenseSlotManager: React.FC<AdSenseSlotManagerProps> = ({
                   data-testid="adsense-sponsor-cta-input"
                   type="text"
                   maxLength={32}
-                  placeholder="Simular Agora"
+                  placeholder="Ex.: Anunciar Agora"
                   value={sponsorDraft.ctaTexto}
                   onChange={(e) => setSponsorDraft({ ...sponsorDraft, ctaTexto: e.target.value })}
                   className={inputCls}
                 />
-              </div>
-
-              <div className="space-y-1 sm:col-span-2 lg:col-span-3">
-                <label htmlFor="sponsor-subtitle" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                  Descrição / Oferta (opcional)
-                </label>
-                <input
-                  id="sponsor-subtitle"
-                  type="text"
-                  maxLength={180}
-                  placeholder="Ex.: Taxas especiais para autônomos e frotistas com aprovação rápida pelo WhatsApp."
-                  value={sponsorDraft.subtitulo || ''}
-                  onChange={(e) => setSponsorDraft({ ...sponsorDraft, subtitulo: e.target.value })}
-                  className={inputCls}
-                />
+                <div className="flex flex-wrap gap-1 pt-1">
+                  {['Anunciar Agora', 'Simular Financiamento', 'Falar no WhatsApp', 'Ver Catálogo'].map((cta) => (
+                    <button
+                      key={cta}
+                      type="button"
+                      onClick={() => setSponsorDraft({ ...sponsorDraft, ctaTexto: cta })}
+                      className="text-[10px] px-2 py-0.5 rounded-md bg-slate-200/70 dark:bg-white/10 text-slate-600 dark:text-slate-300 hover:bg-[#1877f2]/15 hover:text-[#1877f2] cursor-pointer"
+                    >
+                      {cta}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="space-y-1 sm:col-span-2">
                 <label htmlFor="sponsor-url" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                  Link de Destino (URL HTTPS ou rota interna /...)
+                  Link de Destino ao Clicar (URL externa ou página do site)
                 </label>
                 <input
                   id="sponsor-url"
                   data-testid="adsense-sponsor-url-input"
                   type="text"
                   required
-                  placeholder="https://parceiro.com.br/financiamento ou /financiamento"
+                  placeholder="/contato, /anunciar ou https://..."
                   value={sponsorDraft.destinoUrl}
                   onChange={(e) => setSponsorDraft({ ...sponsorDraft, destinoUrl: e.target.value })}
                   className={inputCls}
                 />
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="sponsor-placement" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                  Slots Elegíveis
-                </label>
-                <select
-                  id="sponsor-placement"
-                  value={sponsorDraft.placement}
-                  onChange={(e) =>
-                    setSponsorDraft({
-                      ...sponsorDraft,
-                      placement: e.target.value as DirectSponsorPlacement,
-                    })
-                  }
-                  className={`${inputCls} cursor-pointer`}
-                >
-                  <option value="all">Todos os slots ativos</option>
-                  {ADSENSE_PLACEMENT_OPTIONS.map((opt) => (
-                    <option key={opt.id} value={opt.id}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-1 sm:col-span-2">
-                <label htmlFor="sponsor-image" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                  Imagem / Arte do Banner (opcional — URL HTTPS ou envio local)
-                </label>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <input
-                    id="sponsor-image"
-                    type="text"
-                    placeholder="https://.../banner-parceiro.webp (ou envie um arquivo ao lado)"
-                    value={
-                      sponsorDraft.imagemUrl?.startsWith('data:image/')
-                        ? '[Imagem local anexada e otimizada]'
-                        : sponsorDraft.imagemUrl || ''
-                    }
-                    onChange={(e) => setSponsorDraft({ ...sponsorDraft, imagemUrl: e.target.value })}
-                    readOnly={Boolean(sponsorDraft.imagemUrl?.startsWith('data:image/'))}
-                    className={inputCls}
-                  />
-                  <input
-                    ref={sponsorImageInputRef}
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    onChange={(e) => void handleSponsorImageFileChange(e)}
-                    className="hidden"
-                  />
+                <div className="flex flex-wrap gap-1.5 pt-1">
                   <button
                     type="button"
-                    disabled={uploadingSponsorImage}
-                    onClick={() => sponsorImageInputRef.current?.click()}
-                    className="px-3.5 py-2 rounded-xl bg-white dark:bg-[#0b162f] border border-slate-300 dark:border-blue-500/30 text-slate-800 dark:text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                    onClick={() => setSponsorDraft({ ...sponsorDraft, destinoUrl: '/contato' })}
+                    className="text-[10px] px-2 py-0.5 rounded-md bg-slate-200/70 dark:bg-white/10 text-slate-600 dark:text-slate-300 hover:bg-[#1877f2]/15 hover:text-[#1877f2] cursor-pointer"
                   >
-                    <ImagePlus className="w-3.5 h-3.5 text-[#1877f2] dark:text-[#38bdf8]" />
-                    <span>{uploadingSponsorImage ? 'Otimizando...' : 'Enviar Arte'}</span>
+                    Fale Conosco (/contato)
                   </button>
-                  {sponsorDraft.imagemUrl && (
-                    <button
-                      type="button"
-                      onClick={() => setSponsorDraft({ ...sponsorDraft, imagemUrl: '' })}
-                      className="px-3 py-2 rounded-xl border border-slate-300 dark:border-blue-500/30 text-slate-600 dark:text-slate-300 text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      Remover
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => setSponsorDraft({ ...sponsorDraft, destinoUrl: '/anunciar' })}
+                    className="text-[10px] px-2 py-0.5 rounded-md bg-slate-200/70 dark:bg-white/10 text-slate-600 dark:text-slate-300 hover:bg-[#1877f2]/15 hover:text-[#1877f2] cursor-pointer"
+                  >
+                    Página de Anunciar (/anunciar)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSponsorDraft({
+                        ...sponsorDraft,
+                        destinoUrl: 'https://wa.me/5511999999999?text=Ola,%20quero%20anunciar%20no%20Caminhoes%20a%20Venda',
+                      })
+                    }
+                    className="text-[10px] px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-200 cursor-pointer"
+                  >
+                    WhatsApp Comercial
+                  </button>
                 </div>
               </div>
 
               <div className="space-y-1">
-                <label htmlFor="sponsor-theme" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                  Tema Visual do Card
+                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                  Tema Visual do Banner
                 </label>
-                <select
-                  id="sponsor-theme"
-                  value={sponsorDraft.temaCor}
-                  onChange={(e) =>
-                    setSponsorDraft({
-                      ...sponsorDraft,
-                      temaCor: e.target.value as DirectSponsorBanner['temaCor'],
-                    })
-                  }
-                  className={`${inputCls} cursor-pointer`}
-                >
-                  {SPONSOR_THEME_OPTIONS.map((opt) => (
-                    <option key={opt.id} value={opt.id}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="sponsor-priority" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                  Prioridade de Rodízio (1 = maior)
-                </label>
-                <input
-                  id="sponsor-priority"
-                  type="number"
-                  min={1}
-                  max={99}
-                  value={sponsorDraft.prioridade}
-                  onChange={(e) =>
-                    setSponsorDraft({ ...sponsorDraft, prioridade: Number(e.target.value) || 1 })
-                  }
-                  className={`${inputCls} font-mono tabular-nums`}
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="sponsor-start" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                  Início da Veiculação (opcional)
-                </label>
-                <input
-                  id="sponsor-start"
-                  type="date"
-                  value={sponsorDraft.dataInicio || ''}
-                  onChange={(e) => setSponsorDraft({ ...sponsorDraft, dataInicio: e.target.value })}
-                  className={inputCls}
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="sponsor-end" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                  Fim da Veiculação (opcional)
-                </label>
-                <input
-                  id="sponsor-end"
-                  type="date"
-                  value={sponsorDraft.dataFim || ''}
-                  onChange={(e) => setSponsorDraft({ ...sponsorDraft, dataFim: e.target.value })}
-                  className={inputCls}
-                />
-              </div>
-
-              {/* Smart Category & Price Targeting for Direct Sponsor */}
-              <div className="sm:col-span-2 lg:col-span-3 pt-2 border-t border-slate-200 dark:border-blue-500/20 space-y-3">
-                <div className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                  Segmentação por Categoria e Faixa de Preço (opcional — banners segmentados têm prioridade automática)
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {VEHICLE_CATEGORY_TARGETING_OPTIONS.map((cat) => {
-                    const selected = (sponsorDraft.categoriasAlvo || []).includes(cat.id);
+                <div className="grid grid-cols-2 gap-1.5 pt-1">
+                  {SPONSOR_THEME_OPTIONS.map((theme) => {
+                    const isSelected = sponsorDraft.temaCor === theme.id;
                     return (
                       <button
-                        key={cat.id}
+                        key={theme.id}
                         type="button"
-                        data-testid={`adsense-sponsor-cat-${cat.id}`}
                         onClick={() =>
-                          setSponsorDraft({
-                            ...sponsorDraft,
-                            categoriasAlvo: toggleCategorySelection(
-                              sponsorDraft.categoriasAlvo,
-                              cat.id
-                            ),
-                          })
+                          setSponsorDraft({ ...sponsorDraft, temaCor: theme.id })
                         }
-                        className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
-                          selected
-                            ? 'bg-[#1877f2] border-[#1877f2] text-white'
-                            : 'bg-white dark:bg-[#0b162f] border-slate-200 dark:border-blue-500/25 text-slate-700 dark:text-slate-300'
+                        className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border text-left cursor-pointer transition-all ${
+                          isSelected
+                            ? 'border-[#1877f2] bg-blue-50 dark:bg-blue-900/30 ring-1 ring-[#1877f2]'
+                            : 'border-slate-200 dark:border-blue-500/25 bg-white dark:bg-[#0b162f]'
                         }`}
                       >
-                        {cat.label}
+                        {theme.label}
                       </button>
                     );
                   })}
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-md">
+              </div>
+            </div>
+
+            {/* Advanced Options Accordion */}
+            {sponsorEditorMode === 'advanced' && (
+              <div className="p-4 rounded-xl border border-slate-200 dark:border-blue-500/25 bg-white dark:bg-[#0b162f] space-y-4">
+                <div className="text-xs font-black text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-[#1877f2]" />
+                  <span>Configurações Avançadas de Veiculação &amp; Segmentação</span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                   <div className="space-y-1">
-                    <label htmlFor="sponsor-min-price" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                      Ticket Mínimo do Veículo (R$)
+                    <label htmlFor="sponsor-placement" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                      Slots Elegíveis
                     </label>
-                    <input
-                      id="sponsor-min-price"
-                      data-testid="adsense-sponsor-min-price"
-                      type="number"
-                      min={0}
-                      step={10000}
-                      placeholder="Ex.: 300000"
-                      value={sponsorDraft.precoMin ?? ''}
+                    <select
+                      id="sponsor-placement"
+                      value={sponsorDraft.placement}
                       onChange={(e) =>
                         setSponsorDraft({
                           ...sponsorDraft,
-                          precoMin: e.target.value ? Number(e.target.value) : undefined,
+                          placement: e.target.value as DirectSponsorPlacement,
                         })
+                      }
+                      className={`${inputCls} cursor-pointer`}
+                    >
+                      <option value="all">Todos os slots ativos</option>
+                      {ADSENSE_PLACEMENT_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label htmlFor="sponsor-priority" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                      Prioridade de Rodízio (1 = maior)
+                    </label>
+                    <input
+                      id="sponsor-priority"
+                      type="number"
+                      min={1}
+                      max={99}
+                      value={sponsorDraft.prioridade}
+                      onChange={(e) =>
+                        setSponsorDraft({ ...sponsorDraft, prioridade: Number(e.target.value) || 1 })
                       }
                       className={`${inputCls} font-mono tabular-nums`}
                     />
                   </div>
+
                   <div className="space-y-1">
-                    <label htmlFor="sponsor-max-price" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                      Ticket Máximo do Veículo (R$)
+                    <label htmlFor="sponsor-start" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                      Início da Veiculação (opcional)
                     </label>
                     <input
-                      id="sponsor-max-price"
-                      data-testid="adsense-sponsor-max-price"
-                      type="number"
-                      min={0}
-                      step={10000}
-                      placeholder="Ex.: 900000"
-                      value={sponsorDraft.precoMax ?? ''}
-                      onChange={(e) =>
-                        setSponsorDraft({
-                          ...sponsorDraft,
-                          precoMax: e.target.value ? Number(e.target.value) : undefined,
-                        })
+                      id="sponsor-start"
+                      type="date"
+                      value={sponsorDraft.dataInicio || ''}
+                      onChange={(e) => setSponsorDraft({ ...sponsorDraft, dataInicio: e.target.value })}
+                      className={inputCls}
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label htmlFor="sponsor-end" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                      Fim da Veiculação (opcional)
+                    </label>
+                    <input
+                      id="sponsor-end"
+                      type="date"
+                      value={sponsorDraft.dataFim || ''}
+                      onChange={(e) => setSponsorDraft({ ...sponsorDraft, dataFim: e.target.value })}
+                      className={inputCls}
+                    />
+                  </div>
+
+                  <div className="space-y-1 sm:col-span-2">
+                    <label htmlFor="sponsor-image" className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                      URL Direta da Imagem (opcional)
+                    </label>
+                    <input
+                      id="sponsor-image"
+                      type="text"
+                      placeholder="https://.../banner-parceiro.webp ou /assets/banners/..."
+                      value={
+                        sponsorDraft.imagemUrl?.startsWith('data:image/')
+                          ? '[Imagem local anexada e otimizada]'
+                          : sponsorDraft.imagemUrl || ''
                       }
-                      className={`${inputCls} font-mono tabular-nums`}
+                      onChange={(e) => setSponsorDraft({ ...sponsorDraft, imagemUrl: e.target.value })}
+                      readOnly={Boolean(sponsorDraft.imagemUrl?.startsWith('data:image/'))}
+                      className={inputCls}
                     />
                   </div>
                 </div>
+
+                {/* Smart Category & Price Targeting for Direct Sponsor */}
+                <div className="pt-2 border-t border-slate-200 dark:border-blue-500/20 space-y-3">
+                  <div className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                    Segmentação por Categoria e Faixa de Preço (opcional — banners segmentados têm prioridade automática)
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {VEHICLE_CATEGORY_TARGETING_OPTIONS.map((cat) => {
+                      const selected = (sponsorDraft.categoriasAlvo || []).includes(cat.id);
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          data-testid={`adsense-sponsor-cat-${cat.id}`}
+                          onClick={() =>
+                            setSponsorDraft({
+                              ...sponsorDraft,
+                              categoriasAlvo: toggleCategorySelection(
+                                sponsorDraft.categoriasAlvo,
+                                cat.id
+                              ),
+                            })
+                          }
+                          className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                            selected
+                              ? 'bg-[#1877f2] border-[#1877f2] text-white'
+                              : 'bg-white dark:bg-[#0b162f] border-slate-200 dark:border-blue-500/25 text-slate-700 dark:text-slate-300'
+                          }`}
+                        >
+                          {cat.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-md">
+                    <div className="space-y-1">
+                      <label htmlFor="sponsor-min-price" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                        Ticket Mínimo do Veículo (R$)
+                      </label>
+                      <input
+                        id="sponsor-min-price"
+                        data-testid="adsense-sponsor-min-price"
+                        type="number"
+                        min={0}
+                        step={10000}
+                        placeholder="Ex.: 300000"
+                        value={sponsorDraft.precoMin ?? ''}
+                        onChange={(e) =>
+                          setSponsorDraft({
+                            ...sponsorDraft,
+                            precoMin: e.target.value ? Number(e.target.value) : undefined,
+                          })
+                        }
+                        className={`${inputCls} font-mono tabular-nums`}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor="sponsor-max-price" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                        Ticket Máximo do Veículo (R$)
+                      </label>
+                      <input
+                        id="sponsor-max-price"
+                        data-testid="adsense-sponsor-max-price"
+                        type="number"
+                        min={0}
+                        step={10000}
+                        placeholder="Ex.: 900000"
+                        value={sponsorDraft.precoMax ?? ''}
+                        onChange={(e) =>
+                          setSponsorDraft({
+                            ...sponsorDraft,
+                            precoMax: e.target.value ? Number(e.target.value) : undefined,
+                          })
+                        }
+                        className={`${inputCls} font-mono tabular-nums`}
+                      />
+                    </div>
+                  </div>
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Live Sponsor Card Preview */}
             {(() => {
@@ -1865,9 +2425,10 @@ export const AdSenseSlotManager: React.FC<AdSenseSlotManagerProps> = ({
                 SPONSOR_THEME_OPTIONS.find((t) => t.id === sponsorDraft.temaCor) ||
                 SPONSOR_THEME_OPTIONS[0];
               return (
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                    Prévia visual do banner no slot:
+                <div className="space-y-1.5 pt-1">
+                  <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                    <Eye className="w-3.5 h-3.5 text-[#1877f2]" />
+                    <span>Prévia em tempo real de como o banner aparecerá no site:</span>
                   </div>
                   <div
                     className={`flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 rounded-xl border p-4 ${theme.previewClass}`}
@@ -1906,7 +2467,8 @@ export const AdSenseSlotManager: React.FC<AdSenseSlotManagerProps> = ({
               );
             })()}
 
-            <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
+            {/* Bottom Form Actions */}
+            <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-slate-200 dark:border-blue-500/20">
               <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
                 <input
                   type="checkbox"
@@ -1928,7 +2490,7 @@ export const AdSenseSlotManager: React.FC<AdSenseSlotManagerProps> = ({
                 <button
                   type="submit"
                   data-testid="adsense-sponsor-submit-btn"
-                  className="px-4 py-2 rounded-xl bg-[#1877f2] hover:bg-[#0f5fc8] text-white text-xs font-extrabold cursor-pointer"
+                  className="px-5 py-2 rounded-xl bg-[#1877f2] hover:bg-[#0f5fc8] text-white text-xs font-extrabold cursor-pointer shadow-xs"
                 >
                   Salvar Patrocinador
                 </button>

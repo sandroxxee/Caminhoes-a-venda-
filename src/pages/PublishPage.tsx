@@ -38,7 +38,14 @@ import {
   extractListingFromDescriptionWithAi,
 } from '../services/geminiService';
 import { BlurRegion } from '../utils/imageBlur';
-import { compressImageFileToDataUrl } from '../utils/memoryOptimization';
+import {
+  PHOTO_COMPRESSION_PRESETS,
+  compressImageFileWithMetrics,
+  formatByteSize,
+  getPhotoCompressionPreset,
+  type CompressedPhotoMetrics,
+  type PhotoCompressionPresetId,
+} from '../utils/memoryOptimization';
 import {
   ALL_BRAZIL_UFS,
   CAMBIO_OPTIONS,
@@ -52,6 +59,7 @@ import {
 } from '../utils/listingDescriptionParser';
 
 import { FacebookAdExtractor } from '../components/FacebookAdExtractor';
+import { TruckPhotoCompressorModal } from '../components/TruckPhotoCompressorModal';
 import type { ExtractedFacebookAd } from '../utils/facebookAdExtractor';
 import { estimateHeavyVehicleFipe, isBelowFipeDeal } from '../utils/fipeLookup';
 import { resolvePartnerStoreIdForUser } from '../utils/accessControl';
@@ -66,6 +74,11 @@ interface AdPhotoDraft {
   displayUrl: string;
   regions: BlurRegion[];
   principal: boolean;
+  width?: number;
+  height?: number;
+  originalBytes?: number;
+  compressedBytes?: number;
+  savingsPercent?: number;
 }
 
 export const PublishPage: React.FC = () => {
@@ -326,6 +339,9 @@ export const PublishPage: React.FC = () => {
   // Real photos & privacy blur state (requires user-uploaded photos; never submits demo stock photo)
   const [photos, setPhotos] = useState<AdPhotoDraft[]>([]);
   const [editingPhotoId, setEditingPhotoId] = useState<string | null>(null);
+  const [photoCompressionPreset, setPhotoCompressionPreset] =
+    useState<PhotoCompressionPresetId>('equilibrado');
+  const [showPhotoCompressorModal, setShowPhotoCompressorModal] = useState(false);
 
   const editingPhoto = photos.find((p) => p.id === editingPhotoId) || null;
 
@@ -342,15 +358,24 @@ export const PublishPage: React.FC = () => {
       return;
     }
 
+    const presetCfg = getPhotoCompressionPreset(photoCompressionPreset);
     const readers = filesToRead.map(async (file): Promise<AdPhotoDraft | null> => {
-      const compressedUrl = await compressImageFileToDataUrl(file, 1200, 0.8);
-      if (!compressedUrl) return null;
+      const metrics = await compressImageFileWithMetrics(file, {
+        maxDimension: presetCfg.maxDimension,
+        quality: presetCfg.quality,
+      });
+      if (!metrics) return null;
       return {
         id: `photo-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        originalUrl: compressedUrl,
-        displayUrl: compressedUrl,
+        originalUrl: metrics.dataUrl,
+        displayUrl: metrics.dataUrl,
         regions: [],
         principal: false,
+        width: metrics.width,
+        height: metrics.height,
+        originalBytes: metrics.originalBytes,
+        compressedBytes: metrics.compressedBytes,
+        savingsPercent: metrics.savingsPercent,
       };
     });
 
@@ -361,6 +386,13 @@ export const PublishPage: React.FC = () => {
         return;
       }
 
+      const totalOrig = valid.reduce((acc, p) => acc + (p.originalBytes || 0), 0);
+      const totalComp = valid.reduce((acc, p) => acc + (p.compressedBytes || 0), 0);
+      const savedRatio =
+        totalOrig > totalComp && totalOrig > 0
+          ? Math.round(((totalOrig - totalComp) / totalOrig) * 100)
+          : 0;
+
       setPhotos((prev) => {
         const combined = [...prev, ...valid].slice(0, maxAllowed);
         if (!combined.some((p) => p.principal) && combined.length > 0) {
@@ -368,10 +400,46 @@ export const PublishPage: React.FC = () => {
         }
         return combined;
       });
-      showToast(`${valid.length} foto(s) adicionada(s)! Use "Selecionar Placa / Desfocar" se desejar ocultar placa ou adesivos.`, 'success');
+      showToast(
+        savedRatio > 0
+          ? `${valid.length} foto(s) redimensionada(s) e compactada(s) automaticamente (${formatByteSize(totalOrig)} → ${formatByteSize(totalComp)}, -${savedRatio}%)!`
+          : `${valid.length} foto(s) adicionada(s)! Use "Selecionar Placa / Desfocar" se desejar ocultar placa ou adesivos.`,
+        'success'
+      );
     });
 
     e.target.value = '';
+  };
+
+  const handleUseCompressedPhotosFromModal = (items: CompressedPhotoMetrics[]) => {
+    const maxAllowed = 8;
+    const availableSlots = Math.max(0, maxAllowed - photos.length);
+    const itemsToAdd = items.slice(0, availableSlots);
+    if (itemsToAdd.length === 0) {
+      showToast('Limite máximo de 8 fotos por anúncio atingido.', 'warning');
+      return;
+    }
+    const addedDrafts: AdPhotoDraft[] = itemsToAdd.map((item, i) => ({
+      id: `photo-comp-${Date.now()}-${i + 1}`,
+      originalUrl: item.dataUrl,
+      displayUrl: item.dataUrl,
+      regions: [],
+      principal: false,
+      width: item.width,
+      height: item.height,
+      originalBytes: item.originalBytes,
+      compressedBytes: item.compressedBytes,
+      savingsPercent: item.savingsPercent,
+    }));
+    setPhotos((prev) => {
+      const combined = [...prev, ...addedDrafts].slice(0, maxAllowed);
+      if (!combined.some((p) => p.principal) && combined.length > 0) {
+        combined[0] = { ...combined[0], principal: true };
+      }
+      return combined;
+    });
+    setShowPhotoCompressorModal(false);
+    showToast(`${addedDrafts.length} foto(s) compactada(s) aplicada(s) ao anúncio!`, 'success');
   };
 
   const handleSetPrincipal = (id: string) => {
@@ -1124,14 +1192,23 @@ export const PublishPage: React.FC = () => {
               <div>
                 <h2 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
                   <EyeOff className="w-4 h-4 text-[#1877f2] dark:text-[#38bdf8]" />
-                  <span>Fotos Reais do Caminhão & Desfoque de Placa / Adesivos</span>
+                  <span>Fotos Reais do Caminhão (Redimensionamento Automático & Desfoque)</span>
                 </h2>
                 <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                  Envie fotos reais do seu veículo e, se quiser, selecione a placa ou algum adesivo na foto para desfocar com privacidade.
+                  Suas fotos são redimensionadas e compactadas automaticamente antes do envio para carregar rápido no 4G.
                 </p>
               </div>
 
-              <div className="shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  data-testid="publish-open-photo-compressor-btn"
+                  onClick={() => setShowPhotoCompressorModal(true)}
+                  className="btn-ui btn-ui-secondary text-xs"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-[#1877f2] dark:text-[#38bdf8]" />
+                  <span>Compactador em Lote</span>
+                </button>
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -1148,6 +1225,33 @@ export const PublishPage: React.FC = () => {
                   <Upload className="w-4 h-4" />
                   <span>Enviar Fotos ({photos.length}/8)</span>
                 </button>
+              </div>
+            </div>
+
+            {/* Automatic Compression Preset Selector */}
+            <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-white dark:bg-[#0b162f] border border-slate-200 dark:border-blue-500/20">
+              <span className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200">
+                Compactação automática ao enviar:
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {PHOTO_COMPRESSION_PRESETS.map((preset) => {
+                  const active = photoCompressionPreset === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      data-testid={`publish-compression-preset-${preset.id}`}
+                      onClick={() => setPhotoCompressionPreset(preset.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                        active
+                          ? 'bg-[#1877f2] text-white border-[#1877f2]'
+                          : 'bg-slate-50 dark:bg-[#060f24] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-blue-500/25 hover:border-[#1877f2]'
+                      }`}
+                    >
+                      {preset.label} ({preset.maxDimension}px)
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -1201,6 +1305,20 @@ export const PublishPage: React.FC = () => {
                         </span>
                       )}
                     </div>
+
+                    {photo.compressedBytes && (
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                        <span>
+                          {photo.width && photo.height ? `${photo.width}×${photo.height}px · ` : ''}
+                          {formatByteSize(photo.compressedBytes)}
+                        </span>
+                        {typeof photo.savingsPercent === 'number' && photo.savingsPercent > 0 && (
+                          <span className="font-extrabold text-emerald-600 dark:text-emerald-400">
+                            -{photo.savingsPercent}% leve
+                          </span>
+                        )}
+                      </div>
+                    )}
 
                     <div className="flex flex-wrap items-center gap-2">
                       <button
@@ -1329,6 +1447,14 @@ export const PublishPage: React.FC = () => {
             onApply={handleApplyBlurToPhoto}
           />
         </Suspense>
+      )}
+
+      {showPhotoCompressorModal && (
+        <TruckPhotoCompressorModal
+          initialPreset={photoCompressionPreset}
+          onClose={() => setShowPhotoCompressorModal(false)}
+          onUseCompressedPhotos={handleUseCompressedPhotosFromModal}
+        />
       )}
     </div>
   );

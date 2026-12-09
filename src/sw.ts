@@ -38,8 +38,23 @@ interface ExtendableMessageEventLike extends ExtendableEventLike {
   readonly data: unknown;
 }
 
+interface ServiceWorkerClientLike {
+  readonly url: string;
+  focus(): Promise<ServiceWorkerClientLike>;
+  navigate?(url: string): Promise<ServiceWorkerClientLike | null>;
+}
+
 interface ServiceWorkerClientsLike {
   claim(): Promise<void>;
+  matchAll(options?: { type?: 'window' | 'worker' | 'sharedworker' | 'all'; includeUncontrolled?: boolean }): Promise<readonly ServiceWorkerClientLike[]>;
+  openWindow?(url: string): Promise<ServiceWorkerClientLike | null>;
+}
+
+interface NotificationEventLike extends ExtendableEventLike {
+  readonly notification: {
+    close(): void;
+    readonly data?: { url?: string; truckId?: string; messageId?: string };
+  };
 }
 
 interface ServiceWorkerGlobalScopeLike {
@@ -50,6 +65,7 @@ interface ServiceWorkerGlobalScopeLike {
   addEventListener(type: 'install' | 'activate', listener: (event: ExtendableEventLike) => void): void;
   addEventListener(type: 'fetch', listener: (event: FetchEventLike) => void): void;
   addEventListener(type: 'message', listener: (event: ExtendableMessageEventLike) => void): void;
+  addEventListener(type: 'notificationclick', listener: (event: NotificationEventLike) => void): void;
 }
 
 declare global {
@@ -348,6 +364,29 @@ sw.addEventListener('fetch', (event) => {
       })
     );
   }
+});
+
+// Handle background notification clicks for chat messages
+sw.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = event.notification.data?.url || '/painel/mensagens';
+
+  event.waitUntil(
+    (async () => {
+      const clientList = await sw.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (const client of clientList) {
+        if ('focus' in client && client.url.includes(sw.location.origin)) {
+          if (typeof client.navigate === 'function' && targetUrl) {
+            void client.navigate(targetUrl);
+          }
+          return client.focus();
+        }
+      }
+      if (typeof sw.clients.openWindow === 'function') {
+        return sw.clients.openWindow(targetUrl);
+      }
+    })()
+  );
 });
 
 // Touch IMAGES_CACHE symbol for any external tooling/inspections

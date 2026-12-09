@@ -1073,3 +1073,228 @@ export function buildBlueprintFromChatText(
     footerNote: 'Caminhões à Venda · Exportado da Central IA',
   });
 }
+
+/**
+ * Generates an explicit, high-value local strategic contingency response when all
+ * configured Gemini free-tier API keys hit temporary 429 RESOURCE_EXHAUSTED limits.
+ * Transparently marks that the answer comes from the portal's local strategic engine.
+ */
+export function buildLocalStrategistContingencyReply(params: {
+  question: string;
+  mode: AssistantSpecialistMode;
+  hasAttachment?: boolean;
+}): string {
+  const q = (params.question || '').trim();
+  const mode = params.mode || 'geral';
+
+  const quotaBanner =
+    '*(Modo de Contingência Local Ativo: a cota gratuita por minuto da API Gemini atingiu o limite temporário 429. Abaixo está o plano estruturado pelo motor estratégico local do portal para você continuar sem interrupção.)*';
+
+  if (mode === 'monetizacao' || /monetiz|plano|receita|patroc[ií]n|adsense|assinatura|pre[çc]o/i.test(q)) {
+    return [
+      quotaBanner,
+      '',
+      '## Plano Prático de Monetização — Caminhões à Venda (90 Dias)',
+      '- **1. Planos para Revendas Parceiras (Receita Recorrente):**',
+      '  - **Plano Básico (R$ 149/mês):** Até 10 veículos ativos, vitrine própria e botão direto para WhatsApp da loja.',
+      '  - **Plano Profissional (R$ 299/mês):** Até 35 veículos, 3 destaques rotativos na capa, Ficha Técnica PDF A4 com marca da loja e relatórios de cliques.',
+      '  - **Plano VIP Frotista (R$ 499/mês):** Estoque ilimitado, selo Revenda Verificada, prioridade nas buscas e desconto de 20% no plano anual.',
+      '- **2. Destaques Avulsos (Receita Imediata por Anúncio):**',
+      '  - **Destaque 7 dias (R$ 39)** e **Super Destaque 30 dias (R$ 79)** no topo da categoria e na vitrine "Abaixo da FIPE".',
+      '- **3. Patrocínio Direto & AdSense:**',
+      '  - **Cotas Diretas (R$ 900 a R$ 1.800/mês):** Banners fixos por região/categoria para financeiras de pesados, corretoras de seguro de carga, rastreadores e fabricantes de implementos.',
+      '  - **Google AdSense:** Ativo apenas para visitantes e contas gratuitas, mantendo navegação limpa para assinantes VIP.',
+      '- **Próximo passo acionável hoje:** Aborde 10 revendas regionais pelo WhatsApp oferecendo 14 dias de vitrine gratuita no Plano Profissional e converta no 15º dia.',
+    ].join('\n');
+  }
+
+  if (mode === 'textos' || /whatsapp|mensagem|copy|roteiro|reels|abordar|script/i.test(q)) {
+    return [
+      quotaBanner,
+      '',
+      '## Kit de Textos Comerciais Prontos para Copiar',
+      '- **1. Abordagem de Revendas no WhatsApp (Convite Parceria):**',
+      '  - *"Olá, tudo bem? Vi o estoque de pesados da sua loja e separei um espaço na vitrine de revendas do portal **Caminhões à Venda**. Liberamos 14 dias de teste gratuito com página própria da revenda, ficha técnica em PDF e contato 100% direto no seu WhatsApp (zero comissão por venda). Posso cadastrar seus 5 principais caminhões hoje para você testar?"*',
+      '- **2. Chamada para Página de Planos:**',
+      '  - **Título:** *Venda seus caminhões direto no WhatsApp — sem intermediários e com zero comissão.*',
+      '  - **Subtítulo:** *Planos mensais acessíveis para particulares e revendas com vitrine dedicada, comparativo FIPE e geração automática de artes e PDFs.*',
+      '- **3. Roteiro Rápido de 30s para Reels / Status:**',
+      '  - **0–5s (Gancho):** *"Procurando caminhão revisado ou querendo vender o seu sem pagar comissão?"*',
+      '  - **5–20s (Prova):** *"No portal Caminhões à Venda você filtra por tração, ano e preço abaixo da FIPE e fala direto no WhatsApp do anunciante."*',
+      '  - **20–30s (CTA):** *"Acesse o link da bio ou chame no WhatsApp e anuncie seu pesado em menos de 2 minutos!"*',
+    ].join('\n');
+  }
+
+  if (mode === 'pdf' || /pdf|apresenta[çc][ãa]o|proposta|m[ií]dia\s*kit|guia/i.test(q)) {
+    return [
+      quotaBanner,
+      '',
+      '## Estrutura Recomendada para Documento PDF Comercial',
+      '- **1. Capa & Resumo Executivo:**',
+      '  - Título direto com proposta de valor e 3 indicadores-chave (Zero Comissão, Contato Direto WhatsApp, Alcance Nacional).',
+      '- **2. Benefícios para o Anunciante / Revenda:**',
+      '  - Página exclusiva da loja, comparativo automático com a Tabela FIPE e emissão de Ficha Técnica, Recibo e Contrato em PDF.',
+      '- **3. Tabela Comparativa de Planos:**',
+      '  - Colunas claras comparando Básico, Profissional e VIP com destaque para a economia de 20% no ciclo anual.',
+      '- **4. Chamada para Ação (CTA):**',
+      '  - Passo imediato para ativar a vitrine pelo WhatsApp comercial. Clique em **"Virar PDF"** abaixo para exportar agora em A4 ou Mobile.',
+    ].join('\n');
+  }
+
+  if (mode === 'icones' || /[íi]cone|cor|paleta|badge|visual|svg/i.test(q)) {
+    return [
+      quotaBanner,
+      '',
+      '## Diretrizes Visuais & Paleta de Alto Contraste (Material 3)',
+      '- **Paleta Principal de Confiança:**',
+      '  - **Azul Rodoviário Primário:** **#1D4ED8** (botões principais, cabeçalhos e selos de revenda)',
+      '  - **Ciano Destaque Dark Mode:** **#38BDF8** (foco visual e ícones sobre fundo escuro **#0B162F**)',
+      '  - **Verde Oportunidade / Abaixo da FIPE:** **#10B981** (economia comprovada e WhatsApp)',
+      '  - **Âmbar Destaque VIP:** **#F59E0B** (anúncios patrocinados e selos ouro)',
+      '- **Metáforas Visuais Recomendadas (24px a 64px):**',
+      '  - Use traços arredondados (`stroke-width="2.5"`, `stroke-linecap="round"`) com cabine frontal geométrica para Caminhões, escudo com check para Verificado e etiqueta com seta descendente para Abaixo da FIPE.',
+    ].join('\n');
+  }
+
+  if (mode === 'analise' || params.hasAttachment) {
+    return [
+      quotaBanner,
+      '',
+      '## Checklist de Análise de Documento / Anúncio Comercial',
+      '- **1. Pontos Críticos a Conferir no Material:**',
+      '  - Verifique se **marca, modelo, ano fabricação/modelo, tração (4x2, 6x2, 6x4) e quilometragem** estão visíveis logo no primeiro bloco.',
+      '  - Confirme se o **preço à vista** e a comparação com a **Tabela FIPE** estão destacados com transparência.',
+      '  - Certifique-se de que o **WhatsApp com DDD** e a **cidade/UF** estão claros para contato imediato.',
+      '- **2. Recomendação Prática:**',
+      '  - Assim que a cota por minuto do Gemini reiniciar (em instantes), reenvie o anexo para extração multimodal linha a linha, ou clique em **"Virar PDF"** para transformar este roteiro em checklist PDF.',
+    ].join('\n');
+  }
+
+  return [
+    quotaBanner,
+    '',
+    '## Recomendações Executivas de Alto Impacto — Caminhões à Venda',
+    '- **1. Aquisição Rápida de Estoque Real:** Use o extrator de anúncios e o preenchimento rápido por descrição para cadastrar veículos de revendas parceiras em menos de 1 minuto por caminhão.',
+    '- **2. Padronização Visual das Fotos:** Utilize o **Compactador & Redimensionador Automático de Fotos** no painel (`1280px` equilibrado) para deixar o carregamento das páginas 3x mais rápido no 4G dos motoristas.',
+    '- **3. Conversão via WhatsApp & PDF:** Gere a **Ficha Técnica PDF A4** de cada caminhão e envie junto nas respostas de WhatsApp para transmitir profissionalismo e acelerar a visita presencial.',
+    '- **4. Monetização Direta:** Ative banners de imagem ou link direto para grupos VIP de WhatsApp e patrocinadores do setor (seguros, consórcio, peças e rastreamento).',
+  ].join('\n');
+}
+
+/**
+ * Generates a structured AiPdfBlueprint locally when the Gemini free-tier quota
+ * is temporarily exhausted (429), tailored to the user's topic, audience, and color.
+ */
+export function buildLocalPdfBlueprintContingency(params: {
+  topic: string;
+  audience?: string;
+  format: AiPdfLayoutFormat;
+  accentColor?: string;
+}): AiPdfBlueprint {
+  const cleanTopic = (params.topic || '').trim();
+  const shortTitle =
+    cleanTopic.length > 68
+      ? `${cleanTopic.slice(0, 65).trim()}...`
+      : cleanTopic || DEFAULT_MANUAL_PDF_BLUEPRINT.title;
+  const accentColor = normalizeHexColor(params.accentColor, '#1d4ed8');
+  const audienceNote = params.audience
+    ? `Documento estruturado para: ${params.audience}.`
+    : 'Planejamento executivo estruturado para aplicação imediata no portal Caminhões à Venda.';
+
+  return normalizePdfBlueprint({
+    title: shortTitle,
+    subtitle: `${audienceNote} (Gerado pelo motor local do estúdio)`,
+    badge: params.format === 'mobile' ? 'APRESENTAÇÃO MOBILE' : 'PLANO EXECUTIVO A4',
+    accentColor,
+    executiveSummary: `Roteiro objetivo sobre "${cleanTopic.slice(0, 220)}" com foco em geração de negócios, clareza comercial, contato direto entre comprador e anunciante e execução enxuta.`,
+    kpis: [
+      { label: 'Modelo', value: 'Zero Comissão', note: 'Contato direto no WhatsApp' },
+      { label: 'Formato', value: params.format === 'mobile' ? 'Mobile 9:16' : 'Executivo A4', note: 'Pronto para compartilhar' },
+      { label: 'Foco', value: 'Alta Conversão', note: 'Pesados, revendas e frotas' },
+    ],
+    sections: [
+      {
+        heading: '1. Objetivo & Proposta de Valor',
+        summary: 'Posicionamento claro para atrair compradores qualificados e revendas de veículos pesados.',
+        bullets: [
+          `Foco central: ${cleanTopic.slice(0, 180)}.`,
+          'Transparência operacional: anúncios com fotos reais, especificações técnicas (tração, câmbio, carroceria) e referência FIPE.',
+          'Atendimento sem intermediários: negociação 100% direta entre comprador e vendedor via WhatsApp.',
+        ],
+      },
+      {
+        heading: '2. Estrutura de Execução e Diferenciais',
+        summary: 'Ferramentas práticas já disponíveis no painel para acelerar resultados com custo mínimo.',
+        bullets: [
+          'Vitrine dedicada por revenda e filtros rápidos por categoria (Caminhões, Carretas, Implementos, Máquinas e Agrícola).',
+          'Emissão instantânea de Ficha Técnica em PDF, Recibo, Contrato e Simulador de Financiamento.',
+          'Compactação automática de fotos e geração de artes para WhatsApp Status, Instagram e Facebook.',
+        ],
+      },
+      {
+        heading: '3. Metas e Indicadores de Acompanhamento',
+        summary: 'Métricas recomendadas para validar tração comercial nas próximas semanas.',
+        bullets: [
+          'Acompanhar volume de anúncios ativos com preço aberto e fotos otimizadas.',
+          'Monitorar cliques reais no botão de WhatsApp e propostas recebidas por categoria.',
+          'Expandir parcerias com revendas regionais e patrocinadores do ecossistema rodoviário.',
+        ],
+      },
+    ],
+    table: DEFAULT_MANUAL_PDF_BLUEPRINT.table,
+    ctaTitle: 'Próximo Passo Recomendado',
+    ctaText:
+      'Revise ou personalize qualquer título e tópico nos campos abaixo e clique em "Baixar PDF" para exportar o arquivo final em A4 ou Mobile.',
+    footerNote: 'Caminhões à Venda · Criador de PDFs (Motor Local)',
+  });
+}
+
+/**
+ * Generates 3 clean, sanitized vector SVG icons locally when the Gemini free-tier quota
+ * is temporarily exhausted (429), respecting the user's primary and secondary colors.
+ */
+export function buildLocalSvgIconsContingency(params: {
+  concept: string;
+  style: SvgIconStyle;
+  primaryColor: string;
+  secondaryColor: string;
+}): GeneratedSvgIconItem[] {
+  const p = normalizeHexColor(params.primaryColor, '#1d4ed8');
+  const s = normalizeHexColor(params.secondaryColor, '#0ea5e9');
+  const labelBase = (params.concept || 'Ícone Caminhões').trim().slice(0, 36);
+  const now = Date.now();
+
+  const rawItems: Array<{ name: string; description: string; svg: string }> = [
+    {
+      name: `${labelBase} — Frontal`,
+      description: 'Caminhão pesado minimalista em vista frontal com geometria limpa para app e badges.',
+      svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g1" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${p}"/><stop offset="100%" stop-color="${s}"/></linearGradient></defs><rect x="6" y="6" width="52" height="52" rx="14" fill="url(#g1)" fill-opacity="0.14"/><rect x="16" y="14" width="32" height="28" rx="6" fill="url(#g1)"/><rect x="20" y="18" width="24" height="10" rx="2.5" fill="#ffffff" fill-opacity="0.92"/><rect x="22" y="33" width="20" height="4" rx="1.5" fill="#ffffff" fill-opacity="0.75"/><circle cx="21" cy="45" r="4.5" fill="${p}"/><circle cx="43" cy="45" r="4.5" fill="${p}"/><path d="M13 22h3v8h-3zM48 22h3v8h-3z" fill="${s}"/></svg>`,
+    },
+    {
+      name: `${labelBase} — Selo Escudo`,
+      description: 'Emblema comercial com escudo de confiança e check central de verificação.',
+      svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g2" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${p}"/><stop offset="100%" stop-color="${s}"/></linearGradient></defs><path d="M32 8L50 15v15c0 12.5-7.8 22.8-18 26-10.2-3.2-18-13.5-18-26V15L32 8z" fill="url(#g2)"/><path d="M24 32.5l5.5 5.5 11-12" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    },
+    {
+      name: `${labelBase} — Destaque Premium`,
+      description: 'Ícone de destaque comercial com medalha geométrica e estrela central.',
+      svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="24" fill="${p}" fill-opacity="0.16"/><circle cx="32" cy="32" r="19" fill="${p}"/><polygon points="32,17 36.2,25.6 45.6,27 38.8,33.6 40.4,43 32,38.5 23.6,43 25.2,33.6 18.4,27 27.8,25.6" fill="${s}" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round"/></svg>`,
+    },
+  ];
+
+  return rawItems
+    .map((item, idx) => {
+      const clean = sanitizeSvgMarkup(item.svg);
+      if (!clean) return null;
+      return {
+        id: `svg-local-${now}-${idx + 1}`,
+        name: item.name,
+        description: item.description,
+        style: params.style,
+        palette: [p, s],
+        svg: clean,
+      };
+    })
+    .filter((x): x is GeneratedSvgIconItem => x !== null);
+}
+

@@ -247,3 +247,194 @@ export function compressTransparentImageFileToDataUrl(
     img.src = objectUrl;
   });
 }
+
+export type PhotoCompressionPresetId = 'rapido' | 'equilibrado' | 'hd';
+
+export interface PhotoCompressionPreset {
+  id: PhotoCompressionPresetId;
+  label: string;
+  shortDesc: string;
+  maxDimension: number;
+  quality: number;
+  preferredMime: 'image/webp' | 'image/jpeg';
+}
+
+export const PHOTO_COMPRESSION_PRESETS: ReadonlyArray<PhotoCompressionPreset> = [
+  {
+    id: 'rapido',
+    label: 'WhatsApp / Rápido (960 px)',
+    shortDesc: 'Ultra leve para envio rápido em conexões móveis e grupos.',
+    maxDimension: 960,
+    quality: 0.74,
+    preferredMime: 'image/webp',
+  },
+  {
+    id: 'equilibrado',
+    label: 'Catálogo Padrão (1280 px)',
+    shortDesc: 'Equilíbrio ideal entre nitidez da cabine e carregamento instantâneo.',
+    maxDimension: 1280,
+    quality: 0.82,
+    preferredMime: 'image/webp',
+  },
+  {
+    id: 'hd',
+    label: 'Alta Nitidez HD (1600 px)',
+    shortDesc: 'Máximo nível de detalhe para zoom na carroceria, pneus e chassi.',
+    maxDimension: 1600,
+    quality: 0.88,
+    preferredMime: 'image/webp',
+  },
+] as const;
+
+export function getPhotoCompressionPreset(
+  presetId?: PhotoCompressionPresetId
+): PhotoCompressionPreset {
+  return (
+    PHOTO_COMPRESSION_PRESETS.find((p) => p.id === presetId) || PHOTO_COMPRESSION_PRESETS[1]
+  );
+}
+
+/**
+ * Estimates the decoded binary byte size of a base64 Data URL.
+ */
+export function estimateDataUrlBytes(dataUrl: string): number {
+  if (!dataUrl || typeof dataUrl !== 'string') return 0;
+  const commaIdx = dataUrl.indexOf(',');
+  const base64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+  const cleanLen = base64.trim().length;
+  if (cleanLen === 0) return 0;
+  const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0;
+  return Math.max(0, Math.floor((cleanLen * 3) / 4) - padding);
+}
+
+/**
+ * Formats a byte count into a human-readable Portuguese label (KB / MB).
+ */
+export function formatByteSize(bytes: number): string {
+  const safe = Math.max(0, Math.round(bytes || 0));
+  if (safe < 1024) return `${safe} B`;
+  const kb = safe / 1024;
+  if (kb < 1024) {
+    return `${kb >= 100 ? Math.round(kb) : kb.toFixed(1).replace('.0', '')} KB`;
+  }
+  const mb = kb / 1024;
+  return `${mb.toFixed(2).replace('.', ',')} MB`;
+}
+
+/**
+ * Computes percentage of byte reduction between originalBytes and compressedBytes (clamped 0..99).
+ */
+export function computeSavingsPercent(originalBytes: number, compressedBytes: number): number {
+  if (!Number.isFinite(originalBytes) || originalBytes <= 0) return 0;
+  if (!Number.isFinite(compressedBytes) || compressedBytes < 0) return 0;
+  if (compressedBytes >= originalBytes) return 0;
+  return Math.min(99, Math.max(0, Math.round(((originalBytes - compressedBytes) / originalBytes) * 100)));
+}
+
+export interface CompressedPhotoMetrics {
+  dataUrl: string;
+  fileName: string;
+  originalWidth: number;
+  originalHeight: number;
+  width: number;
+  height: number;
+  originalBytes: number;
+  compressedBytes: number;
+  savingsPercent: number;
+  mimeType: 'image/webp' | 'image/jpeg';
+}
+
+/**
+ * Compresses and resizes a truck photo File before upload, returning both the optimized
+ * Data URL and full before/after dimension & byte-reduction telemetry.
+ */
+export function compressImageFileWithMetrics(
+  file: File,
+  options?: {
+    maxDimension?: number;
+    quality?: number;
+    preferredMime?: 'image/webp' | 'image/jpeg';
+  }
+): Promise<CompressedPhotoMetrics | null> {
+  return new Promise((resolve) => {
+    if (!file || !file.type.startsWith('image/')) {
+      resolve(null);
+      return;
+    }
+
+    const maxDimension = options?.maxDimension ?? 1280;
+    const quality = options?.quality ?? 0.82;
+    const preferredMime = options?.preferredMime ?? 'image/webp';
+
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+
+    const cleanup = () => {
+      URL.revokeObjectURL(objectUrl);
+    };
+
+    img.onload = () => {
+      try {
+        const originalWidth = Math.max(1, img.naturalWidth || img.width);
+        const originalHeight = Math.max(1, img.naturalHeight || img.height);
+        const { width, height } = computeCompressedSize(
+          originalWidth,
+          originalHeight,
+          maxDimension
+        );
+
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          releaseCanvasMemory(canvas);
+          cleanup();
+          resolve(null);
+          return;
+        }
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+
+        let mimeType: 'image/webp' | 'image/jpeg' = preferredMime;
+        let dataUrl = canvas.toDataURL(preferredMime, quality);
+        if (preferredMime === 'image/webp' && !dataUrl.startsWith('data:image/webp')) {
+          mimeType = 'image/jpeg';
+          dataUrl = canvas.toDataURL('image/jpeg', quality);
+        }
+
+        releaseCanvasMemory(canvas);
+        cleanup();
+
+        const originalBytes = Math.max(1, file.size || estimateDataUrlBytes(dataUrl));
+        const compressedBytes = Math.max(1, estimateDataUrlBytes(dataUrl));
+        const savingsPercent = computeSavingsPercent(originalBytes, compressedBytes);
+
+        resolve({
+          dataUrl,
+          fileName: file.name || 'foto-caminhao.jpg',
+          originalWidth,
+          originalHeight,
+          width,
+          height,
+          originalBytes,
+          compressedBytes,
+          savingsPercent,
+          mimeType,
+        });
+      } catch {
+        cleanup();
+        resolve(null);
+      }
+    };
+
+    img.onerror = () => {
+      cleanup();
+      resolve(null);
+    };
+
+    img.src = objectUrl;
+  });
+}
+

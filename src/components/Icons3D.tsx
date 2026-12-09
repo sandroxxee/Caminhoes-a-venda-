@@ -63,11 +63,11 @@ import { Studio3DVectorIcon } from './Studio3DVectorIcons';
 export type SiteIconPreset = 'header' | 'category' | 'panel' | 'action' | 'compact';
 
 export const ICON_SIZE_PRESETS: Record<SiteIconPreset, string> = {
-  header: 'w-6 h-6 lg:w-[26px] lg:h-[26px]',
-  category: 'w-10 h-10 sm:w-12 sm:h-12 lg:w-14 lg:h-14',
-  panel: 'w-11 h-11 md:w-13 md:h-13 lg:w-14 lg:h-14',
-  action: 'w-8 h-8 md:w-10 md:h-10',
-  compact: 'w-5 h-5 md:w-6 md:h-6',
+  header: 'w-7 h-7 lg:w-8 lg:h-8',
+  category: 'w-13 h-13 sm:w-16 sm:h-16 lg:w-20 lg:h-20',
+  panel: 'w-13 h-13 md:w-15 md:h-15 lg:w-16 lg:h-16',
+  action: 'w-10 h-10 md:w-12 md:h-12',
+  compact: 'w-6 h-6 md:w-7 md:h-7',
 };
 
 interface IconProps {

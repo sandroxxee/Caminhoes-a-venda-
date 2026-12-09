@@ -468,7 +468,7 @@ export const ListingImageGallery: React.FC<ListingImageGalleryProps> = ({
         data-no-swipe-nav="true"
         data-zoom={inlineZoom.toFixed(2)}
         data-swipe-offset={Math.round(swipeOffsetX)}
-        className={`relative aspect-[4/3] sm:aspect-[16/10] max-h-[540px] w-full rounded-2xl overflow-hidden bg-slate-100 dark:bg-[#040917] group select-none ${
+        className={`relative aspect-[4/3] sm:aspect-[16/10] max-h-[620px] w-full rounded-2xl overflow-hidden bg-slate-100 dark:bg-[#040917] group select-none ${
           isInlineZoomed ? 'touch-none' : 'touch-pan-y'
         }`}
       >
@@ -570,7 +570,7 @@ export const ListingImageGallery: React.FC<ListingImageGalleryProps> = ({
               aria-label="Foto anterior"
               className="btn-modern-icon absolute left-2.5 top-1/2 -translate-y-1/2 z-20 p-2 bg-transparent border-0 shadow-none text-white hover:text-[#38bdf8] flex items-center justify-center cursor-pointer"
             >
-              <ChevronLeft className="w-7 h-7 drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]" />
+              <ChevronLeft className="w-8 h-8 drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]" />
             </button>
             <button
               type="button"
@@ -581,7 +581,7 @@ export const ListingImageGallery: React.FC<ListingImageGalleryProps> = ({
               aria-label="Próxima foto"
               className="btn-modern-icon absolute right-2.5 top-1/2 -translate-y-1/2 z-20 p-2 bg-transparent border-0 shadow-none text-white hover:text-[#38bdf8] flex items-center justify-center cursor-pointer"
             >
-              <ChevronRight className="w-7 h-7 drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]" />
+              <ChevronRight className="w-8 h-8 drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]" />
             </button>
           </>
         )}
@@ -621,14 +621,14 @@ export const ListingImageGallery: React.FC<ListingImageGalleryProps> = ({
             title="Ampliar foto"
             className="btn-modern-icon pointer-events-auto p-1.5 bg-transparent border-0 shadow-none text-white hover:text-[#38bdf8] flex items-center justify-center cursor-pointer"
           >
-            <Maximize2 className="w-5 h-5 drop-shadow-[0_1.5px_4px_rgba(0,0,0,0.95)]" />
+            <Maximize2 className="w-6 h-6 drop-shadow-[0_1.5px_4px_rgba(0,0,0,0.95)]" />
           </button>
         </div>
       </div>
 
       {/* Responsive Uncropped Thumbnail Strip */}
       {galleryItems.length > 1 && (
-        <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
+        <div className="flex items-center gap-3 overflow-x-auto pb-1">
           {galleryItems.map((item, idx) => {
             const isSelected = idx === activeIndex;
             return (
@@ -638,7 +638,7 @@ export const ListingImageGallery: React.FC<ListingImageGalleryProps> = ({
                 onClick={() => setActiveIndex(idx)}
                 aria-label={`Selecionar foto ${idx + 1}`}
                 aria-current={isSelected ? 'true' : undefined}
-                className={`relative w-20 h-15 rounded-xl overflow-hidden shrink-0 bg-slate-100 dark:bg-[#040917] border-2 transition cursor-pointer ${
+                className={`relative w-24 h-18 sm:w-28 sm:h-20 rounded-xl overflow-hidden shrink-0 bg-slate-100 dark:bg-[#040917] border-2 transition cursor-pointer ${
                   isSelected
                     ? 'border-[#1877f2] dark:border-[#38bdf8] opacity-100 ring-2 ring-[#1877f2]/25'
                     : 'border-slate-200 dark:border-slate-700 opacity-75 hover:opacity-100'

@@ -1,8 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import type { CategoriaVeiculo, TruckItem } from '../types';
 import { TruckCard } from './TruckCard';
 import { VEHICLE_CATEGORIES } from '../data/vehicleCatalog';
-import { Clock, ArrowRight, Sparkles } from 'lucide-react';
+import { DynamicSiteIcon } from './Icons3D';
+import { resolveCategoryIconKey } from '../utils/siteIconEngine';
+import { Clock, ArrowRight, Sparkles, Filter, X } from 'lucide-react';
 
 interface PanelRecentListingsTabProps {
   trucks: TruckItem[];
@@ -14,6 +16,20 @@ export const PanelRecentListingsTab: React.FC<PanelRecentListingsTabProps> = ({
   onExploreAll,
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<'todos' | CategoriaVeiculo>('todos');
+  const [highlightPulseKey, setHighlightPulseKey] = useState<string | null>(null);
+
+  const handleCategorySelect = (category: 'todos' | CategoriaVeiculo) => {
+    setSelectedCategory(category);
+    setHighlightPulseKey(`${category}-${Date.now()}`);
+  };
+
+  useEffect(() => {
+    if (!highlightPulseKey) return;
+    const timer = setTimeout(() => {
+      setHighlightPulseKey(null);
+    }, 750);
+    return () => clearTimeout(timer);
+  }, [highlightPulseKey]);
 
   const recentApprovedTrucks = useMemo(() => {
     return trucks
@@ -23,11 +39,16 @@ export const PanelRecentListingsTab: React.FC<PanelRecentListingsTabProps> = ({
       .slice(0, 12);
   }, [trucks, selectedCategory]);
 
+  const activeCategoryMeta = useMemo(() => {
+    if (selectedCategory === 'todos') return null;
+    return VEHICLE_CATEGORIES.find((c) => c.id === selectedCategory) || null;
+  }, [selectedCategory]);
+
   return (
     <section
       aria-label="Últimos anúncios publicados no portal"
       data-testid="panel-recent-listings-tab"
-      className="bg-white dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/30 rounded-3xl p-6 space-y-5 shadow-sm dark:shadow-lg"
+      className="bg-white dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/30 rounded-3xl p-6 space-y-5 shadow-sm dark:shadow-lg transition-all"
     >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-blue-500/20">
         <div className="space-y-1">
@@ -49,56 +70,110 @@ export const PanelRecentListingsTab: React.FC<PanelRecentListingsTabProps> = ({
           type="button"
           data-testid="panel-recent-view-all-btn"
           onClick={onExploreAll}
-          className="px-4 py-2.5 rounded-xl bg-[#1877f2] hover:bg-[#0f5fc8] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+          className="px-4 py-2.5 rounded-xl bg-[#1877f2] hover:bg-[#0f5fc8] text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition"
         >
           <span>Ver Catálogo Completo</span>
           <ArrowRight className="w-3.5 h-3.5" />
         </button>
       </div>
 
-      {/* Quick category filter chips */}
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setSelectedCategory('todos')}
-          className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
-            selectedCategory === 'todos'
-              ? 'bg-[#1877f2] text-white border-[#1877f2]'
-              : 'bg-slate-50 dark:bg-[#050c1d] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-blue-500/25 hover:border-blue-400/60'
-          }`}
-        >
-          Todas Categorias
-        </button>
-        {VEHICLE_CATEGORIES.map((cat) => (
+      {/* Quick category filter chips with micro-animations */}
+      <div className="space-y-2.5">
+        <div className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300">
+          <Filter className="w-3.5 h-3.5 text-[#1877f2] dark:text-[#38bdf8]" />
+          <span>Filtrar por categoria principal:</span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Filtro de categoria">
           <button
-            key={cat.id}
             type="button"
-            onClick={() => setSelectedCategory(cat.id)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
-              selectedCategory === cat.id
-                ? 'bg-[#1877f2] text-white border-[#1877f2]'
-                : 'bg-slate-50 dark:bg-[#050c1d] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-blue-500/25 hover:border-blue-400/60'
+            role="tab"
+            aria-selected={selectedCategory === 'todos'}
+            onClick={() => handleCategorySelect('todos')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+              selectedCategory === 'todos'
+                ? 'bg-[#1877f2] text-white border-[#1877f2] shadow-sm category-filter-btn-active'
+                : 'bg-slate-50 dark:bg-[#050c1d] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-blue-500/25 hover:border-blue-400/60 hover:bg-slate-100 dark:hover:bg-[#0b1736]'
             }`}
           >
-            {cat.label}
+            <span>Todas</span>
           </button>
-        ))}
+
+          {VEHICLE_CATEGORIES.map((cat) => {
+            const isSelected = selectedCategory === cat.id;
+            const iconKey = resolveCategoryIconKey(cat.id);
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                data-testid={`panel-filter-category-${cat.id}`}
+                onClick={() => handleCategorySelect(cat.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                  isSelected
+                    ? 'bg-[#1877f2] text-white border-[#1877f2] shadow-sm category-filter-btn-active'
+                    : 'bg-slate-50 dark:bg-[#050c1d] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-blue-500/25 hover:border-blue-400/60 hover:bg-slate-100 dark:hover:bg-[#0b1736]'
+                }`}
+              >
+                <span className="w-4 h-4 flex items-center justify-center shrink-0">
+                  <DynamicSiteIcon iconKey={iconKey} preset="compact" className="w-4 h-4 object-contain" />
+                </span>
+                <span>{cat.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
+      {/* Active Filter Notification Strip with highlight pulse */}
+      {activeCategoryMeta && (
+        <div
+          data-testid="panel-active-category-strip"
+          className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-blue-50/90 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-500/35 text-xs text-[#1d4ed8] dark:text-[#38bdf8] category-badge-pop"
+        >
+          <div className="flex items-center gap-2">
+            <span className="w-5 h-5 flex items-center justify-center shrink-0">
+              <DynamicSiteIcon iconKey={resolveCategoryIconKey(activeCategoryMeta.id)} preset="compact" className="w-5 h-5 object-contain" />
+            </span>
+            <span className="font-extrabold">
+              Exibindo apenas {activeCategoryMeta.label} ({recentApprovedTrucks.length} encontrado{recentApprovedTrucks.length === 1 ? '' : 's'})
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => handleCategorySelect('todos')}
+            className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white px-2 py-0.5 rounded-lg hover:bg-white/60 dark:hover:bg-blue-900/40 transition cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+            <span>Remover filtro</span>
+          </button>
+        </div>
+      )}
+
       {recentApprovedTrucks.length === 0 ? (
-        <div className="bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/20 rounded-2xl p-8 text-center space-y-2">
+        <div className="bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/20 rounded-2xl p-8 text-center space-y-2 category-filter-item-enter">
           <Sparkles className="w-7 h-7 text-[#1877f2] dark:text-[#38bdf8] mx-auto" />
           <p className="text-sm font-bold text-slate-900 dark:text-white">
             Nenhum anúncio ativo encontrado nesta categoria.
           </p>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Tente selecionar “Todas Categorias” ou explorar o catálogo completo.
+            Tente selecionar “Todas” ou explorar o catálogo completo do portal.
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div
+          key={highlightPulseKey || selectedCategory}
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5"
+        >
           {recentApprovedTrucks.map((truck, idx) => (
-            <TruckCard key={truck.id} truck={truck} staggerIndex={idx} />
+            <div
+              key={truck.id}
+              style={{ animationDelay: `${Math.min(idx, 8) * 45}ms` }}
+              className={`category-filter-item-enter ${highlightPulseKey ? 'category-highlight-pulse-active' : ''} rounded-2xl`}
+            >
+              <TruckCard truck={truck} staggerIndex={idx} />
+            </div>
           ))}
         </div>
       )}

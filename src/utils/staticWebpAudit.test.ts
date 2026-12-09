@@ -12,7 +12,7 @@ test('all raster images in src/assets/images and public/ have valid WebP counter
     generateMissing: false,
   });
 
-  assert.equal(report.srcAssetsSourceCount, 26);
+  assert.equal(report.srcAssetsSourceCount, 29);
   assert.deepEqual(report.srcAssetsMissingBreakpoints, []);
   assert.equal(report.publicIntentionalPngCount, 4);
   assert.deepEqual(report.publicMissingWebp, []);
