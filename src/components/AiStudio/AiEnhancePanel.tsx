@@ -44,6 +44,7 @@ import {
   saveCachedRenderRecord,
   updateCachedPhotoSessionState,
 } from './enhanceCacheDb';
+import { releaseCanvasMemory } from '../../utils/memoryOptimization';
 
 interface QueuedPhotoEntry {
   id: string;
@@ -250,7 +251,16 @@ export const AiEnhancePanel: React.FC<AiEnhancePanelProps> = ({
     activeQueueIdRef.current = activeQueueId;
   }, [activeQueueId]);
 
-  // Lifecycle of dedicated OffscreenCanvas imageProcessor Web Worker + ObjectURL cleanup
+  // Always revoke managed blob: URLs and release canvas GPU buffer on unmount
+  useEffect(() => {
+    return () => {
+      batchAbortRef.current?.abort();
+      revokeManagedUrls();
+      releaseCanvasMemory(enhancedCanvasRef.current);
+    };
+  }, [revokeManagedUrls]);
+
+  // Lifecycle of dedicated OffscreenCanvas imageProcessor Web Worker
   useEffect(() => {
     if (typeof Worker === 'undefined') return;
     try {
@@ -296,17 +306,15 @@ export const AiEnhancePanel: React.FC<AiEnhancePanelProps> = ({
       };
       imageWorkerRef.current = worker;
       return () => {
-        batchAbortRef.current?.abort();
         worker.terminate();
         imageWorkerRef.current = null;
         pendingBatchesRef.current.clear();
         pendingRendersRef.current.clear();
-        revokeManagedUrls();
       };
     } catch {
       imageWorkerRef.current = null;
     }
-  }, [revokeManagedUrls]);
+  }, []);
 
   const dispatchPreprocessBatch = useCallback(
     (items: ImageProcessorBatchItem[]): Promise<ImageProcessorItemResult[]> => {

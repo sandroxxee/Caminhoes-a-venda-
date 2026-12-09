@@ -78,6 +78,7 @@ test('validateSiteSettingsInput installs custom Iconify packs and keeps built-in
   assert.equal(res.ok, true);
   if (res.ok) {
     assert.equal(res.value.activeIconPackId, 'solar-duotone');
+    assert.equal(res.value.installedIconPacks.some((p) => p.id === '3d-realista'), true);
     assert.equal(res.value.installedIconPacks.some((p) => p.id === '3d-oficial'), true);
     assert.equal(res.value.installedIconPacks.some((p) => p.id === 'lucide-minimal'), true);
     assert.equal(res.value.installedIconPacks.some((p) => p.id === 'solar-duotone'), true);

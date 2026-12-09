@@ -85,6 +85,7 @@ export const routeLoaders = {
   'admin-pdfs': () => import('../pages/AdminPdfsPage'),
   'admin-guia-video': () => import('../pages/AdminGuiaVideoPage'),
   'admin-planos': () => import('../pages/AdminPlanosPage'),
+  'admin-seo': () => import('../pages/AdminSeoPage'),
   'admin-tools': () => import('../pages/AdminToolsPages'),
   institutional: () => import('../pages/InstitutionalPage'),
 } as const;
@@ -114,6 +115,7 @@ const CHUNK_REPRESENTATIVE_HREF: Partial<Record<RouteChunkKey, string>> = {
   'admin-pdfs': '/admin/pdfs',
   'admin-guia-video': '/admin/guia-video',
   'admin-planos': '/admin/planos',
+  'admin-seo': '/admin/seo',
   'admin-tools': '/admin/anuncios',
 };
 
@@ -143,6 +145,7 @@ const BASE_ROUTE_WEIGHTS: Record<RouteChunkKey, number> = {
   'admin-pdfs': 12,
   'admin-guia-video': 10,
   'admin-planos': 13,
+  'admin-seo': 13,
   register: 12,
   institutional: 8,
 };
@@ -322,6 +325,8 @@ export function isRouteKeyEligibleForPrefetch(
     case 'admin-carta-avaliacao':
     case 'admin-pdfs':
     case 'admin-guia-video':
+    case 'admin-planos':
+    case 'admin-seo':
     case 'admin-tools':
       return Boolean(context.isAuthenticated && context.canAccessAdmin);
     default:
@@ -572,6 +577,13 @@ export function scheduleIdleRoutePrefetch(
   if (typeof window === 'undefined') return () => {};
   if (isConstrainedNetwork()) return () => {};
 
+  const isDevEnv = Boolean((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV);
+  if (isDevEnv) {
+    // In local development, hover/focus prefetch still warms on demand without
+    // compiling and caching dozens of unused chunks in Vite/browser RAM on every load.
+    return () => {};
+  }
+
   const plan = buildPriorityPrefetchPlan(context, options);
   let cancelled = false;
   const cleanups: Array<() => void> = [];
@@ -612,17 +624,7 @@ export function scheduleIdleRoutePrefetch(
         const mediumTimer = window.setTimeout(() => {
           cleanups.push(
             scheduleIdleTask(() => {
-              runTier(plan.medium, 'medium', () => {
-                // Wave 3 (Low priority): warm remaining role-relevant routes last
-                const lowTimer = window.setTimeout(() => {
-                  cleanups.push(
-                    scheduleIdleTask(() => {
-                      runTier(plan.low, 'low');
-                    }, 3500)
-                  );
-                }, 800);
-                cleanups.push(() => window.clearTimeout(lowTimer));
-              });
+              runTier(plan.medium, 'medium');
             }, 2500)
           );
         }, 400);
@@ -637,6 +639,25 @@ export function scheduleIdleRoutePrefetch(
       cancel();
     }
   };
+}
+
+export function clearRoutePrefetchCaches(doc?: Document | null): number {
+  prefetchedChunks.clear();
+  injectedPrefetchHrefs.clear();
+  const targetDoc = doc !== undefined ? doc : typeof document !== 'undefined' ? document : null;
+  if (!targetDoc?.head?.querySelectorAll) return 0;
+
+  let removed = 0;
+  try {
+    const nodes = targetDoc.head.querySelectorAll('link[rel="prefetch"]');
+    nodes.forEach((node) => {
+      node.parentNode?.removeChild(node);
+      removed += 1;
+    });
+  } catch {
+    // ignore DOM removal errors
+  }
+  return removed;
 }
 
 export function __resetRoutePrefetchStateForTests(): void {

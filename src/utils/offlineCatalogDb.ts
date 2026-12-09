@@ -5,7 +5,9 @@ export const OFFLINE_CATALOG_DB_VERSION = 1;
 export const OFFLINE_LISTINGS_STORE = 'listings';
 export const OFFLINE_META_STORE = 'meta';
 export const OFFLINE_META_SNAPSHOT_KEY = 'catalog_snapshot';
-export const MAX_OFFLINE_LISTINGS = 500;
+export const MAX_OFFLINE_LISTINGS = 40;
+const MAX_OFFLINE_IMAGES_PER_LISTING = 2;
+const MAX_OFFLINE_INLINE_DATA_URL_LENGTH = 8_000;
 
 export interface OfflineCatalogMeta {
   key: string;
@@ -103,11 +105,21 @@ function sanitizeTruckForOffline(
   cachedAt: string
 ): StoredOfflineTruckRecord {
   const images = Array.isArray(truck.imagens)
-    ? truck.imagens.slice(0, 12).map((img) => ({ ...img }))
+    ? truck.imagens
+        .slice(0, MAX_OFFLINE_IMAGES_PER_LISTING)
+        .filter((img) => {
+          const url = typeof img?.image_url === 'string' ? img.image_url : '';
+          return !(url.startsWith('data:') && url.length > MAX_OFFLINE_INLINE_DATA_URL_LENGTH);
+        })
+        .map((img) => ({ ...img }))
     : [];
 
   return {
     ...truck,
+    descricao:
+      typeof truck.descricao === 'string' && truck.descricao.length > 1500
+        ? `${truck.descricao.slice(0, 1500)}…`
+        : truck.descricao,
     imagens: images,
     __offlineOrder: order,
     __cachedAt: cachedAt,

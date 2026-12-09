@@ -532,8 +532,8 @@ export const AdminAssistente: React.FC = () => {
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
-          <div className="w-13 h-13 flex items-center justify-center shrink-0">
-            <Icon3DSparklesAI className="w-12 h-12" />
+          <div className="icon-3d-stage w-14 h-14 shrink-0">
+            <Icon3DSparklesAI className="w-14 h-14" />
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">

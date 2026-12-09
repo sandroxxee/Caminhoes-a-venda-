@@ -6,6 +6,8 @@ import {
   computeStringFingerprint,
   getCachedPreprocessRecord,
   getCachedRenderRecord,
+  pruneExcessEnhanceCache,
+  selectExcessRecordsToEvict,
   selectKeysToEvict,
 } from './enhanceCacheDb';
 
@@ -64,6 +66,111 @@ test('selectKeysToEvict evicts only the oldest entries beyond the LRU cap', () =
   const evicted = selectKeysToEvict(entries, 2);
   assert.deepEqual(evicted, ['k-old-1', 'k-old-2']);
   assert.deepEqual(selectKeysToEvict(entries, 4), []);
+});
+
+test('selectExcessRecordsToEvict enforces count, total byte budget, age expiration, and zero-cap purge', () => {
+  const now = 100_000;
+  const entries = [
+    { key: 'newest', updatedAt: now - 1_000, byteSize: 600 },
+    { key: 'recent', updatedAt: now - 2_000, byteSize: 600 },
+    { key: 'smaller-older', updatedAt: now - 3_000, byteSize: 200 },
+    { key: 'expired', updatedAt: now - 50_000, byteSize: 100 },
+  ];
+
+  // Byte budget 1000 keeps newest (600), skips recent (would be 1200), keeps smaller-older (800), evicts expired
+  assert.deepEqual(
+    selectExcessRecordsToEvict(entries, {
+      maxEntries: 3,
+      maxTotalBytes: 1000,
+      maxAgeMs: 20_000,
+      nowMs: now,
+    }),
+    ['recent', 'expired']
+  );
+
+  // Count cap 2 keeps only the 2 newest non-expired records
+  assert.deepEqual(
+    selectExcessRecordsToEvict(entries, {
+      maxEntries: 2,
+      maxTotalBytes: 10_000,
+      maxAgeMs: 20_000,
+      nowMs: now,
+    }),
+    ['smaller-older', 'expired']
+  );
+
+  // Zero-cap purges every temporary record
+  assert.deepEqual(
+    selectExcessRecordsToEvict(entries, { maxEntries: 0 }),
+    ['newest', 'recent', 'smaller-older', 'expired']
+  );
+});
+
+test('pruneExcessEnhanceCache removes temporary render blobs and trims excess preprocess records in IndexedDB', async () => {
+  const now = 1_000_000;
+  const preprocessMap = new Map<string, any>([
+    ['p1', { imageKey: 'p1', updatedAt: now - 100, previewBlob: new Blob(['12345']) }],
+    ['p2', { imageKey: 'p2', updatedAt: now - 200, previewBlob: new Blob(['12345']) }],
+    ['p3', { imageKey: 'p3', updatedAt: now - 300, previewBlob: new Blob(['123456']) }],
+  ]);
+  const rendersMap = new Map<string, any>([
+    ['r1', { renderKey: 'r1', updatedAt: now - 100, enhancedBlob: new Blob(['abcdef']) }],
+    ['r2', { renderKey: 'r2', updatedAt: now - 200, enhancedBlob: new Blob(['ghijkl']) }],
+  ]);
+
+  let closed = false;
+  const fakeIdbFactory = {
+    open: () => {
+      const req: any = { onsuccess: null, onerror: null, onblocked: null };
+      const fakeDb: any = {
+        objectStoreNames: {
+          contains: (name: string) =>
+            name === 'preprocess_records' || name === 'render_records',
+        },
+        close: () => {
+          closed = true;
+        },
+        transaction: () => {
+          const tx: any = { oncomplete: null, onerror: null, onabort: null };
+          const makeStore = (map: Map<string, any>) => ({
+            getAll: () => {
+              const gReq: any = { result: Array.from(map.values()), onsuccess: null };
+              queueMicrotask(() => gReq.onsuccess?.());
+              return gReq;
+            },
+            delete: (k: string) => {
+              map.delete(k);
+            },
+          });
+          tx.objectStore = (name: string) =>
+            name === 'preprocess_records' ? makeStore(preprocessMap) : makeStore(rendersMap);
+          queueMicrotask(() => {
+            queueMicrotask(() => tx.oncomplete?.());
+          });
+          return tx;
+        },
+      };
+      req.result = fakeDb;
+      queueMicrotask(() => req.onsuccess?.());
+      return req;
+    },
+  } as unknown as IDBFactory;
+
+  const result = await pruneExcessEnhanceCache({
+    maxPreprocess: 2,
+    maxRenders: 0,
+    maxPreprocessBytes: 1024,
+    maxAgeMs: 10_000,
+    nowMs: now,
+    idbFactory: fakeIdbFactory,
+  });
+
+  assert.equal(closed, true);
+  assert.equal(result.removedPreprocess, 1);
+  assert.equal(result.removedRenders, 2);
+  assert.equal(result.reclaimedBytes, 6 + 6 + 6);
+  assert.deepEqual(Array.from(preprocessMap.keys()), ['p1', 'p2']);
+  assert.equal(rendersMap.size, 0);
 });
 
 test('cache getters degrade gracefully to null when IndexedDB is unavailable in Node', async () => {

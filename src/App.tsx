@@ -6,6 +6,7 @@ import { NavigationBackBar } from './components/NavigationBackBar';
 import { AdminWorkspaceBar } from './components/AdminWorkspaceBar';
 import { GestureNavigationLayer } from './components/GestureNavigationLayer';
 import { Footer } from './components/Footer';
+import { MobileBottomNav } from './components/MobileBottomNav';
 import { ToastContainer } from './components/ToastContainer';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { Megaphone, X, Lock, ShieldAlert, LogIn, UserPlus, ArrowLeft } from 'lucide-react';
@@ -13,15 +14,17 @@ import { routeLoaders, scheduleIdleRoutePrefetch } from './utils/routePrefetch';
 import { checkRouteAccess } from './utils/accessControl';
 import { RouteLoadingSkeleton } from './components/PageSkeleton';
 import { applyDynamicSeoMeta, resolveRouteSeoMeta } from './utils/dynamicSeo';
+import {
+  normalizePortalSeoConfig,
+  type PortalSeoConfig,
+} from './utils/seoConfig';
 import { COOKIE_CONSENT_EVENT, ensureAdSenseScriptLoaded } from './utils/adSenseLoader';
 import { isValidAdSlotId, isValidPublisherId } from './utils/adSenseSlots';
 import { DetailPrerenderBoundary } from './components/DetailPrerenderBoundary';
 import { findTruckBySlugOrId } from './utils/smartShare';
 import { shouldShowCategoryNavbar } from './utils/workspaceChrome';
 
-const SellerOnboardingForm = lazy(() =>
-  import('./components/SellerOnboardingForm').then((m) => ({ default: m.SellerOnboardingForm }))
-);
+
 
 // Keep Home eager for fastest initial paint; lazy-load all other routes on demand
 import { Home } from './pages/Home';
@@ -74,6 +77,9 @@ const AdminPropostaRevendas = lazy(() =>
 const AdminPlanosPage = lazy(() =>
   routeLoaders['admin-planos']().then((m) => ({ default: m.AdminPlanosPage }))
 );
+const AdminSeoPage = lazy(() =>
+  routeLoaders['admin-seo']().then((m) => ({ default: m.AdminSeoPage }))
+);
 const AdminAnunciosPage = lazy(() =>
   routeLoaders['admin-tools']().then((m) => ({ default: m.AdminAnunciosPage }))
 );
@@ -116,6 +122,7 @@ const RouterContent: React.FC = () => {
   } = useApp();
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const [expandedCategoriesPath, setExpandedCategoriesPath] = useState<string | null>(null);
+  const [portalSeoConfig, setPortalSeoConfig] = useState<PortalSeoConfig | null>(null);
   const [cookiesAccepted, setCookiesAccepted] = useState(
     () => localStorage.getItem('cv_cookie_consent') === 'true'
   );
@@ -209,6 +216,33 @@ const RouterContent: React.FC = () => {
     return id ? findTruckBySlugOrId(trucks, id) ?? null : null;
   }, [currentPath, trucks]);
 
+  // Hydrate persisted SEO/OpenGraph config from server and listen for live admin updates
+  useEffect(() => {
+    let active = true;
+    fetch('/api/seo/config', { headers: { Accept: 'application/json' } })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data?.config) {
+          setPortalSeoConfig(normalizePortalSeoConfig(data.config));
+        }
+      })
+      .catch(() => {
+        // Non-fatal; default dynamic SEO remains active
+      });
+
+    const onUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<Partial<PortalSeoConfig>>).detail;
+      if (detail && typeof detail === 'object') {
+        setPortalSeoConfig(normalizePortalSeoConfig(detail));
+      }
+    };
+    window.addEventListener('portal-seo-config-updated', onUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener('portal-seo-config-updated', onUpdated);
+    };
+  }, []);
+
   // Dynamic SEO engine: deferred to browser idle time so navigation and catalog sync stay 60fps
   useEffect(() => {
     const run = () => {
@@ -217,6 +251,7 @@ const RouterContent: React.FC = () => {
         origin,
         trucks: activeDetailTruck ? [activeDetailTruck] : [],
         siteSettings,
+        seoConfig: portalSeoConfig,
       });
       applyDynamicSeoMeta(seoMeta);
     };
@@ -230,19 +265,20 @@ const RouterContent: React.FC = () => {
     }
     const timer = setTimeout(run, 0);
     return () => clearTimeout(timer);
-  }, [rawRoute, activeDetailTruck, siteSettings]);
+  }, [rawRoute, activeDetailTruck, siteSettings, portalSeoConfig]);
 
-  // Automatic redirect for granularly protected routes (e.g., /painel/anuncios -> /login)
+  // Automatic redirect for authenticated routes (e.g., /painel/anuncios -> /login),
+  // waiting briefly so cookie session restoration finishes on full page reload.
   useEffect(() => {
     if (!routeAccess.allowed && routeAccess.redirectTo) {
-      showToast(
-        routeAccess.redirectReason === 'unauthenticated'
-          ? 'Faça login com uma conta de Revenda para acessar o gerenciamento de anúncios.'
-          : 'Acesso restrito: apenas contas com perfil Revenda podem gerenciar anúncios.',
-        'warning'
-      );
-      navigate(routeAccess.redirectTo, { skipClickTracking: true });
+      const targetUrl = routeAccess.redirectTo;
+      const timer = window.setTimeout(() => {
+        showToast('Faça login na sua conta para gerenciar seus anúncios.', 'warning');
+        navigate(targetUrl, { skipClickTracking: true });
+      }, 300);
+      return () => window.clearTimeout(timer);
     }
+    return undefined;
   }, [routeAccess, navigate, showToast]);
 
   const renderPage = () => {
@@ -256,34 +292,6 @@ const RouterContent: React.FC = () => {
           >
             <div className="w-8 h-8 mx-auto rounded-full border-3 border-blue-500/30 border-t-[#38bdf8] animate-spin" />
             <p className="text-xs font-bold">Redirecionando para a página de login...</p>
-          </div>
-        );
-      }
-
-      if (
-        currentPath === '/anunciar' &&
-        routeAccess.reason === 'forbidden_role' &&
-        currentUser &&
-        userRole === 'comprador'
-      ) {
-        return (
-          <div className="max-w-3xl mx-auto px-4 py-10 space-y-4">
-            <button
-              type="button"
-              onClick={() => navigate('/painel')}
-              className="text-xs font-bold text-[#1d4ed8] dark:text-[#38bdf8] hover:underline inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" /> Voltar ao Meu Painel
-            </button>
-            <Suspense fallback={<RouteLoadingSkeleton pathname="/anunciar" />}>
-              <SellerOnboardingForm
-                title="Complete seus Dados para Anunciar"
-                subtitle="Você entrou com o cadastro rápido de Usuário Comum. Informe agora seu WhatsApp, cidade e escolha se deseja anunciar como Vendedor Particular ou Loja / Revenda."
-                submitLabel="Salvar Dados e Liberar Publicação"
-                onSuccess={() => navigate('/anunciar', { skipClickTracking: true })}
-                onCancel={() => navigate('/painel')}
-              />
-            </Suspense>
           </div>
         );
       }
@@ -418,6 +426,9 @@ const RouterContent: React.FC = () => {
     if (currentPath === '/admin/planos') {
       return <AdminPlanosPage />;
     }
+    if (currentPath === '/admin/seo') {
+      return <AdminSeoPage />;
+    }
     if (currentPath.startsWith('/preencher-documento/')) {
       const token = currentPath.split('/')[2] || '';
       return <PublicDocumentFillPage token={decodeURIComponent(token)} />;
@@ -437,7 +448,7 @@ const RouterContent: React.FC = () => {
         : 'bg-[#1d4ed8] text-white border-blue-400/40';
 
   return (
-    <div className="flex flex-col min-h-screen bg-white text-slate-900 dark:bg-[#040a18] dark:text-white transition-colors duration-150">
+    <div className="flex flex-col min-h-screen w-full min-w-0 overflow-x-clip bg-white text-slate-900 dark:bg-[#040a18] dark:text-white transition-colors duration-150">
       <Header />
       {globalBanner.ativo && !bannerDismissed && (
         <div
@@ -474,7 +485,17 @@ const RouterContent: React.FC = () => {
           </div>
         </div>
       )}
-      {!currentUser && showCategoryNavbar && <Navbar />}
+      {!currentUser && showCategoryNavbar && (
+        <div
+          className={
+            currentPath.startsWith('/caminhoes/') && currentPath !== '/caminhoes/'
+              ? 'hidden md:block'
+              : undefined
+          }
+        >
+          <Navbar />
+        </div>
+      )}
       {currentPath !== '/' && (
         <NavigationBackBar
           categoriesExpanded={categoriesExpanded}
@@ -487,10 +508,12 @@ const RouterContent: React.FC = () => {
       {permissions.canAccessAdmin &&
         currentPath.startsWith('/admin') &&
         currentPath !== '/admin' && <AdminWorkspaceBar />}
-      <main className="flex-1">
+      <main className="flex-1 min-w-0 w-full">
         <Suspense fallback={<RouteLoadingSkeleton pathname={currentPath} />}>{renderPage()}</Suspense>
       </main>
       <Footer cookiesAccepted={cookiesAccepted} onAcceptCookies={handleAcceptCookies} />
+      <div className="h-[calc(4.5rem+env(safe-area-inset-bottom))] md:hidden shrink-0" aria-hidden="true" />
+      <MobileBottomNav />
       <GestureNavigationLayer />
       <DetailPrerenderBoundary
         currentPath={currentPath}

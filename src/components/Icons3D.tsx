@@ -29,7 +29,26 @@ import {
   MapPin,
   Clapperboard,
   Bell,
+  BellRing,
   Wheat,
+  Search,
+  LogIn,
+  UserPlus,
+  LayoutDashboard,
+  Sun,
+  Moon,
+  HardDrive,
+  Phone,
+  LogOut,
+  Globe,
+  Film,
+  Calculator,
+  Shield,
+  FileCheck2,
+  Image as ImageIcon,
+  Share2,
+  Edit3,
+  BookmarkCheck,
 } from 'lucide-react';
 import { useIconPackSettings } from '../context/IconPackContext';
 import {
@@ -40,6 +59,16 @@ import {
 } from '../utils/siteAppearance';
 import { resolveCategoryIconKey, resolveRouteIconKey } from '../utils/siteIconEngine';
 import { Studio3DVectorIcon } from './Studio3DVectorIcons';
+
+export type SiteIconPreset = 'header' | 'category' | 'panel' | 'action' | 'compact';
+
+export const ICON_SIZE_PRESETS: Record<SiteIconPreset, string> = {
+  header: 'w-6 h-6 lg:w-[26px] lg:h-[26px]',
+  category: 'w-10 h-10 sm:w-12 sm:h-12 lg:w-14 lg:h-14',
+  panel: 'w-11 h-11 md:w-13 md:h-13 lg:w-14 lg:h-14',
+  action: 'w-8 h-8 md:w-10 md:h-10',
+  compact: 'w-5 h-5 md:w-6 md:h-6',
+};
 
 interface IconProps {
   className?: string;
@@ -78,28 +107,50 @@ const LUCIDE_ICON_MAP: Record<
   MapPin,
   Clapperboard,
   Bell,
+  BellRing,
   Wheat,
+  Search,
+  LogIn,
+  UserPlus,
+  LayoutDashboard,
+  Sun,
+  Moon,
+  HardDrive,
+  Phone,
+  LogOut,
+  Globe,
+  Film,
+  Calculator,
+  Shield,
+  FileCheck2,
+  Image: ImageIcon,
+  Share2,
+  Edit3,
+  BookmarkCheck,
 };
 
 interface DynamicSiteIconProps {
   iconKey: SiteIconKey;
+  preset?: SiteIconPreset;
   className?: string;
   /** Optional override settings for live side-by-side pack preview in Admin */
   settingsOverride?: SiteSettings;
 }
 
 /**
- * Renders any portal icon using the active icon pack:
+ * Renders any portal icon using the unified active icon pack:
  * - Custom per-slot uploaded/HTTPS image
- * - Native 3D WebP sticker (100% local/offline)
+ * - Unified photorealistic 3D WebP (loose floating object, zero background frame)
+ * - Legacy studio 3D vector (when '3d-oficial' pack is chosen)
  * - Built-in Lucide vector icon
  * - Installed Iconify pack SVG via safe <img> tag with automatic 3D fallback
  */
 export const DynamicSiteIcon: React.FC<DynamicSiteIconProps> = memo(
-  ({ iconKey, className = 'w-8 h-8', settingsOverride }) => {
+  ({ iconKey, preset, className, settingsOverride }) => {
     const contextSettings = useIconPackSettings();
     const settings = settingsOverride || contextSettings;
     const spec = resolveIconRenderSpec(iconKey, settings);
+    const resolvedClassName = className || (preset ? ICON_SIZE_PRESETS[preset] : 'w-8 h-8');
 
     const primarySrc =
       spec.kind === 'lucide' || spec.kind === '3d-studio-svg' ? '' : spec.src;
@@ -118,20 +169,19 @@ export const DynamicSiteIcon: React.FC<DynamicSiteIconProps> = memo(
           aria-hidden="true"
           strokeWidth={2.05}
           style={{ color: spec.colorHex }}
-          className={`shrink-0 select-none pointer-events-none ${className}`}
+          className={`shrink-0 select-none pointer-events-none ${resolvedClassName}`}
         />
       );
     }
 
     if (spec.kind === '3d-studio-svg') {
-      return <Studio3DVectorIcon iconKey={spec.studio3dVectorKey} className={className} />;
+      return <Studio3DVectorIcon iconKey={spec.studio3dVectorKey} className={resolvedClassName} />;
     }
 
     const useFallback = failedPrimary && spec.kind !== '3d-local';
 
-    // If a custom upload or Iconify SVG fails and this slot has a studio 3D vector, fall back cleanly to it
     if (useFallback && 'studio3dVectorKey' in spec && spec.studio3dVectorKey) {
-      return <Studio3DVectorIcon iconKey={spec.studio3dVectorKey} className={className} />;
+      return <Studio3DVectorIcon iconKey={spec.studio3dVectorKey} className={resolvedClassName} />;
     }
 
     const currentSrc = useFallback ? spec.fallbackSrc : spec.src;
@@ -142,7 +192,7 @@ export const DynamicSiteIcon: React.FC<DynamicSiteIconProps> = memo(
         <FallbackLucide
           aria-hidden="true"
           strokeWidth={2}
-          className={`shrink-0 select-none pointer-events-none text-[#1d4ed8] dark:text-[#38bdf8] ${className}`}
+          className={`shrink-0 select-none pointer-events-none text-[#1d4ed8] dark:text-[#38bdf8] ${resolvedClassName}`}
         />
       );
     }
@@ -165,7 +215,7 @@ export const DynamicSiteIcon: React.FC<DynamicSiteIconProps> = memo(
             setFailedFallback(true);
           }
         }}
-        className={`icon-3d-img object-contain select-none pointer-events-none transform-gpu ${className}`}
+        className={`icon-3d-img object-contain select-none pointer-events-none transform-gpu shrink-0 ${resolvedClassName}`}
       />
     );
   }
@@ -180,7 +230,7 @@ export const SmartCategoryIcon: React.FC<{
   category?: string | null;
   className?: string;
   settingsOverride?: SiteSettings;
-}> = memo(({ category, className = 'w-12 h-10', settingsOverride }) => {
+}> = memo(({ category, className = ICON_SIZE_PRESETS.category, settingsOverride }) => {
   const iconKey = resolveCategoryIconKey(category);
   return <DynamicSiteIcon iconKey={iconKey} className={className} settingsOverride={settingsOverride} />;
 });
@@ -193,281 +243,276 @@ export const SmartRouteIcon: React.FC<{
   route?: string | null;
   className?: string;
   settingsOverride?: SiteSettings;
-}> = memo(({ route, className = 'w-12 h-12', settingsOverride }) => {
+}> = memo(({ route, className = ICON_SIZE_PRESETS.panel, settingsOverride }) => {
   const iconKey = resolveRouteIconKey(route);
   return <DynamicSiteIcon iconKey={iconKey} className={className} settingsOverride={settingsOverride} />;
 });
 SmartRouteIcon.displayName = 'SmartRouteIcon';
 
 /* ============================================================================
-   MAIN HEADER & ACTION MENU ICONS (Dynamic Pack + Borderless 3D Fallback)
+   MAIN HEADER, UTILITIES & ACTION MENU ICONS
    ============================================================================ */
 
-export const Icon3DHome: React.FC<IconProps> = ({ className = 'w-8 h-8' }) => (
+export const Icon3DHome: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.header }) => (
   <DynamicSiteIcon iconKey="home" className={className} />
 );
 
-export const Icon3DAnnounce: React.FC<IconProps> = ({ className = 'w-8 h-8' }) => (
+export const Icon3DAnnounce: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.header }) => (
   <DynamicSiteIcon iconKey="anunciar" className={className} />
 );
 
 export const Icon3DFavorites: React.FC<IconProps & { active?: boolean }> = ({
-  className = 'w-8 h-8',
+  className = ICON_SIZE_PRESETS.header,
   active = false,
 }) => (
   <DynamicSiteIcon
-    iconKey="favoritos"
-    className={`${className} ${active ? 'brightness-110 saturate-125' : ''}`}
+    iconKey={active ? 'favoritos' : 'detail-heart-idle'}
+    className={`${className} ${active ? 'brightness-105 saturate-115' : ''}`}
   />
 );
 
-export const Icon3DUser: React.FC<IconProps> = ({ className = 'w-8 h-8' }) => (
+export const Icon3DUser: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.header }) => (
   <DynamicSiteIcon iconKey="usuario" className={className} />
 );
 
-export const Icon3DAdminShield: React.FC<IconProps> = ({ className = 'w-8 h-8' }) => (
+export const Icon3DAdminShield: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.header }) => (
   <DynamicSiteIcon iconKey="admin" className={className} />
 );
 
-export const Icon3DMegaphone: React.FC<IconProps> = ({ className = 'w-8 h-8' }) => (
+export const Icon3DMegaphone: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.panel }) => (
   <DynamicSiteIcon iconKey="megafone" className={className} />
 );
 
-/**
- * Dynamic icon for "Animar Foto em Vídeo" — respects active icon pack and custom uploads.
- */
-export const Icon3DVideoStudio: React.FC<IconProps> = ({ className = 'w-8 h-8' }) => (
+export const Icon3DVideoStudio: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.panel }) => (
   <DynamicSiteIcon iconKey="video" className={className} />
 );
 
-/**
- * Dynamic icon for regional stock map navigation — respects active icon pack and custom uploads.
- */
-export const Icon3DMap: React.FC<IconProps> = ({ className = 'w-8 h-8' }) => (
+export const Icon3DMap: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.header }) => (
   <DynamicSiteIcon iconKey="mapa" className={className} />
 );
 
-export const Icon3DNotificacoes: React.FC<IconProps> = ({ className = 'w-8 h-8' }) => (
+export const Icon3DNotificacoes: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.header }) => (
   <DynamicSiteIcon iconKey="notificacoes" className={className} />
 );
 
+export const Icon3DBusca: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.header }) => (
+  <DynamicSiteIcon iconKey="busca" className={className} />
+);
+
+export const Icon3DEntrar: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.header }) => (
+  <DynamicSiteIcon iconKey="entrar" className={className} />
+);
+
+export const Icon3DCadastro: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.header }) => (
+  <DynamicSiteIcon iconKey="cadastro" className={className} />
+);
+
+export const Icon3DPainel: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.header }) => (
+  <DynamicSiteIcon iconKey="painel" className={className} />
+);
+
+export const Icon3DUltimo: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.header }) => (
+  <DynamicSiteIcon iconKey="ultimo" className={className} />
+);
+
+export const Icon3DTemaDia: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.header }) => (
+  <DynamicSiteIcon iconKey="tema-dia" className={className} />
+);
+
+export const Icon3DTemaNoite: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.header }) => (
+  <DynamicSiteIcon iconKey="tema-noite" className={className} />
+);
+
+export const Icon3DCache: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.header }) => (
+  <DynamicSiteIcon iconKey="cache" className={className} />
+);
+
+export const Icon3DContato: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.header }) => (
+  <DynamicSiteIcon iconKey="contato" className={className} />
+);
+
+export const Icon3DSair: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.header }) => (
+  <DynamicSiteIcon iconKey="sair" className={className} />
+);
+
 /* ============================================================================
-   CATEGORY MENU ICONS (Dynamic Pack + Studio 3D Fallback)
+   CATEGORY MENU ICONS (Loose Borderless Realistic 3D — Desktop Enlarged)
    ============================================================================ */
 
-export const Icon3DCaminhoes: React.FC<IconProps> = ({ className = 'w-15 h-11' }) => (
+export const Icon3DCaminhoes: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.category }) => (
   <DynamicSiteIcon iconKey="caminhoes" className={className} />
 );
 
-export const Icon3DCarretas: React.FC<IconProps> = ({ className = 'w-15 h-11' }) => (
+export const Icon3DCarretas: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.category }) => (
   <DynamicSiteIcon iconKey="carretas" className={className} />
 );
 
-export const Icon3DImplementos: React.FC<IconProps> = ({ className = 'w-15 h-11' }) => (
+export const Icon3DImplementos: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.category }) => (
   <DynamicSiteIcon iconKey="implementos" className={className} />
 );
 
-export const Icon3DPecas: React.FC<IconProps> = ({ className = 'w-15 h-11' }) => (
+export const Icon3DPecas: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.category }) => (
   <DynamicSiteIcon iconKey="pecas" className={className} />
 );
 
-export const Icon3DServicos: React.FC<IconProps> = ({ className = 'w-14 h-11' }) => (
+export const Icon3DServicos: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.category }) => (
   <DynamicSiteIcon iconKey="servicos" className={className} />
 );
 
-export const Icon3DAcessorios: React.FC<IconProps> = ({ className = 'w-14 h-11' }) => (
+export const Icon3DAcessorios: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.category }) => (
   <DynamicSiteIcon iconKey="acessorios" className={className} />
 );
 
-export const Icon3DMaquinas: React.FC<IconProps> = ({ className = 'w-16 h-11' }) => (
+export const Icon3DMaquinas: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.category }) => (
   <DynamicSiteIcon iconKey="maquinas" className={className} />
 );
 
-export const Icon3DAgricola: React.FC<IconProps> = ({ className = 'w-16 h-11' }) => (
+export const Icon3DAgricola: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.category }) => (
   <DynamicSiteIcon iconKey="agricola" className={className} />
 );
 
-export const Icon3DOnibus: React.FC<IconProps> = ({ className = 'w-16 h-11' }) => (
+export const Icon3DOnibus: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.category }) => (
   <DynamicSiteIcon iconKey="onibus" className={className} />
 );
 
-export const Icon3DUtilitarios: React.FC<IconProps> = ({ className = 'w-16 h-11' }) => (
+export const Icon3DUtilitarios: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.category }) => (
   <DynamicSiteIcon iconKey="utilitarios" className={className} />
 );
 
 /* ============================================================================
-   ADMIN & PANEL MENU ICONS (Dynamic Pack + 3D Fallback)
+   ADMIN & PANEL MENU ICONS (Loose Realistic 3D — 48px–56px Desktop)
    ============================================================================ */
 
-export const Icon3DClock: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
+export const Icon3DClock: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.panel }) => (
   <DynamicSiteIcon iconKey="moderacao" className={className} />
 );
 
-export const Icon3DStore: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
+export const Icon3DStore: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.panel }) => (
   <DynamicSiteIcon iconKey="revendas" className={className} />
 );
 
-export const Icon3DUsers: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
+export const Icon3DUsers: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.panel }) => (
   <DynamicSiteIcon iconKey="usuarios" className={className} />
 );
 
-export const Icon3DCreditCard: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
+export const Icon3DCreditCard: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.panel }) => (
   <DynamicSiteIcon iconKey="planos" className={className} />
 );
 
-export const Icon3DChart: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
+export const Icon3DChart: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.panel }) => (
   <DynamicSiteIcon iconKey="metricas" className={className} />
 );
 
-export const Icon3DSparklesAI: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
+export const Icon3DSparklesAI: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.panel }) => (
   <DynamicSiteIcon iconKey="ia" className={className} />
 );
 
-export const Icon3DAppearance: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
+export const Icon3DAppearance: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.panel }) => (
   <DynamicSiteIcon iconKey="aparencia" className={className} />
 );
 
-export const Icon3DTerminal: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
+export const Icon3DTerminal: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.panel }) => (
   <DynamicSiteIcon iconKey="dev" className={className} />
 );
 
-export const Icon3DLock: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
+export const Icon3DLock: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.panel }) => (
   <DynamicSiteIcon iconKey="seguranca" className={className} />
 );
 
-export const Icon3DChat: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
+export const Icon3DChat: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.panel }) => (
   <DynamicSiteIcon iconKey="chat" className={className} />
 );
 
-export const Icon3DPdfs: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
+export const Icon3DPdfs: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.panel }) => (
   <DynamicSiteIcon iconKey="pdfs" className={className} />
 );
 
-export const Icon3DAvaliacao: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
+export const Icon3DAvaliacao: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.panel }) => (
   <DynamicSiteIcon iconKey="avaliacao" className={className} />
 );
 
-export const Icon3DProposta: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
+export const Icon3DProposta: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.panel }) => (
   <DynamicSiteIcon iconKey="proposta" className={className} />
 );
 
-export const Icon3DPublicidade: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
+export const Icon3DPublicidade: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.panel }) => (
   <DynamicSiteIcon iconKey="publicidade" className={className} />
 );
 
+export const Icon3DSeo: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.panel }) => (
+  <DynamicSiteIcon iconKey="seo" className={className} />
+);
+
+export const Icon3DGuiaVideo: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.panel }) => (
+  <DynamicSiteIcon iconKey="guia-video" className={className} />
+);
+
+export const Icon3DArtes: React.FC<IconProps> = ({ className = ICON_SIZE_PRESETS.panel }) => (
+  <DynamicSiteIcon iconKey="artes" className={className} />
+);
+
 /* ============================================================================
-   HOME TRUST STRIP — STUDIO METALLIC 3D BADGE ICONS
+   HOME TRUST STRIP — REALISTIC 3D LOOSE OBJECTS
    ============================================================================ */
 
-export const Icon3DTrustShield: React.FC<IconProps> = memo(({ className = 'w-10 h-10' }) => (
-  <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" className={`icon-3d-img ${className}`}>
-    <defs>
-      <linearGradient id="tsShield" x1="8" y1="4" x2="40" y2="44" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#7DD3FC" />
-        <stop offset="48%" stopColor="#2563EB" />
-        <stop offset="100%" stopColor="#1E3A8A" />
-      </linearGradient>
-      <linearGradient id="tsCheck" x1="16" y1="18" x2="33" y2="31" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#FEF08A" />
-        <stop offset="100%" stopColor="#FACC15" />
-      </linearGradient>
-    </defs>
-    <path
-      d="M24 4L8 10.5V22.5C8 33 14.8 41.8 24 44.5C33.2 41.8 40 33 40 22.5V10.5L24 4Z"
-      fill="url(#tsShield)"
-      stroke="#BAE6FD"
-      strokeWidth="1.6"
+const TrustRealistaIcon: React.FC<{
+  src: string;
+  className: string;
+  fallback: React.ReactNode;
+}> = memo(({ src, className, fallback }) => {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <>{fallback}</>;
+  return (
+    <img
+      src={src}
+      alt=""
+      aria-hidden="true"
+      width={128}
+      height={128}
+      draggable={false}
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+      className={`icon-3d-img object-contain select-none pointer-events-none transform-gpu shrink-0 ${className}`}
     />
-    <path
-      d="M24 8.5L12 13.4V22.2C12 30.2 17.2 37 24 39.4C30.8 37 36 30.2 36 22.2V13.4L24 8.5Z"
-      fill="#08142C"
-      fillOpacity="0.34"
-    />
-    <path
-      d="M17.5 24.5L22 29L31.5 19"
-      stroke="url(#tsCheck)"
-      strokeWidth="3.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-));
+  );
+});
+TrustRealistaIcon.displayName = 'TrustRealistaIcon';
 
+export const Icon3DTrustShield: React.FC<IconProps> = memo(({ className = 'w-11 h-11 md:w-12 md:h-12' }) => (
+  <TrustRealistaIcon
+    src="/assets/icons3d-realista/trust-shield.webp"
+    className={className}
+    fallback={<ShieldCheck className={className} />}
+  />
+));
 Icon3DTrustShield.displayName = 'Icon3DTrustShield';
 
-export const Icon3DTrustHandshake: React.FC<IconProps> = memo(({ className = 'w-11 h-10' }) => (
-  <svg viewBox="0 0 52 48" fill="none" aria-hidden="true" className={`icon-3d-img ${className}`}>
-    <defs>
-      <linearGradient id="tsHandLeft" x1="6" y1="14" x2="32" y2="38" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#3B82F6" />
-        <stop offset="100%" stopColor="#1D4ED8" />
-      </linearGradient>
-      <linearGradient id="tsHandRight" x1="20" y1="12" x2="46" y2="38" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#7DD3FC" />
-        <stop offset="100%" stopColor="#0284C7" />
-      </linearGradient>
-    </defs>
-    <path
-      d="M8 24L17 15C19.5 12.5 23.5 12.5 26 15L31.5 20.5C33.5 22.5 33.5 25.8 31.5 27.8L24 35.3C21.5 37.8 17.5 37.8 15 35.3L8 28.3V24Z"
-      fill="url(#tsHandLeft)"
-      stroke="#93C5FD"
-      strokeWidth="1.6"
-    />
-    <path
-      d="M44 24L35 15C32.5 12.5 28.5 12.5 26 15L20.5 20.5C18.5 22.5 18.5 25.8 20.5 27.8L28 35.3C30.5 37.8 34.5 37.8 37 35.3L44 28.3V24Z"
-      fill="url(#tsHandRight)"
-      fillOpacity="0.92"
-      stroke="#E0F2FE"
-      strokeWidth="1.6"
-    />
-    <path d="M21 25L25.5 29.5L32.5 22.5" stroke="#FEF08A" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
+export const Icon3DTrustHandshake: React.FC<IconProps> = memo(({ className = 'w-11 h-11 md:w-12 md:h-12' }) => (
+  <TrustRealistaIcon
+    src="/assets/icons3d-realista/trust-handshake.webp"
+    className={className}
+    fallback={<Shield className={className} />}
+  />
 ));
-
 Icon3DTrustHandshake.displayName = 'Icon3DTrustHandshake';
 
-export const Icon3DTrustSupport: React.FC<IconProps> = memo(({ className = 'w-10 h-10' }) => (
-  <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" className={`icon-3d-img ${className}`}>
-    <defs>
-      <linearGradient id="tsHeadset" x1="8" y1="8" x2="40" y2="40" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#7DD3FC" />
-        <stop offset="100%" stopColor="#1D4ED8" />
-      </linearGradient>
-    </defs>
-    <path
-      d="M11 25V22.5C11 15.04 16.82 9 24 9C31.18 9 37 15.04 37 22.5V25"
-      stroke="url(#tsHeadset)"
-      strokeWidth="3.6"
-      strokeLinecap="round"
-    />
-    <rect x="7.5" y="22" width="7" height="12.5" rx="3.5" fill="url(#tsHeadset)" stroke="#BAE6FD" strokeWidth="1.4" />
-    <rect x="33.5" y="22" width="7" height="12.5" rx="3.5" fill="url(#tsHeadset)" stroke="#BAE6FD" strokeWidth="1.4" />
-    <path d="M36 33.5C36 37.8 31.6 40 26.5 40H23" stroke="#93C5FD" strokeWidth="2.6" strokeLinecap="round" />
-    <circle cx="22" cy="40" r="2.6" fill="#FACC15" />
-  </svg>
+export const Icon3DTrustSupport: React.FC<IconProps> = memo(({ className = 'w-11 h-11 md:w-12 md:h-12' }) => (
+  <TrustRealistaIcon
+    src="/assets/icons3d-realista/trust-support.webp"
+    className={className}
+    fallback={<Phone className={className} />}
+  />
 ));
-
 Icon3DTrustSupport.displayName = 'Icon3DTrustSupport';
 
-export const Icon3DTrustBrazil: React.FC<IconProps> = memo(({ className = 'w-10 h-10' }) => (
-  <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" className={`icon-3d-img ${className}`}>
-    <defs>
-      <linearGradient id="tsBrGrad" x1="8" y1="6" x2="40" y2="43" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#4ADE80" />
-        <stop offset="55%" stopColor="#0EA5E9" />
-        <stop offset="100%" stopColor="#1D4ED8" />
-      </linearGradient>
-    </defs>
-    <path
-      d="M19 6.5L30.5 9L39.5 16L41.5 25L35 33.5L28 43L21.5 39L17.5 31L9.5 24L12 14.5L19 6.5Z"
-      fill="url(#tsBrGrad)"
-      stroke="#BAE6FD"
-      strokeWidth="1.6"
-      strokeLinejoin="round"
-    />
-    <circle cx="26" cy="22" r="4" fill="#FACC15" stroke="#08142C" strokeWidth="1.5" />
-    <circle cx="26" cy="22" r="7.5" stroke="#FEF08A" strokeOpacity="0.45" strokeWidth="1.4" />
-  </svg>
+export const Icon3DTrustBrazil: React.FC<IconProps> = memo(({ className = 'w-11 h-11 md:w-12 md:h-12' }) => (
+  <TrustRealistaIcon
+    src="/assets/icons3d-realista/trust-brazil.webp"
+    className={className}
+    fallback={<Globe className={className} />}
+  />
 ));
-
 Icon3DTrustBrazil.displayName = 'Icon3DTrustBrazil';
+

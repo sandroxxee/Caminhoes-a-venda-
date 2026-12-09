@@ -148,7 +148,7 @@ export const AdminAnunciosPage: React.FC = () => {
       <AdminBackHeader
         title="Todos os Anúncios do Portal"
         subtitle="Gerencie criação, edição, destaques, selo de cadastro conferido, status e exclusão de anúncios"
-        icon={<Icon3DCaminhoes className="w-14 h-12" />}
+        icon={<Icon3DCaminhoes className="w-14 h-14" />}
       />
 
       {/* Primary Database Persistence Status Strip (Supabase primary + local server fallback) */}
@@ -575,7 +575,7 @@ export const AdminUsuariosPage: React.FC = () => {
       <AdminBackHeader
         title="Gestão de Usuários e Permissões"
         subtitle="Gerencie perfis de acesso (Comprador, Vendedor, Revenda, Admin), selo VIP e bloqueios"
-        icon={<Icon3DUsers className="w-13 h-13" />}
+        icon={<Icon3DUsers className="w-14 h-14" />}
       />
 
       <div className="bg-white dark:bg-[#0b162f] p-4 rounded-2xl border border-slate-200 dark:border-blue-500/25 flex flex-col sm:flex-row items-center justify-between gap-3">
@@ -693,7 +693,7 @@ export const AdminMetricasPage: React.FC = () => {
       <AdminBackHeader
         title="Métricas Reais da Plataforma"
         subtitle="Indicadores calculados em tempo real a partir dos anúncios cadastrados, visualizações e cliques no WhatsApp"
-        icon={<Icon3DChart className="w-13 h-13" />}
+        icon={<Icon3DChart className="w-14 h-14" />}
       />
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-5">
@@ -765,7 +765,7 @@ export const AdminAparenciaPage: React.FC = () => {
       <AdminBackHeader
         title="Editor de Aparência, Capa & Pacotes de Ícones"
         subtitle="Troque a foto de capa da Home, instale novos pacotes de ícones, personalize ícones individuais e exporte o Kit White-Label"
-        icon={<Icon3DAppearance className="w-13 h-13" />}
+        icon={<Icon3DAppearance className="w-14 h-14" />}
       />
 
       <AdminWhiteLabelKitCard />
@@ -786,7 +786,7 @@ export const AdminSegurancaPage: React.FC = () => {
       <AdminBackHeader
         title="Segurança & Logs de Auditoria"
         subtitle="Histórico de ações administrativas, aprovações, permissões e edições do sistema"
-        icon={<Icon3DLock className="w-13 h-13" />}
+        icon={<Icon3DLock className="w-14 h-14" />}
       />
 
       <div className="bg-white dark:bg-[#0b162f] rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm overflow-hidden">

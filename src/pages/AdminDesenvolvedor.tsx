@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { ArrowLeft, CheckCircle2, Server, Zap, ShieldCheck, Globe, Clock, RefreshCw, AlertTriangle, Share2 } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Server, Zap, ShieldCheck, Globe, Clock, RefreshCw, AlertTriangle, Share2, HardDrive } from 'lucide-react';
 import { Icon3DTerminal } from '../components/Icons3D';
 import { SupabaseProfileImporter } from '../components/SupabaseProfileImporter';
 import { GeminiErrorDiagnosticPanel } from '../components/GeminiErrorDiagnosticPanel';
+import { BrowserCacheCleanupModal } from '../components/BrowserCacheCleanupModal';
 import { fetchGeminiDiagnostics } from '../services/geminiService';
 import { getServerAuthHeaders } from '../services/authService';
 import type { GeminiBackendErrorDiagnostic } from '../utils/videoDebugLogger';
@@ -16,6 +17,7 @@ export const AdminDesenvolvedor: React.FC = () => {
   const [readinessError, setReadinessError] = useState<string | null>(null);
   const [geminiErrors, setGeminiErrors] = useState<GeminiBackendErrorDiagnostic[]>([]);
   const [loadingDiagnostics, setLoadingDiagnostics] = useState(false);
+  const [showCleanupModal, setShowCleanupModal] = useState(false);
 
   const fetchReadiness = async () => {
     setLoadingReadiness(true);
@@ -60,10 +62,10 @@ export const AdminDesenvolvedor: React.FC = () => {
 
   return (
     <div className="site-container py-8 space-y-8">
-      <div className="flex justify-between items-center bg-white dark:bg-[#0b162f] p-6 rounded-3xl shadow-sm border border-slate-200 dark:border-blue-500/25">
+      <div className="flex flex-wrap justify-between items-center gap-4 bg-white dark:bg-[#0b162f] p-6 rounded-3xl shadow-sm border border-slate-200 dark:border-blue-500/25">
         <div className="flex items-center gap-4">
-          <div className="w-14 h-14 flex items-center justify-center shrink-0">
-            <Icon3DTerminal className="w-13 h-13" />
+          <div className="icon-3d-stage w-14 h-14 shrink-0">
+            <Icon3DTerminal className="w-14 h-14" />
           </div>
           <div>
             <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white text-crisp">
@@ -72,6 +74,15 @@ export const AdminDesenvolvedor: React.FC = () => {
             <p className="text-[13px] text-slate-600 dark:text-slate-300 font-medium">Status das rotas Express, prontidão para publicação (Go-Live), importação Supabase e Gemini server-side</p>
           </div>
         </div>
+        <button
+          type="button"
+          data-testid="admin-dev-open-cache-cleanup-btn"
+          onClick={() => setShowCleanupModal(true)}
+          className="btn-ui btn-ui-secondary shrink-0"
+        >
+          <HardDrive className="w-4 h-4 text-[#1d4ed8] dark:text-[#38bdf8]" />
+          <span>Limpar Cache e Memória</span>
+        </button>
       </div>
 
       {/* Checklist de Virada: Desenvolvimento (AI Studio) -> Produção (Go-Live) */}
@@ -322,6 +333,17 @@ export const AdminDesenvolvedor: React.FC = () => {
           </div>
         )}
       </div>
+      {showCleanupModal && (
+        <BrowserCacheCleanupModal
+          onClose={() => setShowCleanupModal(false)}
+          onCleanupComplete={(report) =>
+            showToast(
+              `Cache limpo: ${report.deletedIndexedDbNames.length} IndexedDB e ${report.removedLocalStorageKeys.length} chave(s) removidas.`,
+              'success'
+            )
+          }
+        />
+      )}
     </div>
   );
 };

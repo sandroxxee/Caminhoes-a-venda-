@@ -1,4 +1,5 @@
 import type { HeaderIconKey } from './headerNavConfig';
+import type { MobileNavIconKey } from './mobileNavigation';
 import {
   SITE_ICON_DEFINITIONS,
   type SiteIconDefinition,
@@ -212,10 +213,12 @@ export function resolveRouteIconKey(route?: string | null): SiteIconKey {
   if (path === '/painel/favoritos') return 'favoritos';
   if (path === '/painel/mensagens') return 'chat';
   if (path === '/painel/divulgacao' || path === '/admin/divulgacao') return 'megafone';
-  if (path === '/painel/estudio-ia' || path === '/painel/artes' || path === '/admin/assistente') return 'ia';
-  if (path === '/estudio-video' || path === '/admin/guia-video') return 'video';
+  if (path === '/painel/artes') return 'artes';
+  if (path === '/painel/estudio-ia' || path === '/admin/assistente') return 'ia';
+  if (path === '/estudio-video') return 'video';
+  if (path === '/admin/guia-video') return 'guia-video';
   if (path === '/painel' && abaParam === 'notificacoes') return 'notificacoes';
-  if (path === '/painel') return 'usuario';
+  if (path === '/painel') return 'painel';
 
   // Admin specialized modules (each with its own dedicated semantic icon)
   if (path === '/admin/pendentes') return 'moderacao';
@@ -223,6 +226,7 @@ export function resolveRouteIconKey(route?: string | null): SiteIconKey {
   if (path === '/admin/carta-avaliacao') return 'avaliacao';
   if (path === '/admin/proposta-revendas') return 'proposta';
   if (path === '/admin/publicidade') return 'publicidade';
+  if (path === '/admin/seo') return 'seo';
   if (path === '/admin/usuarios') return 'usuarios';
   if (path === '/admin/metricas') return 'metricas';
   if (path === '/admin/aparencia') return 'aparencia';
@@ -237,17 +241,28 @@ const HEADER_TO_SITE_ICON_MAP: Record<HeaderIconKey, SiteIconKey> = {
   home: 'home',
   truck: 'caminhoes',
   store: 'revendas',
-  login: 'usuario',
-  signup: 'usuario',
-  clock: 'moderacao',
+  login: 'entrar',
+  signup: 'cadastro',
+  clock: 'ultimo',
   messages: 'chat',
   notifications: 'notificacoes',
   favorites: 'favoritos',
   admin: 'admin',
-  panel: 'usuario',
+  panel: 'painel',
   publish: 'anunciar',
   plans: 'planos',
   map: 'mapa',
+};
+
+const MOBILE_NAV_TO_SITE_ICON_MAP: Record<MobileNavIconKey, SiteIconKey> = {
+  home: 'home',
+  catalog: 'caminhoes',
+  search: 'busca',
+  publish: 'anunciar',
+  favorites: 'favoritos',
+  admin: 'painel',
+  pending: 'moderacao',
+  account: 'usuario',
 };
 
 /**
@@ -255,6 +270,13 @@ const HEADER_TO_SITE_ICON_MAP: Record<HeaderIconKey, SiteIconKey> = {
  */
 export function resolveHeaderIconToSiteIconKey(headerKey: HeaderIconKey): SiteIconKey {
   return HEADER_TO_SITE_ICON_MAP[headerKey] || 'home';
+}
+
+/**
+ * Connects MobileBottomNav tab keys to the unified portal SiteIconKey catalog.
+ */
+export function resolveMobileNavIconToSiteIconKey(mobileKey: MobileNavIconKey): SiteIconKey {
+  return MOBILE_NAV_TO_SITE_ICON_MAP[mobileKey] || 'home';
 }
 
 /**

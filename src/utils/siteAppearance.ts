@@ -43,11 +43,34 @@ export type SiteIconKey =
   | 'publicidade'
   | 'mapa'
   | 'video'
-  | 'notificacoes';
+  | 'notificacoes'
+  | 'busca'
+  | 'entrar'
+  | 'cadastro'
+  | 'painel'
+  | 'ultimo'
+  | 'tema-dia'
+  | 'tema-noite'
+  | 'cache'
+  | 'contato'
+  | 'sair'
+  | 'seo'
+  | 'guia-video'
+  | 'artes'
+  | 'detail-pdf'
+  | 'detail-financing'
+  | 'detail-insurance'
+  | 'detail-inspection'
+  | 'detail-heart-idle'
+  | 'detail-bell'
+  | 'detail-bell-active'
+  | 'detail-og-card'
+  | 'detail-share'
+  | 'detail-dossier'
+  | 'detail-edit'
+  | 'detail-bookmark';
 
 export type Studio3DVectorKey =
-  | 'carretas'
-  | 'agricola'
   | 'pdfs'
   | 'avaliacao'
   | 'proposta'
@@ -155,7 +178,9 @@ export interface SiteIconDefinition {
   label: string;
   group: 'navegacao' | 'categorias' | 'painel';
   local3dSrc: string;
-  /** When defined, native 3D pack renders the dedicated high-definition transparent studio 3D vector emblem */
+  /** Photorealistic studio 3D transparent WebP asset used by the unified '3d-realista' pack */
+  realista3dSrc: string;
+  /** When defined, legacy '3d-oficial' pack renders the studio 3D vector emblem */
   studio3dVectorKey?: Studio3DVectorKey;
   lucideName:
     | 'Home'
@@ -187,7 +212,26 @@ export interface SiteIconDefinition {
     | 'MapPin'
     | 'Clapperboard'
     | 'Bell'
-    | 'Wheat';
+    | 'BellRing'
+    | 'Wheat'
+    | 'Search'
+    | 'LogIn'
+    | 'UserPlus'
+    | 'LayoutDashboard'
+    | 'Sun'
+    | 'Moon'
+    | 'HardDrive'
+    | 'Phone'
+    | 'LogOut'
+    | 'Globe'
+    | 'Film'
+    | 'Calculator'
+    | 'Shield'
+    | 'FileCheck2'
+    | 'Image'
+    | 'Share2'
+    | 'Edit3'
+    | 'BookmarkCheck';
   iconifyMaps: {
     tabler: string;
     ph: string;
@@ -204,6 +248,7 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     label: 'Início',
     group: 'navegacao',
     local3dSrc: '/assets/icons3d/home.webp',
+    realista3dSrc: '/assets/icons3d-realista/home.webp',
     lucideName: 'Home',
     iconifyMaps: {
       tabler: 'home-2',
@@ -219,6 +264,7 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     label: 'Anunciar',
     group: 'navegacao',
     local3dSrc: '/assets/icons3d/anunciar.webp',
+    realista3dSrc: '/assets/icons3d-realista/anunciar.webp',
     lucideName: 'Megaphone',
     iconifyMaps: {
       tabler: 'speakerphone',
@@ -234,6 +280,7 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     label: 'Favoritos',
     group: 'navegacao',
     local3dSrc: '/assets/icons3d/favoritos.webp',
+    realista3dSrc: '/assets/icons3d-realista/favoritos.webp',
     lucideName: 'Heart',
     iconifyMaps: {
       tabler: 'heart-filled',
@@ -249,6 +296,7 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     label: 'Usuário / Conta',
     group: 'navegacao',
     local3dSrc: '/assets/icons3d/usuario.webp',
+    realista3dSrc: '/assets/icons3d-realista/usuario.webp',
     lucideName: 'User',
     iconifyMaps: {
       tabler: 'user-circle',
@@ -264,6 +312,7 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     label: 'Admin / Escudo',
     group: 'navegacao',
     local3dSrc: '/assets/icons3d/admin.webp',
+    realista3dSrc: '/assets/icons3d-realista/admin.webp',
     lucideName: 'ShieldCheck',
     iconifyMaps: {
       tabler: 'shield-check',
@@ -279,6 +328,7 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     label: 'Divulgação',
     group: 'painel',
     local3dSrc: '/assets/icons3d/megafone.webp',
+    realista3dSrc: '/assets/icons3d-realista/megafone.webp',
     lucideName: 'Megaphone',
     iconifyMaps: {
       tabler: 'broadcast',
@@ -293,7 +343,8 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     key: 'caminhoes',
     label: 'Caminhões',
     group: 'categorias',
-    local3dSrc: '/assets/icons3d/caminhoes.webp',
+    local3dSrc: '/assets/icons3d-realista/caminhoes.webp',
+    realista3dSrc: '/assets/icons3d-realista/caminhoes.webp',
     lucideName: 'Truck',
     iconifyMaps: {
       tabler: 'truck',
@@ -308,8 +359,8 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     key: 'carretas',
     label: 'Carretas / Semirreboques',
     group: 'categorias',
-    local3dSrc: '/assets/icons3d/implementos.webp',
-    studio3dVectorKey: 'carretas',
+    local3dSrc: '/assets/icons3d-realista/carretas.webp',
+    realista3dSrc: '/assets/icons3d-realista/carretas.webp',
     lucideName: 'Container',
     iconifyMaps: {
       tabler: 'truck-delivery',
@@ -324,7 +375,8 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     key: 'implementos',
     label: 'Implementos',
     group: 'categorias',
-    local3dSrc: '/assets/icons3d/implementos.webp',
+    local3dSrc: '/assets/icons3d-realista/implementos.webp',
+    realista3dSrc: '/assets/icons3d-realista/implementos.webp',
     lucideName: 'Container',
     iconifyMaps: {
       tabler: 'truck-loading',
@@ -339,7 +391,8 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     key: 'pecas',
     label: 'Peças',
     group: 'categorias',
-    local3dSrc: '/assets/icons3d/pecas.webp',
+    local3dSrc: '/assets/icons3d-realista/pecas.webp',
+    realista3dSrc: '/assets/icons3d-realista/pecas.webp',
     lucideName: 'Wrench',
     iconifyMaps: {
       tabler: 'settings-cog',
@@ -355,6 +408,7 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     label: 'Serviços',
     group: 'categorias',
     local3dSrc: '/assets/icons3d/servicos.webp',
+    realista3dSrc: '/assets/icons3d-realista/servicos.webp',
     lucideName: 'Hammer',
     iconifyMaps: {
       tabler: 'tool',
@@ -370,6 +424,7 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     label: 'Acessórios',
     group: 'categorias',
     local3dSrc: '/assets/icons3d/acessorios.webp',
+    realista3dSrc: '/assets/icons3d-realista/acessorios.webp',
     lucideName: 'Sparkles',
     iconifyMaps: {
       tabler: 'sparkles',
@@ -384,7 +439,8 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     key: 'maquinas',
     label: 'Máquinas',
     group: 'categorias',
-    local3dSrc: '/assets/icons3d/maquinas.webp',
+    local3dSrc: '/assets/icons3d-realista/maquinas.webp',
+    realista3dSrc: '/assets/icons3d-realista/maquinas.webp',
     lucideName: 'Tractor',
     iconifyMaps: {
       tabler: 'tractor',
@@ -399,8 +455,8 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     key: 'agricola',
     label: 'Agrícola / Tratores',
     group: 'categorias',
-    local3dSrc: '/assets/icons3d/maquinas.webp',
-    studio3dVectorKey: 'agricola',
+    local3dSrc: '/assets/icons3d-realista/agricola.webp',
+    realista3dSrc: '/assets/icons3d-realista/agricola.webp',
     lucideName: 'Wheat',
     iconifyMaps: {
       tabler: 'plant-2',
@@ -415,7 +471,8 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     key: 'onibus',
     label: 'Ônibus',
     group: 'categorias',
-    local3dSrc: '/assets/icons3d/onibus.webp',
+    local3dSrc: '/assets/icons3d-realista/onibus.webp',
+    realista3dSrc: '/assets/icons3d-realista/onibus.webp',
     lucideName: 'Bus',
     iconifyMaps: {
       tabler: 'bus',
@@ -430,7 +487,8 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     key: 'utilitarios',
     label: 'Utilitários',
     group: 'categorias',
-    local3dSrc: '/assets/icons3d/utilitarios.webp',
+    local3dSrc: '/assets/icons3d-realista/utilitarios.webp',
+    realista3dSrc: '/assets/icons3d-realista/utilitarios.webp',
     lucideName: 'Car',
     iconifyMaps: {
       tabler: 'car',
@@ -446,6 +504,7 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     label: 'Moderação / Fila',
     group: 'painel',
     local3dSrc: '/assets/icons3d/moderacao.webp',
+    realista3dSrc: '/assets/icons3d-realista/moderacao.webp',
     lucideName: 'Clock',
     iconifyMaps: {
       tabler: 'clock-check',
@@ -461,6 +520,7 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     label: 'Revendas / Lojas',
     group: 'painel',
     local3dSrc: '/assets/icons3d/revendas.webp',
+    realista3dSrc: '/assets/icons3d-realista/revendas.webp',
     lucideName: 'Store',
     iconifyMaps: {
       tabler: 'building-store',
@@ -476,6 +536,7 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     label: 'Usuários',
     group: 'painel',
     local3dSrc: '/assets/icons3d/usuarios.webp',
+    realista3dSrc: '/assets/icons3d-realista/usuarios.webp',
     lucideName: 'Users',
     iconifyMaps: {
       tabler: 'users',
@@ -491,6 +552,7 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     label: 'Planos & Pagamento',
     group: 'painel',
     local3dSrc: '/assets/icons3d/planos.webp',
+    realista3dSrc: '/assets/icons3d-realista/planos.webp',
     lucideName: 'CreditCard',
     iconifyMaps: {
       tabler: 'credit-card',
@@ -506,6 +568,7 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     label: 'Métricas',
     group: 'painel',
     local3dSrc: '/assets/icons3d/metricas.webp',
+    realista3dSrc: '/assets/icons3d-realista/metricas.webp',
     lucideName: 'BarChart3',
     iconifyMaps: {
       tabler: 'chart-bar',
@@ -521,6 +584,7 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     label: 'Recursos IA',
     group: 'painel',
     local3dSrc: '/assets/icons3d/ia.webp',
+    realista3dSrc: '/assets/icons3d-realista/ia.webp',
     lucideName: 'Sparkles',
     iconifyMaps: {
       tabler: 'wand',
@@ -536,6 +600,7 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     label: 'Aparência',
     group: 'painel',
     local3dSrc: '/assets/icons3d/aparencia.webp',
+    realista3dSrc: '/assets/icons3d-realista/aparencia.webp',
     lucideName: 'Palette',
     iconifyMaps: {
       tabler: 'palette',
@@ -551,6 +616,7 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     label: 'Dev & Sistema',
     group: 'painel',
     local3dSrc: '/assets/icons3d/dev.webp',
+    realista3dSrc: '/assets/icons3d-realista/dev.webp',
     lucideName: 'Terminal',
     iconifyMaps: {
       tabler: 'terminal-2',
@@ -566,6 +632,7 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     label: 'Segurança',
     group: 'painel',
     local3dSrc: '/assets/icons3d/seguranca.webp',
+    realista3dSrc: '/assets/icons3d-realista/seguranca.webp',
     lucideName: 'Lock',
     iconifyMaps: {
       tabler: 'lock-check',
@@ -581,6 +648,7 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     label: 'Mensagens / Chat',
     group: 'painel',
     local3dSrc: '/assets/icons3d/chat.webp',
+    realista3dSrc: '/assets/icons3d-realista/chat.webp',
     lucideName: 'MessageCircle',
     iconifyMaps: {
       tabler: 'messages',
@@ -596,6 +664,7 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     label: 'Central de PDFs',
     group: 'painel',
     local3dSrc: '/assets/icons3d/admin.webp',
+    realista3dSrc: '/assets/icons3d-realista/pdfs.webp',
     studio3dVectorKey: 'pdfs',
     lucideName: 'FileText',
     iconifyMaps: {
@@ -612,6 +681,7 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     label: 'Carta de Avaliação / Laudo',
     group: 'painel',
     local3dSrc: '/assets/icons3d/admin.webp',
+    realista3dSrc: '/assets/icons3d-realista/avaliacao.webp',
     studio3dVectorKey: 'avaliacao',
     lucideName: 'ClipboardCheck',
     iconifyMaps: {
@@ -628,6 +698,7 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     label: 'Proposta Comercial',
     group: 'painel',
     local3dSrc: '/assets/icons3d/planos.webp',
+    realista3dSrc: '/assets/icons3d-realista/proposta.webp',
     studio3dVectorKey: 'proposta',
     lucideName: 'BriefcaseBusiness',
     iconifyMaps: {
@@ -644,6 +715,7 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     label: 'Publicidade & AdSense',
     group: 'painel',
     local3dSrc: '/assets/icons3d/megafone.webp',
+    realista3dSrc: '/assets/icons3d-realista/publicidade.webp',
     studio3dVectorKey: 'publicidade',
     lucideName: 'BadgeDollarSign',
     iconifyMaps: {
@@ -660,6 +732,7 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     label: 'Mapa Regional',
     group: 'navegacao',
     local3dSrc: '/assets/icons3d/home.webp',
+    realista3dSrc: '/assets/icons3d-realista/mapa.webp',
     studio3dVectorKey: 'mapa',
     lucideName: 'MapPin',
     iconifyMaps: {
@@ -676,6 +749,7 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     label: 'Estúdio de Vídeo IA',
     group: 'painel',
     local3dSrc: '/assets/icons3d/ia.webp',
+    realista3dSrc: '/assets/icons3d-realista/video.webp',
     studio3dVectorKey: 'video',
     lucideName: 'Clapperboard',
     iconifyMaps: {
@@ -692,6 +766,7 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
     label: 'Notificações / Alertas',
     group: 'navegacao',
     local3dSrc: '/assets/icons3d/moderacao.webp',
+    realista3dSrc: '/assets/icons3d-realista/notificacoes.webp',
     studio3dVectorKey: 'notificacoes',
     lucideName: 'Bell',
     iconifyMaps: {
@@ -703,11 +778,419 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
       generic: 'bell',
     },
   },
+  busca: {
+    key: 'busca',
+    label: 'Busca Rápida',
+    group: 'navegacao',
+    local3dSrc: '/assets/icons3d-realista/busca.webp',
+    realista3dSrc: '/assets/icons3d-realista/busca.webp',
+    lucideName: 'Search',
+    iconifyMaps: {
+      tabler: 'search',
+      ph: 'magnifying-glass-duotone',
+      solar: 'magnifer-bold-duotone',
+      'fluent-emoji-flat': 'magnifying-glass-tilted-left',
+      'material-symbols': 'search-rounded',
+      generic: 'search',
+    },
+  },
+  entrar: {
+    key: 'entrar',
+    label: 'Entrar na Conta',
+    group: 'navegacao',
+    local3dSrc: '/assets/icons3d-realista/entrar.webp',
+    realista3dSrc: '/assets/icons3d-realista/entrar.webp',
+    lucideName: 'LogIn',
+    iconifyMaps: {
+      tabler: 'login-2',
+      ph: 'sign-in-duotone',
+      solar: 'login-2-bold-duotone',
+      'fluent-emoji-flat': 'key',
+      'material-symbols': 'login-rounded',
+      generic: 'login',
+    },
+  },
+  cadastro: {
+    key: 'cadastro',
+    label: 'Criar Conta',
+    group: 'navegacao',
+    local3dSrc: '/assets/icons3d-realista/cadastro.webp',
+    realista3dSrc: '/assets/icons3d-realista/cadastro.webp',
+    lucideName: 'UserPlus',
+    iconifyMaps: {
+      tabler: 'user-plus',
+      ph: 'user-plus-duotone',
+      solar: 'user-plus-bold-duotone',
+      'fluent-emoji-flat': 'bust-in-silhouette',
+      'material-symbols': 'person-add-rounded',
+      generic: 'user-plus',
+    },
+  },
+  painel: {
+    key: 'painel',
+    label: 'Meu Painel',
+    group: 'navegacao',
+    local3dSrc: '/assets/icons3d-realista/painel.webp',
+    realista3dSrc: '/assets/icons3d-realista/painel.webp',
+    lucideName: 'LayoutDashboard',
+    iconifyMaps: {
+      tabler: 'layout-dashboard',
+      ph: 'squares-four-duotone',
+      solar: 'widget-5-bold-duotone',
+      'fluent-emoji-flat': 'card-index-dividers',
+      'material-symbols': 'dashboard-rounded',
+      generic: 'dashboard',
+    },
+  },
+  ultimo: {
+    key: 'ultimo',
+    label: 'Últimos Anúncios',
+    group: 'navegacao',
+    local3dSrc: '/assets/icons3d-realista/ultimo.webp',
+    realista3dSrc: '/assets/icons3d-realista/ultimo.webp',
+    lucideName: 'Clock',
+    iconifyMaps: {
+      tabler: 'clock-hour-4',
+      ph: 'clock-duotone',
+      solar: 'clock-circle-bold-duotone',
+      'fluent-emoji-flat': 'three-oclock',
+      'material-symbols': 'schedule-rounded',
+      generic: 'clock',
+    },
+  },
+  'tema-dia': {
+    key: 'tema-dia',
+    label: 'Modo Claro',
+    group: 'navegacao',
+    local3dSrc: '/assets/icons3d-realista/tema-dia.webp',
+    realista3dSrc: '/assets/icons3d-realista/tema-dia.webp',
+    lucideName: 'Sun',
+    iconifyMaps: {
+      tabler: 'sun',
+      ph: 'sun-duotone',
+      solar: 'sun-bold-duotone',
+      'fluent-emoji-flat': 'sun',
+      'material-symbols': 'light-mode-rounded',
+      generic: 'sun',
+    },
+  },
+  'tema-noite': {
+    key: 'tema-noite',
+    label: 'Modo Escuro',
+    group: 'navegacao',
+    local3dSrc: '/assets/icons3d-realista/tema-noite.webp',
+    realista3dSrc: '/assets/icons3d-realista/tema-noite.webp',
+    lucideName: 'Moon',
+    iconifyMaps: {
+      tabler: 'moon-stars',
+      ph: 'moon-stars-duotone',
+      solar: 'moon-stars-bold-duotone',
+      'fluent-emoji-flat': 'crescent-moon',
+      'material-symbols': 'dark-mode-rounded',
+      generic: 'moon',
+    },
+  },
+  cache: {
+    key: 'cache',
+    label: 'Limpar Cache',
+    group: 'navegacao',
+    local3dSrc: '/assets/icons3d-realista/cache.webp',
+    realista3dSrc: '/assets/icons3d-realista/cache.webp',
+    lucideName: 'HardDrive',
+    iconifyMaps: {
+      tabler: 'database-cog',
+      ph: 'hard-drive-duotone',
+      solar: 'server-square-bold-duotone',
+      'fluent-emoji-flat': 'floppy-disk',
+      'material-symbols': 'storage-rounded',
+      generic: 'hard-drive',
+    },
+  },
+  contato: {
+    key: 'contato',
+    label: 'Contato / Telefone',
+    group: 'navegacao',
+    local3dSrc: '/assets/icons3d-realista/contato.webp',
+    realista3dSrc: '/assets/icons3d-realista/contato.webp',
+    lucideName: 'Phone',
+    iconifyMaps: {
+      tabler: 'phone-call',
+      ph: 'phone-call-duotone',
+      solar: 'phone-calling-bold-duotone',
+      'fluent-emoji-flat': 'telephone-receiver',
+      'material-symbols': 'call-rounded',
+      generic: 'phone',
+    },
+  },
+  sair: {
+    key: 'sair',
+    label: 'Sair da Conta',
+    group: 'navegacao',
+    local3dSrc: '/assets/icons3d-realista/sair.webp',
+    realista3dSrc: '/assets/icons3d-realista/sair.webp',
+    lucideName: 'LogOut',
+    iconifyMaps: {
+      tabler: 'logout-2',
+      ph: 'sign-out-duotone',
+      solar: 'logout-2-bold-duotone',
+      'fluent-emoji-flat': 'door',
+      'material-symbols': 'logout-rounded',
+      generic: 'logout',
+    },
+  },
+  seo: {
+    key: 'seo',
+    label: 'Google SEO',
+    group: 'painel',
+    local3dSrc: '/assets/icons3d-realista/seo.webp',
+    realista3dSrc: '/assets/icons3d-realista/seo.webp',
+    lucideName: 'Globe',
+    iconifyMaps: {
+      tabler: 'world-search',
+      ph: 'globe-hemisphere-west-duotone',
+      solar: 'global-bold-duotone',
+      'fluent-emoji-flat': 'globe-showing-americas',
+      'material-symbols': 'public-rounded',
+      generic: 'globe',
+    },
+  },
+  'guia-video': {
+    key: 'guia-video',
+    label: 'Guia Renderizador Vídeo',
+    group: 'painel',
+    local3dSrc: '/assets/icons3d-realista/guia-video.webp',
+    realista3dSrc: '/assets/icons3d-realista/guia-video.webp',
+    lucideName: 'Film',
+    iconifyMaps: {
+      tabler: 'movie',
+      ph: 'film-strip-duotone',
+      solar: 'video-library-bold-duotone',
+      'fluent-emoji-flat': 'film-frames',
+      'material-symbols': 'video-file-rounded',
+      generic: 'film',
+    },
+  },
+  artes: {
+    key: 'artes',
+    label: 'Estúdio de Artes',
+    group: 'painel',
+    local3dSrc: '/assets/icons3d-realista/artes.webp',
+    realista3dSrc: '/assets/icons3d-realista/artes.webp',
+    lucideName: 'Palette',
+    iconifyMaps: {
+      tabler: 'brush',
+      ph: 'paint-brush-duotone',
+      solar: 'pallete-2-bold-duotone',
+      'fluent-emoji-flat': 'framed-picture',
+      'material-symbols': 'brush-rounded',
+      generic: 'palette',
+    },
+  },
+  'detail-pdf': {
+    key: 'detail-pdf',
+    label: 'Ficha Técnica PDF',
+    group: 'painel',
+    local3dSrc: '/assets/icons3d/detail-pdf.webp',
+    realista3dSrc: '/assets/icons3d-realista/detail-pdf.webp',
+    lucideName: 'FileText',
+    iconifyMaps: {
+      tabler: 'file-type-pdf',
+      ph: 'file-pdf-duotone',
+      solar: 'document-text-bold-duotone',
+      'fluent-emoji-flat': 'page-facing-up',
+      'material-symbols': 'picture-as-pdf-rounded',
+      generic: 'file-text',
+    },
+  },
+  'detail-financing': {
+    key: 'detail-financing',
+    label: 'Simular Financiamento',
+    group: 'painel',
+    local3dSrc: '/assets/icons3d/detail-financing.webp',
+    realista3dSrc: '/assets/icons3d-realista/detail-financing.webp',
+    lucideName: 'Calculator',
+    iconifyMaps: {
+      tabler: 'calculator',
+      ph: 'calculator-duotone',
+      solar: 'calculator-bold-duotone',
+      'fluent-emoji-flat': 'abacus',
+      'material-symbols': 'calculate-rounded',
+      generic: 'calculator',
+    },
+  },
+  'detail-insurance': {
+    key: 'detail-insurance',
+    label: 'Seguro & Rastreador',
+    group: 'painel',
+    local3dSrc: '/assets/icons3d/detail-insurance.webp',
+    realista3dSrc: '/assets/icons3d-realista/detail-insurance.webp',
+    lucideName: 'Shield',
+    iconifyMaps: {
+      tabler: 'shield-lock',
+      ph: 'shield-plus-duotone',
+      solar: 'shield-check-bold-duotone',
+      'fluent-emoji-flat': 'shield',
+      'material-symbols': 'health-and-safety-rounded',
+      generic: 'shield',
+    },
+  },
+  'detail-inspection': {
+    key: 'detail-inspection',
+    label: 'Laudo & Procedência',
+    group: 'painel',
+    local3dSrc: '/assets/icons3d/detail-inspection.webp',
+    realista3dSrc: '/assets/icons3d-realista/detail-inspection.webp',
+    lucideName: 'FileCheck2',
+    iconifyMaps: {
+      tabler: 'file-check',
+      ph: 'file-magnifying-glass-duotone',
+      solar: 'document-add-bold-duotone',
+      'fluent-emoji-flat': 'check-mark-button',
+      'material-symbols': 'fact-check-rounded',
+      generic: 'file-check',
+    },
+  },
+  'detail-heart-idle': {
+    key: 'detail-heart-idle',
+    label: 'Favoritar (Inativo)',
+    group: 'navegacao',
+    local3dSrc: '/assets/icons3d/detail-heart-idle.webp',
+    realista3dSrc: '/assets/icons3d-realista/detail-heart-idle.webp',
+    lucideName: 'Heart',
+    iconifyMaps: {
+      tabler: 'heart',
+      ph: 'heart-duotone',
+      solar: 'heart-bold-duotone',
+      'fluent-emoji-flat': 'white-heart',
+      'material-symbols': 'favorite-border-rounded',
+      generic: 'heart',
+    },
+  },
+  'detail-bell': {
+    key: 'detail-bell',
+    label: 'Monitorar Preço',
+    group: 'navegacao',
+    local3dSrc: '/assets/icons3d/detail-bell.webp',
+    realista3dSrc: '/assets/icons3d-realista/detail-bell.webp',
+    lucideName: 'Bell',
+    iconifyMaps: {
+      tabler: 'bell',
+      ph: 'bell-duotone',
+      solar: 'bell-bold-duotone',
+      'fluent-emoji-flat': 'bell',
+      'material-symbols': 'notifications-rounded',
+      generic: 'bell',
+    },
+  },
+  'detail-bell-active': {
+    key: 'detail-bell-active',
+    label: 'Monitorando Preço',
+    group: 'navegacao',
+    local3dSrc: '/assets/icons3d/detail-bell-active.webp',
+    realista3dSrc: '/assets/icons3d-realista/detail-bell-active.webp',
+    lucideName: 'BellRing',
+    iconifyMaps: {
+      tabler: 'bell-ringing',
+      ph: 'bell-ringing-duotone',
+      solar: 'bell-bing-bold-duotone',
+      'fluent-emoji-flat': 'bell',
+      'material-symbols': 'notifications-active-rounded',
+      generic: 'bell',
+    },
+  },
+  'detail-og-card': {
+    key: 'detail-og-card',
+    label: 'Cartão OG Social',
+    group: 'painel',
+    local3dSrc: '/assets/icons3d/detail-og-card.webp',
+    realista3dSrc: '/assets/icons3d-realista/detail-og-card.webp',
+    lucideName: 'Image',
+    iconifyMaps: {
+      tabler: 'photo-share',
+      ph: 'image-square-duotone',
+      solar: 'gallery-wide-bold-duotone',
+      'fluent-emoji-flat': 'framed-picture',
+      'material-symbols': 'image-rounded',
+      generic: 'image',
+    },
+  },
+  'detail-share': {
+    key: 'detail-share',
+    label: 'Compartilhar Anúncio',
+    group: 'navegacao',
+    local3dSrc: '/assets/icons3d/detail-share.webp',
+    realista3dSrc: '/assets/icons3d-realista/detail-share.webp',
+    lucideName: 'Share2',
+    iconifyMaps: {
+      tabler: 'share',
+      ph: 'share-network-duotone',
+      solar: 'share-bold-duotone',
+      'fluent-emoji-flat': 'link',
+      'material-symbols': 'share-rounded',
+      generic: 'share',
+    },
+  },
+  'detail-dossier': {
+    key: 'detail-dossier',
+    label: 'Gerar Dossiê Visual',
+    group: 'painel',
+    local3dSrc: '/assets/icons3d/detail-dossier.webp',
+    realista3dSrc: '/assets/icons3d-realista/detail-dossier.webp',
+    lucideName: 'ClipboardCheck',
+    iconifyMaps: {
+      tabler: 'folder-check',
+      ph: 'folder-open-duotone',
+      solar: 'folder-with-files-bold-duotone',
+      'fluent-emoji-flat': 'file-folder',
+      'material-symbols': 'folder-open-rounded',
+      generic: 'folder',
+    },
+  },
+  'detail-edit': {
+    key: 'detail-edit',
+    label: 'Editar Anúncio',
+    group: 'painel',
+    local3dSrc: '/assets/icons3d/detail-edit.webp',
+    realista3dSrc: '/assets/icons3d-realista/detail-edit.webp',
+    lucideName: 'Edit3',
+    iconifyMaps: {
+      tabler: 'edit',
+      ph: 'pencil-simple-duotone',
+      solar: 'pen-new-square-bold-duotone',
+      'fluent-emoji-flat': 'pencil',
+      'material-symbols': 'edit-square-rounded',
+      generic: 'edit',
+    },
+  },
+  'detail-bookmark': {
+    key: 'detail-bookmark',
+    label: 'Marcar Reservado',
+    group: 'painel',
+    local3dSrc: '/assets/icons3d/detail-bookmark.webp',
+    realista3dSrc: '/assets/icons3d-realista/detail-bookmark.webp',
+    lucideName: 'BookmarkCheck',
+    iconifyMaps: {
+      tabler: 'bookmark-check',
+      ph: 'bookmark-simple-duotone',
+      solar: 'bookmark-opened-bold-duotone',
+      'fluent-emoji-flat': 'bookmark',
+      'material-symbols': 'bookmark-added-rounded',
+      generic: 'bookmark',
+    },
+  },
 };
 
 export const ALL_SITE_ICON_KEYS = Object.keys(SITE_ICON_DEFINITIONS) as SiteIconKey[];
 
 export const DEFAULT_INSTALLED_ICON_PACKS: InstalledIconPack[] = [
+  {
+    id: '3d-realista',
+    name: '3D Realista Unificado (Padrão)',
+    description: 'Pacote 3D fotorrealista de estúdio unificado em todo o portal — objetos soltos sem moldura (100% offline).',
+    source: 'builtin-3d',
+    multicolor: true,
+    builtin: true,
+  },
   {
     id: '3d-oficial',
     name: '3D Oficial Caminhões',
@@ -783,7 +1266,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   heroImageUrl: '/src/assets/images/hero_actros_highway_1794670548233.jpg',
   heroImagePosition: 'right',
   heroOverlayOpacity: 82,
-  activeIconPackId: '3d-oficial',
+  activeIconPackId: '3d-realista',
   installedIconPacks: DEFAULT_INSTALLED_ICON_PACKS,
   iconColorMode: 'brand',
   customIconOverrides: {},
@@ -1104,7 +1587,7 @@ export function validateSiteSettingsInput(
 
   const activeIconPackId = installedIconPacks.some((p) => p.id === requestedPackId)
     ? requestedPackId
-    : '3d-oficial';
+    : '3d-realista';
 
   const customIconOverrides: Partial<Record<SiteIconKey, string>> = {};
   if (input.customIconOverrides && typeof input.customIconOverrides === 'object') {
@@ -1187,7 +1670,11 @@ export function resolveIconRenderSpec(
   settings: SiteSettings
 ): IconRenderSpec {
   const def = SITE_ICON_DEFINITIONS[iconKey];
-  const fallbackSrc = def.local3dSrc;
+  const activePack =
+    settings.installedIconPacks.find((p) => p.id === settings.activeIconPackId) ||
+    DEFAULT_INSTALLED_ICON_PACKS[0];
+  const isUnifiedRealistaPack = activePack.id === '3d-realista';
+  const fallbackSrc = isUnifiedRealistaPack ? def.realista3dSrc : def.local3dSrc;
 
   // 1. Per-slot custom icon override always wins
   const customUrl = settings.customIconOverrides?.[iconKey];
@@ -1196,17 +1683,20 @@ export function resolveIconRenderSpec(
       kind: 'custom-image',
       src: customUrl,
       fallbackSrc,
-      studio3dVectorKey: def.studio3dVectorKey,
+      studio3dVectorKey: isUnifiedRealistaPack ? undefined : def.studio3dVectorKey,
       lucideName: def.lucideName,
     };
   }
 
-  const activePack =
-    settings.installedIconPacks.find((p) => p.id === settings.activeIconPackId) ||
-    DEFAULT_INSTALLED_ICON_PACKS[0];
-
-  // 2. Built-in 3D local pack (dedicated studio 3D vector for new keys, local WebP for existing 24 keys)
+  // 2. Built-in 3D local pack
   if (activePack.source === 'builtin-3d') {
+    if (isUnifiedRealistaPack) {
+      return {
+        kind: '3d-local',
+        src: def.realista3dSrc,
+        lucideName: def.lucideName,
+      };
+    }
     if (def.studio3dVectorKey) {
       return {
         kind: '3d-studio-svg',

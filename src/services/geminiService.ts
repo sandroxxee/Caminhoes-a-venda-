@@ -40,8 +40,9 @@ import type {
 
 export interface GenerateImageOptions {
   prompt: string;
-  aspectRatio?: '1:1' | '16:9' | '4:3' | '3:4' | '9:16';
-  model?: 'gemini-3.1-flash-lite-image' | 'gemini-nano-banana-2.1' | 'gemini-3-pro-image';
+  aspectRatio?: '1:1' | '16:9' | '4:3' | '4:5' | '3:4' | '9:16';
+  model?: 'gemini-3.1-flash-lite-image' | 'gemini-nano-banana-3' | 'gemini-3-pro-image';
+  sourceImageDataUrl?: string;
 }
 
 export interface GenerateImageResult {
@@ -49,7 +50,8 @@ export interface GenerateImageResult {
   text?: string;
   model?: string;
   error?: string;
-  diagnostic?: GeminiBackendErrorDiagnostic;
+  requiresApiKey?: boolean;
+  diagnostic?: GeminiBackendErrorDiagnostic | null;
 }
 
 export async function generateTruckDescription(promptText: string): Promise<string> {
@@ -203,10 +205,12 @@ export async function generateVehicleImage(options: GenerateImageOptions): Promi
       headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify(options),
     });
-    const data = await response.json();
+    const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       return {
-        error: data.error || 'Não foi possível gerar a imagem.',
+        error: data?.error || `Não foi possível gerar a imagem (HTTP ${response.status}).`,
+        requiresApiKey: Boolean(data?.requiresApiKey),
+        diagnostic: data?.diagnostic || null,
       };
     }
     return {
@@ -218,6 +222,7 @@ export async function generateVehicleImage(options: GenerateImageOptions): Promi
     console.error('Erro ao gerar imagem com Gemini:', error);
     return {
       error: error?.message || 'Erro de conexão ao gerar imagem.',
+      diagnostic: null,
     };
   }
 }

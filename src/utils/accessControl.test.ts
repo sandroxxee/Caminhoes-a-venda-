@@ -11,7 +11,6 @@ import {
   validateRegistrationPayload,
   validateProfileUpdatePayload,
   needsSellerOnboarding,
-  validateSellerActivationRequirements,
   resolvePartnerStoreIdForUser,
   syncPartnerStoreForUser,
 } from './accessControl';
@@ -27,7 +26,7 @@ const makeUser = (role: UserProfile['role']): UserProfile => ({
   updated_at: '2026-01-01T00:00:00Z',
 });
 
-test('getRolePermissions strictly differentiates Visitante, Comprador, Vendedor, Revenda and Admin', () => {
+test('getRolePermissions unifies all non-admin logged-in accounts while strictly isolating Visitante and Admin', () => {
   const visitor = getRolePermissions(null, 'comprador');
   assert.equal(visitor.mode, 'visitante');
   assert.equal(visitor.isAuthenticated, false);
@@ -39,47 +38,36 @@ test('getRolePermissions strictly differentiates Visitante, Comprador, Vendedor,
   assert.equal(visitor.canAccessAdmin, false);
   assert.equal(visitor.headerCtaRoute, '/cadastro');
 
-  const buyer = getRolePermissions(makeUser('comprador'), 'comprador');
-  assert.equal(buyer.isAuthenticated, true);
-  assert.equal(buyer.canAccessPanel, true);
-  assert.equal(buyer.canUseFavorites, true);
-  assert.equal(buyer.canUseChat, true);
-  assert.equal(buyer.canSimulateFinancing, true);
-  assert.equal(buyer.canDownloadPdfReports, true);
-  assert.equal(buyer.canUseMarketingTools, false);
-  assert.equal(buyer.canPublishListings, false);
-  assert.equal(buyer.canManageAdsPanel, false);
-  assert.equal(buyer.canIssueSalesDocuments, false);
-  assert.equal(buyer.canAccessAdmin, false);
-
-  const seller = getRolePermissions(makeUser('vendedor'), 'vendedor');
-  assert.equal(seller.canPublishListings, true);
-  assert.equal(seller.canManageAdsPanel, false);
-  assert.equal(seller.canIssueSalesDocuments, true);
-  assert.equal(seller.canDownloadPdfReports, true);
-  assert.equal(seller.canUseMarketingTools, true);
-  assert.equal(seller.canManageCompanyStorefront, false);
-  assert.equal(seller.canAccessAdmin, false);
-
-  const dealer = getRolePermissions(makeUser('revenda'), 'revenda');
-  assert.equal(dealer.canPublishListings, true);
-  assert.equal(dealer.canManageAdsPanel, true);
-  assert.equal(dealer.canIssueSalesDocuments, true);
-  assert.equal(dealer.canDownloadPdfReports, true);
-  assert.equal(dealer.canUseMarketingTools, true);
-  assert.equal(dealer.canManageCompanyStorefront, true);
-  assert.equal(dealer.canAccessAdmin, false);
+  for (const standardRole of ['comprador', 'vendedor', 'revenda'] as const) {
+    const perms = getRolePermissions(makeUser(standardRole), standardRole);
+    assert.equal(perms.isAuthenticated, true);
+    assert.equal(perms.canAccessPanel, true);
+    assert.equal(perms.canUseFavorites, true);
+    assert.equal(perms.canUseChat, true);
+    assert.equal(perms.canSimulateFinancing, true);
+    assert.equal(perms.canPublishListings, true);
+    assert.equal(perms.canManageOwnListings, true);
+    assert.equal(perms.canManageAdsPanel, true);
+    assert.equal(perms.canIssueSalesDocuments, true);
+    assert.equal(perms.canDownloadPdfReports, true);
+    assert.equal(perms.canUseMarketingTools, true);
+    assert.equal(perms.canManageCompanyStorefront, true);
+    assert.equal(perms.canAccessAdmin, false);
+    assert.equal(perms.canUseSupabaseAdminTools, false);
+    assert.equal(perms.headerCtaLabel, 'Anunciar');
+    assert.equal(perms.headerCtaRoute, '/anunciar');
+  }
 
   const admin = getRolePermissions(makeUser('admin'), 'admin');
   assert.equal(admin.canAccessAdmin, true);
-  assert.equal(admin.canManageAdsPanel, false);
+  assert.equal(admin.canManageAdsPanel, true);
   assert.equal(admin.canUseSupabaseAdminTools, true);
   assert.equal(admin.canIssueSalesDocuments, true);
   assert.equal(admin.canDownloadPdfReports, true);
   assert.equal(admin.canUseMarketingTools, true);
 });
 
-test('checkRouteAccess redirects unauthenticated and non-revenda users from /painel/anuncios to /login', () => {
+test('checkRouteAccess redirects only unauthenticated or inactive users from /painel/anuncios to /login', () => {
   const visitorAds = checkRouteAccess('/painel/anuncios', null, 'comprador');
   assert.equal(visitorAds.allowed, false);
   if (!visitorAds.allowed) {
@@ -88,21 +76,13 @@ test('checkRouteAccess redirects unauthenticated and non-revenda users from /pai
     assert.equal(visitorAds.redirectTo, '/login?redirect=%2Fpainel%2Fanuncios&reason=unauthenticated');
   }
 
-  for (const nonRevendaRole of ['comprador', 'vendedor', 'admin'] as const) {
-    const res = checkRouteAccess('/painel/anuncios', makeUser(nonRevendaRole), nonRevendaRole);
-    assert.equal(res.allowed, false);
-    if (!res.allowed) {
-      assert.equal(res.reason, 'forbidden_role');
-      assert.equal(res.redirectReason, 'revenda_required');
-      assert.equal(res.redirectTo, '/login?redirect=%2Fpainel%2Fanuncios&reason=revenda_required');
-    }
+  for (const activeRole of ['comprador', 'vendedor', 'revenda', 'admin'] as const) {
+    const res = checkRouteAccess('/painel/anuncios', makeUser(activeRole), activeRole);
+    assert.equal(res.allowed, true);
   }
 
-  const inactiveRevenda = { ...makeUser('revenda'), ativo: false };
-  assert.equal(canAccessAdsManagementPanel(inactiveRevenda, 'revenda'), false);
-
-  const activeRevenda = checkRouteAccess('/painel/anuncios', makeUser('revenda'), 'revenda');
-  assert.equal(activeRevenda.allowed, true);
+  const inactiveUser = { ...makeUser('vendedor'), ativo: false };
+  assert.equal(canAccessAdsManagementPanel(inactiveUser, 'vendedor'), false);
 });
 
 test('sanitizeInternalRedirect allows safe relative routes and blocks open redirects', () => {
@@ -113,21 +93,21 @@ test('sanitizeInternalRedirect allows safe relative routes and blocks open redir
   assert.equal(sanitizeInternalRedirect('javascript:alert(1)'), null);
 });
 
-test('checkRouteAccess blocks unauthenticated users from /painel, /anunciar and /admin', () => {
+test('checkRouteAccess blocks visitors from /painel and /anunciar, allows any logged-in account to publish, and restricts /admin to admin only', () => {
   const panelVisitor = checkRouteAccess('/painel', null, 'comprador');
   assert.equal(panelVisitor.allowed, false);
   if (!panelVisitor.allowed) assert.equal(panelVisitor.reason, 'unauthenticated');
 
-  const publishBuyer = checkRouteAccess('/anunciar', makeUser('comprador'), 'comprador');
-  assert.equal(publishBuyer.allowed, false);
-  if (!publishBuyer.allowed) assert.equal(publishBuyer.reason, 'forbidden_role');
+  const publishVisitor = checkRouteAccess('/anunciar', null, 'comprador');
+  assert.equal(publishVisitor.allowed, false);
+  if (!publishVisitor.allowed) assert.equal(publishVisitor.reason, 'unauthenticated');
 
-  const adminSeller = checkRouteAccess('/admin', makeUser('vendedor'), 'vendedor');
-  assert.equal(adminSeller.allowed, false);
-  if (!adminSeller.allowed) assert.equal(adminSeller.reason, 'forbidden_role');
-
-  const publishSeller = checkRouteAccess('/anunciar', makeUser('vendedor'), 'vendedor');
-  assert.equal(publishSeller.allowed, true);
+  for (const role of ['comprador', 'vendedor', 'revenda'] as const) {
+    assert.equal(checkRouteAccess('/anunciar', makeUser(role), role).allowed, true);
+    const adminAttempt = checkRouteAccess('/admin', makeUser(role), role);
+    assert.equal(adminAttempt.allowed, false);
+    if (!adminAttempt.allowed) assert.equal(adminAttempt.reason, 'forbidden_role');
+  }
 
   const adminUser = checkRouteAccess('/admin/usuarios', makeUser('admin'), 'admin');
   assert.equal(adminUser.allowed, true);
@@ -156,7 +136,7 @@ test('sanitizeSocialUrl normalizes handles/domains and blocks javascript/data/lo
   assert.equal(sanitizeSocialUrl('http://127.0.0.1/admin', 'empresa').ok, false);
 });
 
-test('validateRegistrationPayload blocks admin self-registration and validates revenda social links', () => {
+test('validateRegistrationPayload blocks admin self-registration and supports unified signup with optional fields', () => {
   const adminAttempt = validateRegistrationPayload({
     nome: 'Tentativa Admin',
     email: 'hacker@teste.com',
@@ -166,22 +146,24 @@ test('validateRegistrationPayload blocks admin self-registration and validates r
   });
   assert.equal(adminAttempt.ok, false);
 
-  const revendaMissingCompany = validateRegistrationPayload({
-    nome: 'João Revenda',
-    email: 'joao@revenda.com',
-    telefone: '(41) 99988-7766',
+  const quickUnified = validateRegistrationPayload({
+    nome: 'Carlos Silva',
+    email: 'CARLOS@Exemplo.com.br',
     senha: 'password123',
-    role: 'revenda',
   });
-  assert.equal(revendaMissingCompany.ok, false);
+  assert.equal(quickUnified.ok, true);
+  if (quickUnified.ok) {
+    assert.equal(quickUnified.value.email, 'carlos@exemplo.com.br');
+    assert.equal(quickUnified.value.role, 'vendedor');
+    assert.equal(quickUnified.value.telefone, '');
+  }
 
-  const validRevenda = validateRegistrationPayload({
+  const withCompany = validateRegistrationPayload({
     nome: 'João Revenda',
     email: 'JOAO@Revenda.com.br',
     telefone: '(41) 99988-7766',
     whatsapp: '(41) 99988-7766',
     senha: 'password123',
-    role: 'revenda',
     empresa_nome: 'Sul Pesados Ltda',
     empresa_url: 'sulpesados.com.br',
     facebook_url: 'facebook.com/sulpesados',
@@ -189,18 +171,18 @@ test('validateRegistrationPayload blocks admin self-registration and validates r
     cidade: 'Curitiba',
     estado: 'pr',
   });
-  assert.equal(validRevenda.ok, true);
-  if (validRevenda.ok) {
-    assert.equal(validRevenda.value.email, 'joao@revenda.com.br');
-    assert.equal(validRevenda.value.whatsapp, '5541999887766');
-    assert.equal(validRevenda.value.facebook_url, 'https://facebook.com/sulpesados');
-    assert.equal(validRevenda.value.instagram_url, 'https://instagram.com/sulpesados');
-    assert.equal(validRevenda.value.empresa_url, 'https://sulpesados.com.br/');
-    assert.equal(validRevenda.value.estado, 'PR');
+  assert.equal(withCompany.ok, true);
+  if (withCompany.ok) {
+    assert.equal(withCompany.value.role, 'revenda');
+    assert.equal(withCompany.value.whatsapp, '5541999887766');
+    assert.equal(withCompany.value.facebook_url, 'https://facebook.com/sulpesados');
+    assert.equal(withCompany.value.instagram_url, 'https://instagram.com/sulpesados');
+    assert.equal(withCompany.value.empresa_url, 'https://sulpesados.com.br/');
+    assert.equal(withCompany.value.estado, 'PR');
   }
 });
 
-test('validateProfileUpdatePayload blocks privilege escalation to admin', () => {
+test('validateProfileUpdatePayload blocks privilege escalation to admin and allows optional phone updates', () => {
   const esc = validateProfileUpdatePayload({ role: 'admin' }, 'vendedor');
   assert.equal(esc.ok, false);
 
@@ -209,95 +191,107 @@ test('validateProfileUpdatePayload blocks privilege escalation to admin', () => 
       whatsapp: '(19) 98877-6655',
       facebook_url: 'https://facebook.com/minhaloja',
       empresa_url: 'minhaloja.com.br',
-      role: 'revenda',
+      telefone: '',
     },
     'vendedor'
   );
   assert.equal(ok.ok, true);
   if (ok.ok) {
     assert.equal(ok.value.whatsapp, '5519988776655');
-    assert.equal(ok.value.role, 'revenda');
-  }
-});
-
-test('validateRegistrationPayload allows simplified comprador signup without phone while requiring phone for vendedor/revenda', () => {
-  const quickBuyer = validateRegistrationPayload({
-    nome: 'Carlos Comprador',
-    email: 'carlos@comprador.com',
-    senha: 'password123',
-    role: 'comprador',
-  });
-  assert.equal(quickBuyer.ok, true);
-  if (quickBuyer.ok) {
-    assert.equal(quickBuyer.value.role, 'comprador');
-    assert.equal(quickBuyer.value.telefone, '');
-    assert.equal(quickBuyer.value.whatsapp, undefined);
+    assert.equal(ok.value.telefone, '');
   }
 
-  const sellerMissingPhone = validateRegistrationPayload({
-    nome: 'Marcos Vendedor',
-    email: 'marcos@vendedor.com',
-    senha: 'password123',
-    role: 'vendedor',
-  });
-  assert.equal(sellerMissingPhone.ok, false);
-});
-
-test('needsSellerOnboarding and validateSellerActivationRequirements enforce required seller and store fields', () => {
-  assert.equal(needsSellerOnboarding(makeUser('comprador')), true);
+  assert.equal(needsSellerOnboarding(null), true);
+  assert.equal(needsSellerOnboarding(makeUser('comprador')), false);
   assert.equal(needsSellerOnboarding(makeUser('vendedor')), false);
-  assert.equal(needsSellerOnboarding({ ...makeUser('revenda'), empresa_nome: undefined }), true);
-  assert.equal(needsSellerOnboarding({ ...makeUser('revenda'), empresa_nome: 'Loja Sul' }), false);
-
-  assert.equal(
-    validateSellerActivationRequirements({
-      role: 'vendedor',
-      telefone: '(11) 99999-8888',
-      cidade: 'São Paulo',
-      estado: 'SP',
-    }).ok,
-    true
-  );
-
-  assert.equal(
-    validateSellerActivationRequirements({
-      role: 'revenda',
-      telefone: '(11) 99999-8888',
-      cidade: 'São Paulo',
-      estado: 'SP',
-    }).ok,
-    false
-  );
 });
 
-test('syncPartnerStoreForUser creates, updates, and resolves revenda storefronts without auto-verifying', () => {
-  const revUser: UserProfile = {
-    ...makeUser('revenda'),
-    id: 'user-rev-nova',
+test('syncPartnerStoreForUser links storefront whenever empresa_nome is provided without auto-verifying', () => {
+  const userWithStore: UserProfile = {
+    ...makeUser('vendedor'),
+    id: 'user-loja-nova',
     empresa_nome: 'Rodoviário Brasil Pesados',
     cidade: 'Joinville',
     estado: 'SC',
     whatsapp: '(47) 99887-7665',
   };
 
-  const afterCreate = syncPartnerStoreForUser([], revUser);
+  const afterCreate = syncPartnerStoreForUser([], userWithStore);
   assert.equal(afterCreate.length, 1);
-  assert.equal(afterCreate[0].id, 'rev-user-rev-nova');
-  assert.equal(afterCreate[0].owner_user_id, 'user-rev-nova');
+  assert.equal(afterCreate[0].id, 'rev-user-loja-nova');
+  assert.equal(afterCreate[0].owner_user_id, 'user-loja-nova');
   assert.equal(afterCreate[0].nome, 'Rodoviário Brasil Pesados');
   assert.equal(afterCreate[0].slug, 'rodoviario-brasil-pesados');
   assert.equal(afterCreate[0].verificado, false);
   assert.equal(afterCreate[0].whatsapp, '5547998877665');
-  assert.equal(resolvePartnerStoreIdForUser(afterCreate, revUser), 'rev-user-rev-nova');
+  assert.equal(resolvePartnerStoreIdForUser(afterCreate, userWithStore), 'rev-user-loja-nova');
 
-  const updatedRev = { ...revUser, empresa_nome: 'Rodoviário Sul Caminhões', cidade: 'Itajaí' };
-  const afterUpdate = syncPartnerStoreForUser(afterCreate, updatedRev);
-  assert.equal(afterUpdate.length, 1);
-  assert.equal(afterUpdate[0].nome, 'Rodoviário Sul Caminhões');
-  assert.equal(afterUpdate[0].cidade, 'Itajaí');
-
-  const downgraded = syncPartnerStoreForUser(afterUpdate, { ...updatedRev, role: 'vendedor' });
-  assert.equal(downgraded[0].ativo, false);
-  assert.equal(resolvePartnerStoreIdForUser(downgraded, { id: 'user-vendedor', role: 'vendedor' }), undefined);
+  const clearedStore = syncPartnerStoreForUser(afterCreate, { ...userWithStore, empresa_nome: undefined });
+  assert.equal(clearedStore[0].ativo, false);
+  assert.equal(resolvePartnerStoreIdForUser(clearedStore, { id: 'user-sem-loja', role: 'vendedor' }), undefined);
 });
 
+test('validateProfileUpdatePayload validates YouTube, TikTok, LinkedIn, bio, avatar_url, and partner logo sync', () => {
+  const valid = validateProfileUpdatePayload(
+    {
+      youtube_url: '@canalpesados',
+      tiktok_url: '@revendatiktok',
+      linkedin_url: 'linkedin.com/in/carlos-transportes',
+      bio: 'Especialista em cavalos mecânicos 6x2 e carretas.',
+      avatar_url: '/api/media/avatars/abcdef1234567890_1700000000000.webp',
+      unlink_google: true,
+    },
+    'vendedor'
+  );
+  assert.equal(valid.ok, true);
+  if (valid.ok) {
+    assert.equal(valid.value.youtube_url, 'https://youtube.com/@canalpesados');
+    assert.equal(valid.value.tiktok_url, 'https://tiktok.com/@revendatiktok');
+    assert.equal(valid.value.linkedin_url, 'https://linkedin.com/in/carlos-transportes');
+    assert.equal(valid.value.bio, 'Especialista em cavalos mecânicos 6x2 e carretas.');
+    assert.equal(
+      valid.value.avatar_url,
+      '/api/media/avatars/abcdef1234567890_1700000000000.webp'
+    );
+    assert.equal(valid.value.unlink_google, true);
+  }
+
+  const badAvatar = validateProfileUpdatePayload(
+    { avatar_url: 'javascript:alert(1)' },
+    'vendedor'
+  );
+  assert.equal(badAvatar.ok, false);
+
+  const syncedPartners = syncPartnerStoreForUser(
+    [
+      {
+        id: 'rev-u1',
+        owner_user_id: 'u1',
+        nome: 'Loja Teste',
+        slug: 'loja-teste',
+        logo: '/assets/old.jpg',
+        banner: '/assets/banner.jpg',
+        cidade: 'Curitiba',
+        estado: 'PR',
+        telefone: '',
+        whatsapp: '',
+        ativo: true,
+        verificado: false,
+        nota: 5,
+        avaliacoes_count: 0,
+        tipo: 'revenda',
+        created_at: new Date().toISOString(),
+      },
+    ],
+    {
+      ...makeUser('revenda'),
+      id: 'u1',
+      empresa_nome: 'Loja Teste',
+      avatar_url: '/api/media/avatars/1234567890abcdef_1700000000000.webp',
+    }
+  );
+  assert.equal(
+    syncedPartners[0].logo,
+    '/api/media/avatars/1234567890abcdef_1700000000000.webp'
+  );
+});

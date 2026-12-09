@@ -25,7 +25,6 @@ type CandidateListener = (truckId: string) => void;
 const candidateListeners = new Set<CandidateListener>();
 let lastHoveredTruckId: string | null = null;
 let criticalWarmPromise: Promise<void> | null = null;
-let secondaryWarmPromise: Promise<void> | null = null;
 
 function createBrowserIdleScheduler(): IdleCallbackScheduler | null {
   if (typeof window === 'undefined') return null;
@@ -139,23 +138,11 @@ export function warmDetailCriticalModules(): Promise<void> {
 }
 
 /**
- * Preloads heavy secondary detail modals in a lower-priority idle wave.
+ * Secondary detail modals are loaded on demand when opened by the user to avoid
+ * bloating browser JS heap with unused modal chunks.
  */
 export function warmDetailSecondaryModals(): Promise<void> {
-  if (!secondaryWarmPromise) {
-    secondaryWarmPromise = Promise.allSettled([
-      import('../components/FinancingSimulatorModal'),
-      import('../components/SmartShareModal'),
-      import('../components/TruckDatasheetModal'),
-      import('../components/TruckOpenGraphCardGenerator'),
-      import('../components/EditTruckModal'),
-    ])
-      .then(() => undefined)
-      .catch(() => {
-        secondaryWarmPromise = null;
-      });
-  }
-  return secondaryWarmPromise;
+  return Promise.resolve();
 }
 
 /**
@@ -234,5 +221,4 @@ export function __resetDetailPrerenderStateForTests(): void {
   candidateListeners.clear();
   lastHoveredTruckId = null;
   criticalWarmPromise = null;
-  secondaryWarmPromise = null;
 }

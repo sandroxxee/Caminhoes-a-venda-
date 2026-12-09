@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, LayoutGrid, Megaphone } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { Icon3DMegaphone } from '../components/Icons3D';
+import { Icon3DPublicidade } from '../components/Icons3D';
 import {
   AdvertisingCenterSection,
   type CampaignDestination,
@@ -58,8 +58,8 @@ export const AdminPublicidade: React.FC = () => {
       {/* Dedicated Screen Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-[#0b162f] p-6 rounded-3xl border border-slate-200 dark:border-blue-500/25">
         <div className="flex items-center gap-4">
-          <div className="w-14 h-14 flex items-center justify-center shrink-0">
-            <Icon3DMegaphone className="w-13 h-13" />
+          <div className="icon-3d-stage w-14 h-14 shrink-0">
+            <Icon3DPublicidade className="w-14 h-14" />
           </div>
           <div>
             <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white text-crisp">

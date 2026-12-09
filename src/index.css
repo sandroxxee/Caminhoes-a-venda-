@@ -28,11 +28,17 @@
     --app-border: rgba(59, 130, 246, 0.3);
   }
 
+  html {
+    overflow-x: clip;
+    max-width: 100%;
+  }
+
   body {
     background-color: var(--app-bg);
     color: var(--app-text);
     font-family: var(--font-body);
-    overflow-x: hidden;
+    max-width: 100%;
+    overflow-x: clip;
     overscroll-behavior-x: none;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -47,9 +53,21 @@
 
 .site-container {
   width: 100%;
+  min-width: 0;
   max-width: 1920px;
   margin-inline: auto;
   padding-inline: 0.75rem;
+}
+
+.no-scrollbar,
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar,
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
 }
 
 @media (min-width: 640px) {
@@ -175,6 +193,39 @@
   transform: translateZ(0);
 }
 
+/* Truck listing card entrance fade-in + GPU-composited hover lift */
+@keyframes truck-card-fade-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.truck-card-interactive {
+  animation: truck-card-fade-in 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+              box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
+              border-color 150ms ease-out;
+  will-change: transform, opacity;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .truck-card-interactive:hover {
+    transform: translate3d(0, -4px, 0);
+    box-shadow: 0 14px 30px rgba(29, 78, 216, 0.14), 0 4px 10px rgba(15, 23, 42, 0.06);
+  }
+
+  .dark .truck-card-interactive:hover {
+    box-shadow: 0 16px 34px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(56, 189, 248, 0.22);
+  }
+}
+
+.truck-card-interactive:active {
+  transform: translate3d(0, -1px, 0);
+}
+
 /* GPU-composited skeleton shimmer (no layout/paint thrashing) */
 @keyframes skeleton-shimmer-sweep {
   0% {
@@ -216,6 +267,161 @@
 }
 
 /* ============================================================================
+   HERO COVER ENTRANCE: ZOOM, MOTION & SPECULAR LETTER REFLECTION
+   ============================================================================ */
+@keyframes hero-bg-kenburns {
+  0% {
+    transform: scale(1.09) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.015) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes hero-sheen-sweep {
+  0% {
+    opacity: 0;
+    transform: translate3d(-120%, 0, 0) skewX(-20deg);
+  }
+  20% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(220%, 0, 0) skewX(-20deg);
+  }
+}
+
+@keyframes hero-line-zoom {
+  0% {
+    opacity: 0;
+    transform: translate3d(-14px, 12px, 0) scale(0.91);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes hero-highlight-zoom {
+  0% {
+    opacity: 0;
+    transform: translate3d(-18px, 16px, 0) scale(0.84);
+  }
+  68% {
+    opacity: 1;
+    transform: translate3d(2px, -1px, 0) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes hero-sub-rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes hero-swoosh-draw {
+  0% {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes hero-text-reflect {
+  0%, 14% {
+    background-position: 135% 0;
+  }
+  48% {
+    background-position: -35% 0;
+  }
+  100% {
+    background-position: -35% 0;
+  }
+}
+
+.hero-bg-motion {
+  animation: hero-bg-kenburns 1.6s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform;
+}
+
+.hero-sheen-beam {
+  animation: hero-sheen-sweep 1.8s cubic-bezier(0.22, 1, 0.36, 1) 0.25s 1 both;
+  will-change: transform, opacity;
+}
+
+.hero-line-enter {
+  display: inline-block;
+  animation: hero-line-zoom 0.56s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.hero-highlight-enter {
+  animation: hero-highlight-zoom 0.68s cubic-bezier(0.16, 1, 0.3, 1) 0.1s both;
+}
+
+.hero-sub-enter {
+  animation: hero-sub-rise 0.54s cubic-bezier(0.16, 1, 0.3, 1) 0.22s both;
+}
+
+.hero-search-enter {
+  animation: hero-sub-rise 0.58s cubic-bezier(0.16, 1, 0.3, 1) 0.3s both;
+}
+
+.hero-swoosh-enter {
+  transform-origin: left center;
+  animation: hero-swoosh-draw 0.62s cubic-bezier(0.16, 1, 0.3, 1) 0.28s both;
+}
+
+.hero-letter-reflect {
+  position: relative;
+  display: inline-block;
+}
+
+.hero-letter-reflect::after {
+  content: attr(data-text);
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    112deg,
+    transparent 0%,
+    transparent 35%,
+    rgba(255, 255, 255, 0.88) 48%,
+    rgba(255, 255, 255, 0.98) 50%,
+    rgba(255, 255, 255, 0.72) 53%,
+    transparent 65%,
+    transparent 100%
+  );
+  background-size: 240% 100%;
+  background-position: 135% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-stroke: 0;
+  text-shadow: none !important;
+  animation: hero-text-reflect 4.6s cubic-bezier(0.22, 1, 0.36, 1) 0.5s infinite;
+}
+
+.hero-letter-reflect-once::after {
+  animation: hero-text-reflect 2.1s cubic-bezier(0.22, 1, 0.36, 1) 0.35s 1 forwards;
+}
+
+/* ============================================================================
    ULTRA-SMOOTH BUTTON HOVER EFFECTS (Zero-Jitter, Zero-Repaint, 60fps)
    ============================================================================ */
 
@@ -234,7 +440,128 @@ button:not(:disabled):focus-visible {
   outline: 2px solid rgba(56, 189, 248, 0.85);
 }
 
-/* 1. Primary CTA: stationary hitbox (no edge jitter), fast opacity sheen + crisp press */
+/* ============================================================================
+   UNIFIED SITE BUTTON SYSTEM (One consistent visual style across all pages)
+   ============================================================================ */
+.btn-ui {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 2.5rem;
+  padding: 0.55rem 1rem;
+  border-radius: 0.75rem;
+  font-size: 0.75rem;
+  line-height: 1.1;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background-color 140ms ease-out,
+              border-color 140ms ease-out,
+              color 140ms ease-out,
+              transform 110ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (max-width: 480px) {
+  .btn-ui {
+    white-space: normal;
+    text-align: center;
+  }
+}
+
+.btn-ui:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.btn-ui:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-ui-sm {
+  min-height: 2.25rem;
+  padding: 0.45rem 0.85rem;
+}
+
+.btn-ui-lg {
+  min-height: 2.75rem;
+  padding: 0.7rem 1.25rem;
+  font-size: 0.8125rem;
+}
+
+.btn-ui-primary {
+  background-color: #1877f2;
+  color: #ffffff;
+  border-color: #1877f2;
+}
+
+.btn-ui-primary:hover:not(:disabled) {
+  background-color: #1465d1;
+  border-color: #1465d1;
+}
+
+.btn-ui-secondary {
+  background-color: #ffffff;
+  color: #1e293b;
+  border-color: #cbd5e1;
+}
+
+.btn-ui-secondary:hover:not(:disabled) {
+  background-color: #f8fafc;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+.dark .btn-ui-secondary {
+  background-color: #0b1836;
+  color: #e2e8f0;
+  border-color: rgba(59, 130, 246, 0.32);
+}
+
+.dark .btn-ui-secondary:hover:not(:disabled) {
+  background-color: #122652;
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #ffffff;
+}
+
+.btn-ui-success {
+  background-color: #16a34a;
+  color: #ffffff;
+  border-color: #16a34a;
+}
+
+.btn-ui-success:hover:not(:disabled) {
+  background-color: #15803d;
+  border-color: #15803d;
+}
+
+.btn-ui-danger {
+  background-color: #fef2f2;
+  color: #b91c1c;
+  border-color: #fecaca;
+}
+
+.btn-ui-danger:hover:not(:disabled) {
+  background-color: #fee2e2;
+  border-color: #fca5a5;
+}
+
+.dark .btn-ui-danger {
+  background-color: rgba(127, 29, 29, 0.45);
+  color: #fecaca;
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.dark .btn-ui-danger:hover:not(:disabled) {
+  background-color: rgba(153, 27, 27, 0.65);
+  border-color: rgba(248, 113, 113, 0.55);
+}
+
+/* 1. Primary CTA: stationary hitbox (no edge jitter), subtle hover + crisp press */
 .btn-modern-cta {
   position: relative;
   overflow: hidden;
@@ -243,22 +570,8 @@ button:not(:disabled):focus-visible {
               background-color 140ms ease-out;
 }
 
-.btn-modern-cta::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0) 65%);
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 140ms ease-out;
-}
-
-.btn-modern-cta:hover:not(:disabled)::after {
-  opacity: 1;
-}
-
 .btn-modern-cta:active:not(:disabled) {
-  transform: scale(0.975);
+  transform: scale(0.98);
 }
 
 .btn-modern-cta-green:hover:not(:disabled),
@@ -295,7 +608,8 @@ button:not(:disabled):focus-visible {
   background: linear-gradient(90deg, transparent, #38bdf8, #93c5fd, #38bdf8, transparent);
 }
 
-.btn-modern-nav:hover::after {
+.btn-modern-nav:hover::after,
+.btn-modern-nav[data-active="true"]::after {
   transform: scaleX(1);
   opacity: 1;
 }
@@ -440,16 +754,16 @@ button:not(:disabled):focus-visible {
 
 /* 7. Studio-lit 3D icon optical clarity — static filter (never animated!), single GPU transform */
 .icon-3d-img {
-  filter: drop-shadow(0 3px 5px rgba(15, 23, 42, 0.16));
-  transition: transform 150ms cubic-bezier(0.2, 0, 0, 1);
+  filter: drop-shadow(0 5px 8px rgba(15, 23, 42, 0.18)) drop-shadow(0 1px 2px rgba(15, 23, 42, 0.1));
+  transition: transform 160ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .dark .icon-3d-img {
-  filter: drop-shadow(0 4px 6px rgba(2, 6, 23, 0.65));
+  filter: drop-shadow(0 6px 10px rgba(2, 6, 23, 0.72)) drop-shadow(0 0 6px rgba(56, 189, 248, 0.14));
 }
 
 .group:hover .icon-3d-img {
-  transform: scale(1.07);
+  transform: scale(1.08) translate3d(0, -2px, 0);
 }
 
 .icon-3d-stage {
@@ -495,15 +809,30 @@ button:not(:disabled):focus-visible {
   .btn-modern-link::after,
   .icon-3d-img,
   .icon-3d-stage,
-  .skeleton-shimmer::after {
+  .skeleton-shimmer::after,
+  .hero-bg-motion,
+  .hero-sheen-beam,
+  .hero-line-enter,
+  .hero-highlight-enter,
+  .hero-sub-enter,
+  .hero-search-enter,
+  .hero-swoosh-enter,
+  .hero-letter-reflect::after,
+  .truck-card-interactive {
     transition: none !important;
     animation: none !important;
     transform: none !important;
+    opacity: 1 !important;
+  }
+
+  .hero-letter-reflect::after {
+    display: none !important;
   }
 
   .truck-card-perf,
   .truck-row-perf,
-  .truck-card-media {
+  .truck-card-media,
+  .truck-card-interactive {
     will-change: auto;
   }
 }

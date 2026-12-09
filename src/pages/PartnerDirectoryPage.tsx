@@ -59,16 +59,16 @@ export const PartnerDirectoryPage: React.FC = () => {
 
   return (
     <div className="site-container py-6 sm:py-8 space-y-6">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white dark:bg-[#09132b] p-5 sm:p-6 rounded-3xl shadow-sm dark:shadow-lg border border-slate-200 dark:border-blue-500/30">
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 pb-3 border-b border-slate-200 dark:border-blue-900/60">
         <div>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white flex items-center gap-2">
-            <Store className="w-6 h-6 text-blue-600 dark:text-[#38bdf8]" />{' '}
-            {isAdminRevendas ? 'Gestão Administrativa de Revendas e Parceiros' : 'Revendas e Lojas Parceiras'}
+            <Store className="w-5 h-5 text-[#1877f2] dark:text-[#38bdf8]" />{' '}
+            {isAdminRevendas ? 'Gestão de Revendas' : 'Revendas e Lojas'}
           </h1>
-          <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
             {isAdminRevendas
-              ? `${filteredPartners.length} loja(s) cadastrada(s) · ${partners.filter((p) => p.verificado).length} com cadastro conferido. Gerencie selos cadastrais e acesse propostas comerciais.`
-              : `${filteredPartners.length} loja(s) parceira(s) encontrada(s) — consulte o estoque anunciado por cada parceiro e negocie diretamente pelo WhatsApp.`}
+              ? `${filteredPartners.length} loja(s) · ${partners.filter((p) => p.verificado).length} conferida(s)`
+              : `${filteredPartners.length} loja(s) parceira(s)`}
           </p>
         </div>
         {isAdminRevendas && (
@@ -76,16 +76,16 @@ export const PartnerDirectoryPage: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate('/admin/proposta-revendas')}
-              className="px-3.5 py-2 rounded-xl bg-[#1877f2] hover:bg-[#0f5fc8] text-white text-xs font-extrabold cursor-pointer"
+              className="btn-ui btn-ui-primary btn-ui-sm"
             >
-              Proposta Comercial PDF
+              Proposta PDF
             </button>
             <button
               type="button"
               onClick={() => navigate('/admin/usuarios')}
-              className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/30 text-slate-800 dark:text-slate-200 text-xs font-extrabold cursor-pointer"
+              className="btn-ui btn-ui-secondary btn-ui-sm"
             >
-              Gerenciar Usuários
+              Usuários
             </button>
           </div>
         )}
@@ -232,7 +232,7 @@ export const PartnerDirectoryPage: React.FC = () => {
                       target="_blank"
                       rel="noopener noreferrer"
                       data-testid={`partner-whatsapp-${rev.id}`}
-                      className="bg-[#25d366] hover:bg-[#1fb858] text-slate-950 py-2.5 px-3 rounded-xl text-xs font-extrabold transition shadow flex items-center justify-center gap-1.5"
+                      className="btn-ui btn-ui-success"
                     >
                       <MessageCircle className="w-3.5 h-3.5" />
                       <span>WhatsApp</span>
@@ -243,11 +243,9 @@ export const PartnerDirectoryPage: React.FC = () => {
                     type="button"
                     data-testid={`partner-stock-btn-${rev.id}`}
                     onClick={() => navigate(`/caminhoes?revenda=${rev.id}`)}
-                    className={`bg-[#1877f2] hover:bg-[#0f5fc8] text-white py-2.5 px-3 rounded-xl text-xs font-extrabold transition shadow flex items-center justify-center gap-1.5 cursor-pointer ${
-                      whatsappHref ? '' : 'sm:col-span-2'
-                    }`}
+                    className={`btn-ui btn-ui-primary ${whatsappHref ? '' : 'sm:col-span-2'}`}
                   >
-                    <span>Ver Estoque Anunciado</span>
+                    <span>Ver Estoque</span>
                     <ExternalLink className="w-3.5 h-3.5" />
                   </button>
 
@@ -255,14 +253,10 @@ export const PartnerDirectoryPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => togglePartnerVerified(rev.id)}
-                      className={`sm:col-span-2 py-2 px-3 rounded-xl text-xs font-extrabold border transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                        rev.verificado
-                          ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-300 dark:border-amber-400/40 text-amber-800 dark:text-amber-300'
-                          : 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-300 dark:border-emerald-400/40 text-emerald-800 dark:text-emerald-300'
-                      }`}
+                      className="sm:col-span-2 btn-ui btn-ui-secondary btn-ui-sm"
                     >
-                      <ShieldCheck className="w-3.5 h-3.5" />
-                      <span>{rev.verificado ? 'Remover Selo Conferido' : 'Conferir Cadastro da Loja'}</span>
+                      <ShieldCheck className="w-3.5 h-3.5 text-[#1877f2] dark:text-[#38bdf8]" />
+                      <span>{rev.verificado ? 'Remover Selo Conferido' : 'Conferir Cadastro'}</span>
                     </button>
                   )}
                 </div>
@@ -271,9 +265,6 @@ export const PartnerDirectoryPage: React.FC = () => {
           })}
         </div>
       )}
-      <p className="text-[11px] text-slate-500 dark:text-slate-400 text-center">
-        As revendas e lojas listadas são anunciantes independentes, responsáveis pelas informações, preços, documentação e disponibilidade de seus veículos. A negociação ocorre diretamente entre comprador e anunciante.
-      </p>
     </div>
   );
 };

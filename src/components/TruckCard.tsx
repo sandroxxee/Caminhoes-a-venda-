@@ -15,6 +15,7 @@ const ListingImageLightbox = lazy(() =>
 interface TruckCardProps {
   truck: TruckItem;
   priority?: boolean;
+  staggerIndex?: number;
   isCompared?: boolean;
   compareDisabled?: boolean;
   onToggleCompare?: (truckId: string) => void;
@@ -25,6 +26,7 @@ const numberFormatter = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 
 export const TruckCard: React.FC<TruckCardProps> = memo(({
   truck,
   priority = false,
+  staggerIndex,
   isCompared = false,
   compareDisabled = false,
   onToggleCompare,
@@ -35,6 +37,9 @@ export const TruckCard: React.FC<TruckCardProps> = memo(({
   const isFavorite = favoriteSet.has(truck.id);
   const detailPath = buildTruckListingPath(truck);
   const negotiationStatus = getEffectiveNegotiationStatus(truck);
+  const fadeDelayMs = typeof staggerIndex === 'number' && staggerIndex > 0
+    ? Math.min(staggerIndex, 8) * 35
+    : 0;
 
   const principalImg =
     truck.imagens?.find(img => img.principal)?.image_url ||
@@ -55,9 +60,10 @@ export const TruckCard: React.FC<TruckCardProps> = memo(({
         prefetch(detailPath);
         warmTruckDetailPhotosOnHover(truck);
       }}
+      style={fadeDelayMs > 0 ? { animationDelay: `${fadeDelayMs}ms` } : undefined}
       className={`${
         priority ? 'card-perf' : 'cv-auto cv-auto-card truck-card-perf'
-      } bg-white dark:bg-gradient-to-b dark:from-[#0a1633] dark:via-[#071126] dark:to-[#050c1d] rounded-2xl border shadow-[0_2px_12px_rgba(15,23,42,0.06)] dark:shadow-[0_6px_20px_rgba(0,0,0,0.55)] hover:border-[#1d4ed8] hover:shadow-[0_12px_28px_rgba(29,78,216,0.12)] dark:hover:border-[#38bdf8] transition-all duration-150 overflow-hidden flex flex-col group cursor-pointer relative ${
+      } truck-card-interactive bg-white dark:bg-gradient-to-b dark:from-[#0a1633] dark:via-[#071126] dark:to-[#050c1d] rounded-2xl border shadow-[0_2px_12px_rgba(15,23,42,0.06)] dark:shadow-[0_6px_20px_rgba(0,0,0,0.55)] hover:border-[#1d4ed8] dark:hover:border-[#38bdf8] overflow-hidden flex flex-col group cursor-pointer relative ${
         isCompared
           ? 'border-[#1d4ed8] ring-2 ring-[#1d4ed8]/30 dark:border-[#38bdf8] dark:ring-[#38bdf8]/40'
           : 'border-slate-200/95 dark:border-blue-500/35'

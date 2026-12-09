@@ -560,3 +560,126 @@ Regras:
 
 Responda EXCLUSIVAMENTE no JSON do schema.`;
 }
+
+export type StudioCleanPresetId =
+  | 'remove_plates_logos'
+  | 'neutral_yard'
+  | 'showroom_pro'
+  | 'golden_highway';
+
+export type StudioImageAspectRatioId = '4:3' | '1:1' | '4:5' | '9:16' | '16:9' | '3:4';
+
+export interface StudioCleanPresetMeta {
+  id: StudioCleanPresetId;
+  label: string;
+  shortDesc: string;
+  recommendedAspect: StudioImageAspectRatioId;
+}
+
+export const STUDIO_CLEAN_PRESETS: readonly StudioCleanPresetMeta[] = [
+  {
+    id: 'remove_plates_logos',
+    label: 'Remover Placas & Logomarcas',
+    shortDesc: 'Preserva o veículo e cenário real removendo placas, nomes de loja e adesivos.',
+    recommendedAspect: '4:3',
+  },
+  {
+    id: 'neutral_yard',
+    label: 'Pátio Neutro Limpo',
+    shortDesc: 'Posiciona o caminhão real em pátio neutro de concreto/asfalto sem letreiros.',
+    recommendedAspect: '4:3',
+  },
+  {
+    id: 'showroom_pro',
+    label: 'Showroom Automotivo',
+    shortDesc: 'Iluminação profissional de catálogo sem placas, faixas ou marcas de terceiros.',
+    recommendedAspect: '1:1',
+  },
+  {
+    id: 'golden_highway',
+    label: 'Rodovia Luz Dourada',
+    shortDesc: 'Fundo limpo em acostamento amplo ao entardecer preservando 100% do caminhão.',
+    recommendedAspect: '16:9',
+  },
+] as const;
+
+const ALLOWED_IMAGE_ASPECT_RATIOS = new Set<StudioImageAspectRatioId>([
+  '4:3',
+  '1:1',
+  '4:5',
+  '9:16',
+  '16:9',
+  '3:4',
+]);
+
+export function sanitizeImageAspectRatio(
+  raw: unknown,
+  fallback: StudioImageAspectRatioId = '4:3'
+): StudioImageAspectRatioId {
+  if (typeof raw === 'string') {
+    const clean = raw.trim() as StudioImageAspectRatioId;
+    if (ALLOWED_IMAGE_ASPECT_RATIOS.has(clean)) {
+      return clean;
+    }
+  }
+  return fallback;
+}
+
+export function buildCleanStudioPhotoPrompt(params: {
+  vehicle: VehicleLabContextInput;
+  presetId: StudioCleanPresetId;
+  removePlates?: boolean;
+  removeLogos?: boolean;
+  customInstruction?: string;
+}): string {
+  const removePlates = params.removePlates !== false;
+  const removeLogos = params.removeLogos !== false;
+  const vehicleDesc = [
+    params.vehicle.marca,
+    params.vehicle.modelo,
+    params.vehicle.ano,
+    params.vehicle.carroceria,
+    params.vehicle.tracao,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .trim() || params.vehicle.titulo || 'caminhão pesado';
+
+  const cleanupDirectives: string[] = [];
+  if (removePlates) {
+    cleanupDirectives.push(
+      'Remova completamente qualquer placa de identificação veicular (deixando o suporte de placa liso, neutro e sem caracteres ou números).'
+    );
+  }
+  if (removeLogos) {
+    cleanupDirectives.push(
+      'Remova automaticamente logomarcas de terceiros, nomes de concessionárias/lojas, faixas comerciais, números de telefone adesivados nas portas, adesivos promocionais e marcas d’água no veículo ou no fundo.'
+    );
+  }
+
+  let sceneDirective =
+    'Mantenha o ambiente o mais fiel e limpo possível, removendo apenas distrações visuais, postes excessivos, placas e faixas comerciais.';
+  if (params.presetId === 'neutral_yard') {
+    sceneDirective =
+      'Posicione o caminhão em um pátio externo neutro e amplo de concreto/asfalto liso, cercado apenas por vegetação natural distante e céu limpo em luz natural equilibrada, sem prédios de loja, sem letreiros e sem bandeiras.';
+  } else if (params.presetId === 'showroom_pro') {
+    sceneDirective =
+      'Apresente o caminhão em um showroom automotivo minimalista e neutro, com piso uniforme de cimento queimado e iluminação comercial difusa de catálogo oficial, sem nenhum texto, logotipo ou banner no fundo.';
+  } else if (params.presetId === 'golden_highway') {
+    sceneDirective =
+      'Posicione o caminhão estacionado em acostamento asfaltado amplo e limpo de rodovia brasileira durante a luz dourada suave do fim de tarde, sem tráfego, sem placas comerciais e sem postes distraindo.';
+  }
+
+  const customClean = sanitizeShortText(params.customInstruction, 320);
+
+  return [
+    `Edição fotográfica comercial realista de alta resolução para este ${vehicleDesc}.`,
+    'REGRA PRINCIPAL: Preserve fielmente a cabine, cor da pintura, faróis, grade, configuração real de eixos/rodas, carroceria/implemento e proporções exatas do veículo na foto original enviada.',
+    ...cleanupDirectives,
+    sceneDirective,
+    customClean ? `Instrução adicional do anunciante: ${customClean}.` : '',
+    'Não adicione textos sobrepostos, marcas d’água, selos ou placas fictícias.',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}

@@ -26,27 +26,27 @@ export const CategoryRow: React.FC = memo(() => {
   const { navigate, prefetch } = useNavigateActions();
 
   return (
-    <div className="bg-white dark:bg-transparent border-b border-slate-100 dark:border-transparent transition-colors duration-150">
-      <div className="site-container pt-5 pb-3">
-        <div className="cat-glass-tray rounded-3xl py-1">
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 sm:gap-3">
+    <div className="bg-white dark:bg-transparent border-b border-slate-100/90 dark:border-transparent transition-colors duration-150">
+      <div className="site-container pt-3.5 sm:pt-4 pb-2.5 sm:pb-3.5">
+        <div className="cat-glass-tray">
+          <div className="flex items-center justify-start sm:justify-center overflow-x-auto no-scrollbar snap-x snap-mandatory gap-3.5 sm:gap-5 lg:gap-7 px-1 py-1.5">
             {CATEGORY_ITEMS.map((cat) => {
               const Icon = cat.icon;
               return (
                 <button
                   key={cat.label}
                   type="button"
+                  aria-label={cat.label}
+                  title={cat.label}
                   onClick={() => navigate(cat.path)}
                   onPointerEnter={() => prefetch(cat.path)}
                   onFocus={() => prefetch(cat.path)}
-                  className="btn-modern-cat flex flex-col items-center justify-center py-3 px-2 rounded-2xl bg-transparent text-slate-900 dark:text-white group cursor-pointer"
+                  className="btn-modern-icon shrink-0 snap-start w-12 h-12 sm:w-14 sm:h-14 lg:w-15 lg:h-15 flex items-center justify-center rounded-2xl bg-transparent hover:bg-transparent border-0 shadow-none text-slate-900 dark:text-white group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1877f2]"
                 >
-                  <div className="icon-3d-stage mb-2 w-[72px] h-[54px] relative z-10">
-                    <Icon className="w-15 h-11" />
-                  </div>
-                  <span className="text-[12.5px] font-bold tracking-wide whitespace-nowrap text-slate-800 dark:text-slate-100 text-crisp group-hover:text-[#1d4ed8] dark:group-hover:text-[#fde047] transition-colors duration-150 relative z-10">
-                    {cat.label}
+                  <span className="icon-3d-stage w-11 h-11 sm:w-13 sm:h-13 lg:w-14 lg:h-14 relative z-10">
+                    <Icon className="w-11 h-11 sm:w-13 sm:h-13 lg:w-14 lg:h-14" />
                   </span>
+                  <span className="sr-only">{cat.label}</span>
                 </button>
               );
             })}

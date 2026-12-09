@@ -11,13 +11,24 @@ import {
 import {
   DEFAULT_MAX_ZOOM,
   DEFAULT_MIN_ZOOM,
+  DEFAULT_PINCH_MAX_ZOOM,
   ZOOM_STEP,
+  applySwipeRubberBand,
+  calculateFocalZoomPan,
+  calculatePinchZoom,
+  calculateTouchDistance,
+  calculateTouchMidpoint,
+  clampPanOffset,
   clampZoomLevel,
-  detectSwipeAction,
+  isDoubleTapGesture,
   nextZoomToggle,
+  resolveFluidSwipeDecision,
   resolveLightboxKeyAction,
+  shouldDismissOnVerticalSwipe,
   wrapGalleryIndex,
   type GalleryImageItem,
+  type Point2D,
+  type TapRecord,
 } from '../utils/lightboxGallery';
 import { DEFAULT_TRUCK_FALLBACK_IMAGE } from '../utils/imageOptimization';
 
@@ -30,10 +41,29 @@ export interface ListingImageLightboxProps {
   onIndexChange?: (index: number) => void;
 }
 
+type LightboxTouchMode = 'none' | 'swipe-h' | 'swipe-v' | 'pan' | 'pinch';
+
+interface LightboxTouchState {
+  mode: LightboxTouchMode;
+  startX: number;
+  startY: number;
+  startTime: number;
+  lastX: number;
+  lastY: number;
+  initialPan: Point2D;
+  initialZoom: number;
+  initialPinchDistance: number;
+  initialMidpoint: Point2D;
+  moved: boolean;
+}
+
+const SLIDE_SETTLE_MS = 210;
+
 /**
  * Responsive, portal-mounted image lightbox guaranteeing full uncropped display
- * (`object-contain`) regardless of original aspect ratio, with keyboard shortcuts,
- * swipe gestures, zoom/pan controls, and bottom thumbnail filmstrip.
+ * (`object-contain`) regardless of original aspect ratio, with desktop keyboard/mouse zoom
+ * plus native-grade mobile pinch-to-zoom, focal pan, double-tap zoom, fluid horizontal swipe,
+ * and swipe-down-to-close.
  */
 export const ListingImageLightbox: React.FC<ListingImageLightboxProps> = ({
   images,
@@ -46,38 +76,86 @@ export const ListingImageLightbox: React.FC<ListingImageLightboxProps> = ({
   const total = images.length;
   const [activeIndex, setActiveIndex] = useState(() => wrapGalleryIndex(initialIndex, total));
   const [zoom, setZoom] = useState<number>(DEFAULT_MIN_ZOOM);
-  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [pan, setPan] = useState<Point2D>({ x: 0, y: 0 });
+  const [swipeOffset, setSwipeOffset] = useState<Point2D>({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
+  const [isTouchActive, setIsTouchActive] = useState(false);
+  const [isSettlingSlide, setIsSettlingSlide] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
 
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const settleTimerRef = useRef<number | null>(null);
   const dragStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const lastTapRef = useRef<TapRecord | null>(null);
+  const suppressBackdropClickUntilRef = useRef<number>(0);
+
+  const zoomRef = useRef<number>(DEFAULT_MIN_ZOOM);
+  const panRef = useRef<Point2D>({ x: 0, y: 0 });
+  const touchStateRef = useRef<LightboxTouchState>({
+    mode: 'none',
+    startX: 0,
+    startY: 0,
+    startTime: 0,
+    lastX: 0,
+    lastY: 0,
+    initialPan: { x: 0, y: 0 },
+    initialZoom: DEFAULT_MIN_ZOOM,
+    initialPinchDistance: 0,
+    initialMidpoint: { x: 0, y: 0 },
+    moved: false,
+  });
+
+  useEffect(() => {
+    zoomRef.current = zoom;
+  }, [zoom]);
+
+  useEffect(() => {
+    panRef.current = pan;
+  }, [pan]);
+
+  const resetTransforms = useCallback(() => {
+    zoomRef.current = DEFAULT_MIN_ZOOM;
+    panRef.current = { x: 0, y: 0 };
+    setZoom(DEFAULT_MIN_ZOOM);
+    setPan({ x: 0, y: 0 });
+    setSwipeOffset({ x: 0, y: 0 });
+    setIsTouchActive(false);
+    setIsSettlingSlide(false);
+  }, []);
 
   useEffect(() => {
     if (isOpen) {
       setActiveIndex(wrapGalleryIndex(initialIndex, total));
-      setZoom(DEFAULT_MIN_ZOOM);
-      setPan({ x: 0, y: 0 });
+      resetTransforms();
       setImgFailed(false);
     }
-  }, [isOpen, initialIndex, total]);
+  }, [isOpen, initialIndex, total, resetTransforms]);
+
+  useEffect(() => {
+    return () => {
+      if (settleTimerRef.current !== null) {
+        window.clearTimeout(settleTimerRef.current);
+      }
+    };
+  }, []);
 
   const goToIndex = useCallback(
     (nextRaw: number) => {
       const wrapped = wrapGalleryIndex(nextRaw, total);
       setActiveIndex(wrapped);
-      setZoom(DEFAULT_MIN_ZOOM);
-      setPan({ x: 0, y: 0 });
+      resetTransforms();
       setImgFailed(false);
       onIndexChange?.(wrapped);
     },
-    [total, onIndexChange]
+    [total, onIndexChange, resetTransforms]
   );
 
-  const handleZoomChange = useCallback((nextZoom: number) => {
-    const clamped = clampZoomLevel(nextZoom);
+  const handleZoomChange = useCallback((nextZoom: number, maxZoom = DEFAULT_MAX_ZOOM) => {
+    const clamped = clampZoomLevel(nextZoom, DEFAULT_MIN_ZOOM, maxZoom);
+    zoomRef.current = clamped;
     setZoom(clamped);
     if (clamped <= DEFAULT_MIN_ZOOM) {
+      panRef.current = { x: 0, y: 0 };
       setPan({ x: 0, y: 0 });
     }
   }, []);
@@ -108,15 +186,342 @@ export const ListingImageLightbox: React.FC<ListingImageLightboxProps> = ({
     };
   }, [isOpen, activeIndex, total, zoom, onClose, goToIndex, handleZoomChange]);
 
+  // Native non-passive touch listeners for silky 60fps mobile pinch-to-zoom, pan, double-tap & fluid swipe
+  useEffect(() => {
+    if (!isOpen) return;
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    const getStageRect = () => {
+      const rect = stage.getBoundingClientRect();
+      return {
+        left: rect.left,
+        top: rect.top,
+        width: rect.width || window.innerWidth || 390,
+        height: rect.height || window.innerHeight * 0.75 || 560,
+      };
+    };
+
+    const isControlButton = (target: EventTarget | null) =>
+      target instanceof Element && Boolean(target.closest('button'));
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (isControlButton(e.target)) return;
+
+      if (settleTimerRef.current !== null) {
+        window.clearTimeout(settleTimerRef.current);
+        settleTimerRef.current = null;
+        setIsSettlingSlide(false);
+      }
+
+      if (e.touches.length >= 2) {
+        const p1 = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        const p2 = { x: e.touches[1].clientX, y: e.touches[1].clientY };
+        const distance = calculateTouchDistance(p1, p2);
+        const midpoint = calculateTouchMidpoint(p1, p2);
+
+        touchStateRef.current = {
+          mode: 'pinch',
+          startX: midpoint.x,
+          startY: midpoint.y,
+          startTime: Date.now(),
+          lastX: midpoint.x,
+          lastY: midpoint.y,
+          initialPan: { ...panRef.current },
+          initialZoom: zoomRef.current,
+          initialPinchDistance: Math.max(10, distance),
+          initialMidpoint: midpoint,
+          moved: true,
+        };
+        setSwipeOffset({ x: 0, y: 0 });
+        setIsTouchActive(true);
+        suppressBackdropClickUntilRef.current = Date.now() + 400;
+        return;
+      }
+
+      if (e.touches.length === 1) {
+        const t = e.touches[0];
+        const isZoomed = zoomRef.current > DEFAULT_MIN_ZOOM + 0.02;
+        touchStateRef.current = {
+          mode: isZoomed ? 'pan' : 'none',
+          startX: t.clientX,
+          startY: t.clientY,
+          startTime: Date.now(),
+          lastX: t.clientX,
+          lastY: t.clientY,
+          initialPan: { ...panRef.current },
+          initialZoom: zoomRef.current,
+          initialPinchDistance: 0,
+          initialMidpoint: { x: t.clientX, y: t.clientY },
+          moved: false,
+        };
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      const state = touchStateRef.current;
+      const rect = getStageRect();
+
+      // Pinch-to-zoom (2+ fingers)
+      if (e.touches.length >= 2) {
+        e.preventDefault();
+        const p1 = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        const p2 = { x: e.touches[1].clientX, y: e.touches[1].clientY };
+        const distance = calculateTouchDistance(p1, p2);
+        const midpoint = calculateTouchMidpoint(p1, p2);
+
+        if (state.mode !== 'pinch') {
+          state.mode = 'pinch';
+          state.initialPan = { ...panRef.current };
+          state.initialZoom = zoomRef.current;
+          state.initialPinchDistance = Math.max(10, distance);
+          state.initialMidpoint = midpoint;
+          state.moved = true;
+          setSwipeOffset({ x: 0, y: 0 });
+          setIsTouchActive(true);
+          return;
+        }
+
+        const nextZoom = calculatePinchZoom(
+          state.initialZoom,
+          state.initialPinchDistance,
+          distance,
+          DEFAULT_MIN_ZOOM,
+          DEFAULT_PINCH_MAX_ZOOM
+        );
+        const centerX = rect.left + rect.width / 2;
+        const centerY = rect.top + rect.height / 2;
+        const nextPan = calculateFocalZoomPan({
+          initialPan: state.initialPan,
+          initialZoom: state.initialZoom,
+          nextZoom,
+          focalOffsetFromCenter: {
+            x: state.initialMidpoint.x - centerX,
+            y: state.initialMidpoint.y - centerY,
+          },
+          midpointShift: {
+            x: midpoint.x - state.initialMidpoint.x,
+            y: midpoint.y - state.initialMidpoint.y,
+          },
+          stageWidth: rect.width,
+          stageHeight: rect.height,
+        });
+
+        zoomRef.current = nextZoom;
+        panRef.current = nextPan;
+        setZoom(nextZoom);
+        setPan(nextPan);
+        setIsTouchActive(true);
+        suppressBackdropClickUntilRef.current = Date.now() + 400;
+        return;
+      }
+
+      if (e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const dx = t.clientX - state.startX;
+      const dy = t.clientY - state.startY;
+      state.lastX = t.clientX;
+      state.lastY = t.clientY;
+
+      if (state.mode === 'pan') {
+        e.preventDefault();
+        if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+          state.moved = true;
+          suppressBackdropClickUntilRef.current = Date.now() + 350;
+        }
+        const nextPan = clampPanOffset(
+          { x: state.initialPan.x + dx, y: state.initialPan.y + dy },
+          zoomRef.current,
+          rect.width,
+          rect.height
+        );
+        panRef.current = nextPan;
+        setPan(nextPan);
+        setIsTouchActive(true);
+        return;
+      }
+
+      // Lock horizontal slide swipe vs downward vertical dismiss at 1x zoom
+      if (state.mode === 'none') {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+        if (Math.abs(dx) >= Math.abs(dy) * 1.1) {
+          state.mode = 'swipe-h';
+        } else if (dy > 0) {
+          state.mode = 'swipe-v';
+        } else {
+          return;
+        }
+      }
+
+      if (state.mode === 'swipe-h') {
+        e.preventDefault();
+        state.moved = true;
+        setIsTouchActive(true);
+        suppressBackdropClickUntilRef.current = Date.now() + 350;
+        setSwipeOffset({
+          x: applySwipeRubberBand(dx, total <= 1, 76),
+          y: 0,
+        });
+      } else if (state.mode === 'swipe-v') {
+        e.preventDefault();
+        state.moved = true;
+        setIsTouchActive(true);
+        suppressBackdropClickUntilRef.current = Date.now() + 350;
+        setSwipeOffset({
+          x: dx * 0.25,
+          y: Math.max(0, dy),
+        });
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      const state = touchStateRef.current;
+      const rect = getStageRect();
+
+      // Pinch -> single-finger pan handoff
+      if (state.mode === 'pinch' && e.touches.length === 1) {
+        if (zoomRef.current <= DEFAULT_MIN_ZOOM + 0.04) {
+          resetTransforms();
+          state.mode = 'none';
+          return;
+        }
+        const remaining = e.touches[0];
+        touchStateRef.current = {
+          mode: 'pan',
+          startX: remaining.clientX,
+          startY: remaining.clientY,
+          startTime: Date.now(),
+          lastX: remaining.clientX,
+          lastY: remaining.clientY,
+          initialPan: { ...panRef.current },
+          initialZoom: zoomRef.current,
+          initialPinchDistance: 0,
+          initialMidpoint: { x: remaining.clientX, y: remaining.clientY },
+          moved: true,
+        };
+        return;
+      }
+
+      if (e.touches.length > 0) return;
+
+      const finishedMode = state.mode;
+      const dx = state.lastX - state.startX;
+      const dy = state.lastY - state.startY;
+      const durationMs = Date.now() - state.startTime;
+      const wasMoved = state.moved;
+
+      state.mode = 'none';
+      setIsTouchActive(false);
+
+      if (finishedMode === 'pinch') {
+        if (zoomRef.current <= DEFAULT_MIN_ZOOM + 0.04) {
+          resetTransforms();
+        } else {
+          const clampedPan = clampPanOffset(panRef.current, zoomRef.current, rect.width, rect.height);
+          panRef.current = clampedPan;
+          setPan(clampedPan);
+        }
+        return;
+      }
+
+      if (finishedMode === 'swipe-h') {
+        const decision = resolveFluidSwipeDecision({
+          deltaX: dx,
+          deltaY: dy,
+          durationMs,
+          stageWidth: rect.width,
+          total,
+        });
+        if (decision) {
+          const targetX = decision === 'next' ? -rect.width : rect.width;
+          setIsSettlingSlide(true);
+          setSwipeOffset({ x: targetX, y: 0 });
+          settleTimerRef.current = window.setTimeout(() => {
+            settleTimerRef.current = null;
+            setIsSettlingSlide(false);
+            goToIndex(decision === 'next' ? activeIndex + 1 : activeIndex - 1);
+          }, SLIDE_SETTLE_MS);
+        } else {
+          setIsSettlingSlide(true);
+          setSwipeOffset({ x: 0, y: 0 });
+          settleTimerRef.current = window.setTimeout(() => {
+            settleTimerRef.current = null;
+            setIsSettlingSlide(false);
+          }, SLIDE_SETTLE_MS);
+        }
+        return;
+      }
+
+      if (finishedMode === 'swipe-v') {
+        if (shouldDismissOnVerticalSwipe(dy, dx, durationMs)) {
+          onClose();
+        } else {
+          setIsSettlingSlide(true);
+          setSwipeOffset({ x: 0, y: 0 });
+          settleTimerRef.current = window.setTimeout(() => {
+            settleTimerRef.current = null;
+            setIsSettlingSlide(false);
+          }, SLIDE_SETTLE_MS);
+        }
+        return;
+      }
+
+      // Clean double-tap zoom centered on tapped spot on mobile
+      if (!wasMoved && (finishedMode === 'none' || finishedMode === 'pan')) {
+        const tap: TapRecord = { x: state.startX, y: state.startY, time: Date.now() };
+        if (isDoubleTapGesture(lastTapRef.current, tap)) {
+          lastTapRef.current = null;
+          suppressBackdropClickUntilRef.current = Date.now() + 400;
+          if (zoomRef.current > DEFAULT_MIN_ZOOM + 0.1) {
+            resetTransforms();
+          } else {
+            const targetZoom = 2.25;
+            const centerX = rect.left + rect.width / 2;
+            const centerY = rect.top + rect.height / 2;
+            const nextPan = calculateFocalZoomPan({
+              initialPan: { x: 0, y: 0 },
+              initialZoom: 1,
+              nextZoom: targetZoom,
+              focalOffsetFromCenter: { x: tap.x - centerX, y: tap.y - centerY },
+              stageWidth: rect.width,
+              stageHeight: rect.height,
+            });
+            zoomRef.current = targetZoom;
+            panRef.current = nextPan;
+            setZoom(targetZoom);
+            setPan(nextPan);
+          }
+        } else {
+          lastTapRef.current = tap;
+        }
+      }
+    };
+
+    stage.addEventListener('touchstart', onTouchStart, { passive: true });
+    stage.addEventListener('touchmove', onTouchMove, { passive: false });
+    stage.addEventListener('touchend', onTouchEnd, { passive: true });
+    stage.addEventListener('touchcancel', onTouchEnd, { passive: true });
+
+    return () => {
+      stage.removeEventListener('touchstart', onTouchStart);
+      stage.removeEventListener('touchmove', onTouchMove);
+      stage.removeEventListener('touchend', onTouchEnd);
+      stage.removeEventListener('touchcancel', onTouchEnd);
+    };
+  }, [isOpen, total, activeIndex, goToIndex, onClose, resetTransforms]);
+
   if (!isOpen || total === 0 || typeof document === 'undefined') {
     return null;
   }
 
   const current = images[wrapGalleryIndex(activeIndex, total)] || images[0];
+  const prevImage = total > 1 ? images[wrapGalleryIndex(activeIndex - 1, total)] : null;
+  const nextImage = total > 1 ? images[wrapGalleryIndex(activeIndex + 1, total)] : null;
   const displaySrc = imgFailed ? DEFAULT_TRUCK_FALLBACK_IMAGE : current.url;
 
+  // Desktop mouse pointer drag-to-pan (explicitly skips touch so mobile pinch/pan handles touch cleanly)
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (zoom <= DEFAULT_MIN_ZOOM) return;
+    if (e.pointerType === 'touch' || zoom <= DEFAULT_MIN_ZOOM) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     setIsDragging(true);
     dragStartRef.current = {
@@ -128,14 +533,16 @@ export const ListingImageLightbox: React.FC<ListingImageLightboxProps> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!isDragging || !dragStartRef.current || zoom <= DEFAULT_MIN_ZOOM) return;
+    if (e.pointerType === 'touch' || !isDragging || !dragStartRef.current || zoom <= DEFAULT_MIN_ZOOM) return;
     const dx = e.clientX - dragStartRef.current.x;
     const dy = e.clientY - dragStartRef.current.y;
     const maxOffset = Math.round(280 * zoom);
-    setPan({
+    const nextPan = {
       x: Math.max(-maxOffset, Math.min(maxOffset, dragStartRef.current.panX + dx)),
       y: Math.max(-maxOffset, Math.min(maxOffset, dragStartRef.current.panY + dy)),
-    });
+    };
+    panRef.current = nextPan;
+    setPan(nextPan);
   };
 
   const handlePointerUp = () => {
@@ -143,29 +550,12 @@ export const ListingImageLightbox: React.FC<ListingImageLightboxProps> = ({
     dragStartRef.current = null;
   };
 
-  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (zoom > DEFAULT_MIN_ZOOM || e.touches.length !== 1) return;
-    touchStartRef.current = {
-      x: e.touches[0].clientX,
-      y: e.touches[0].clientY,
-    };
-  };
-
-  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (!touchStartRef.current || zoom > DEFAULT_MIN_ZOOM || total <= 1) {
-      touchStartRef.current = null;
-      return;
-    }
-    const touch = e.changedTouches[0];
-    if (!touch) return;
-    const action = detectSwipeAction(
-      touch.clientX - touchStartRef.current.x,
-      touch.clientY - touchStartRef.current.y
-    );
-    touchStartRef.current = null;
-    if (action === 'next') goToIndex(activeIndex + 1);
-    else if (action === 'prev') goToIndex(activeIndex - 1);
-  };
+  const verticalDismissProgress =
+    swipeOffset.y > 0 ? Math.min(1, swipeOffset.y / 240) : 0;
+  const dismissScale = 1 - verticalDismissProgress * 0.14;
+  const backdropOpacity = Math.max(0.45, 0.95 - verticalDismissProgress * 0.45);
+  const showAdjacentSlides =
+    total > 1 && zoom <= DEFAULT_MIN_ZOOM + 0.02 && (swipeOffset.x !== 0 || isSettlingSlide) && swipeOffset.y === 0;
 
   return createPortal(
     <div
@@ -173,8 +563,13 @@ export const ListingImageLightbox: React.FC<ListingImageLightboxProps> = ({
       aria-modal="true"
       aria-label={title ? `Galeria de fotos: ${title}` : 'Galeria de fotos em tela cheia'}
       data-testid="listing-image-lightbox"
-      className="fixed inset-0 z-[90] bg-slate-950/95 backdrop-blur-sm flex flex-col select-none"
-      onClick={onClose}
+      data-no-swipe-nav="true"
+      style={{ backgroundColor: `rgba(2, 6, 23, ${backdropOpacity})` }}
+      className="fixed inset-0 z-[90] backdrop-blur-sm flex flex-col select-none transition-colors duration-150"
+      onClick={() => {
+        if (Date.now() < suppressBackdropClickUntilRef.current) return;
+        onClose();
+      }}
     >
       {/* Top Toolbar */}
       <div
@@ -185,7 +580,10 @@ export const ListingImageLightbox: React.FC<ListingImageLightboxProps> = ({
           <span className="text-xs sm:text-sm font-bold text-white truncate">
             {title || current.caption || 'Visualização da foto'}
           </span>
-          <span className="text-xs font-mono tabular-nums text-slate-300 shrink-0">
+          <span
+            data-testid="lightbox-counter"
+            className="text-xs font-mono tabular-nums text-slate-300 shrink-0"
+          >
             {activeIndex + 1} / {total}
           </span>
         </div>
@@ -193,7 +591,7 @@ export const ListingImageLightbox: React.FC<ListingImageLightboxProps> = ({
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={() => handleZoomChange(zoom - ZOOM_STEP)}
+            onClick={() => handleZoomChange(zoom - ZOOM_STEP, DEFAULT_PINCH_MAX_ZOOM)}
             disabled={zoom <= DEFAULT_MIN_ZOOM}
             aria-label="Diminuir zoom"
             title="Diminuir zoom (-)"
@@ -201,13 +599,16 @@ export const ListingImageLightbox: React.FC<ListingImageLightboxProps> = ({
           >
             <ZoomOut className="w-4 h-4" />
           </button>
-          <span className="text-xs font-mono tabular-nums text-slate-200 min-w-[44px] text-center">
+          <span
+            data-testid="lightbox-zoom-label"
+            className="text-xs font-mono tabular-nums text-slate-200 min-w-[44px] text-center"
+          >
             {Math.round(zoom * 100)}%
           </span>
           <button
             type="button"
-            onClick={() => handleZoomChange(zoom + ZOOM_STEP)}
-            disabled={zoom >= DEFAULT_MAX_ZOOM}
+            onClick={() => handleZoomChange(zoom + ZOOM_STEP, DEFAULT_PINCH_MAX_ZOOM)}
+            disabled={zoom >= DEFAULT_PINCH_MAX_ZOOM}
             aria-label="Aumentar zoom"
             title="Aumentar zoom (+)"
             className="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-35 text-white flex items-center justify-center transition cursor-pointer disabled:cursor-not-allowed"
@@ -240,11 +641,13 @@ export const ListingImageLightbox: React.FC<ListingImageLightboxProps> = ({
 
       {/* Main Viewport Stage — always guarantees 100% uncropped object-contain at 1x */}
       <div
-        className="relative flex-1 min-h-0 flex items-center justify-center overflow-hidden p-3 sm:p-6"
-        onTouchStart={handleTouchStart}
-        onTouchEnd={handleTouchEnd}
+        ref={stageRef}
+        data-testid="lightbox-stage"
+        data-zoom={zoom.toFixed(2)}
+        data-swipe-offset={Math.round(swipeOffset.x)}
+        className="relative flex-1 min-h-0 flex items-center justify-center overflow-hidden p-3 sm:p-6 touch-none"
       >
-        {total > 1 && (
+        {total > 1 && zoom <= DEFAULT_MIN_ZOOM + 0.02 && (
           <button
             type="button"
             onClick={(e) => {
@@ -259,7 +662,17 @@ export const ListingImageLightbox: React.FC<ListingImageLightboxProps> = ({
         )}
 
         <div
-          className={`w-full h-full flex items-center justify-center ${
+          style={{
+            transform:
+              zoom > DEFAULT_MIN_ZOOM + 0.02
+                ? undefined
+                : `translate3d(${swipeOffset.x}px, ${swipeOffset.y}px, 0) scale(${dismissScale})`,
+            transition:
+              isTouchActive || isDragging
+                ? 'none'
+                : `transform ${SLIDE_SETTLE_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`,
+          }}
+          className={`relative w-full h-full flex items-center justify-center will-change-transform ${
             zoom > DEFAULT_MIN_ZOOM
               ? isDragging
                 ? 'cursor-grabbing'
@@ -273,6 +686,22 @@ export const ListingImageLightbox: React.FC<ListingImageLightboxProps> = ({
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
         >
+          {/* Peeking Previous Image on Fluid Mobile Swipe */}
+          {showAdjacentSlides && prevImage && (
+            <div
+              aria-hidden="true"
+              className="absolute inset-y-0 right-full w-full h-full flex items-center justify-center p-3 sm:p-6 pointer-events-none"
+            >
+              <img
+                src={prevImage.url}
+                alt={prevImage.alt}
+                referrerPolicy="no-referrer"
+                draggable={false}
+                className="max-w-full max-h-full w-auto h-auto object-contain rounded-lg opacity-90"
+              />
+            </div>
+          )}
+
           <img
             src={displaySrc}
             alt={current.alt}
@@ -281,12 +710,29 @@ export const ListingImageLightbox: React.FC<ListingImageLightboxProps> = ({
             onError={() => setImgFailed(true)}
             style={{
               transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
+              transition: isTouchActive || isDragging ? 'none' : 'transform 160ms ease-out',
             }}
-            className="max-w-full max-h-full w-auto h-auto object-contain rounded-lg shadow-2xl transition-transform duration-150 ease-out"
+            className="max-w-full max-h-full w-auto h-auto object-contain rounded-lg shadow-2xl will-change-transform"
           />
+
+          {/* Peeking Next Image on Fluid Mobile Swipe */}
+          {showAdjacentSlides && nextImage && (
+            <div
+              aria-hidden="true"
+              className="absolute inset-y-0 left-full w-full h-full flex items-center justify-center p-3 sm:p-6 pointer-events-none"
+            >
+              <img
+                src={nextImage.url}
+                alt={nextImage.alt}
+                referrerPolicy="no-referrer"
+                draggable={false}
+                className="max-w-full max-h-full w-auto h-auto object-contain rounded-lg opacity-90"
+              />
+            </div>
+          )}
         </div>
 
-        {total > 1 && (
+        {total > 1 && zoom <= DEFAULT_MIN_ZOOM + 0.02 && (
           <button
             type="button"
             onClick={(e) => {
@@ -298,6 +744,16 @@ export const ListingImageLightbox: React.FC<ListingImageLightboxProps> = ({
           >
             <ChevronRight className="w-6 h-6" />
           </button>
+        )}
+
+        {/* Mobile-only quiet gesture tip at 1x zoom */}
+        {zoom <= DEFAULT_MIN_ZOOM + 0.02 && swipeOffset.x === 0 && swipeOffset.y === 0 && (
+          <div
+            aria-hidden="true"
+            className="md:hidden pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-slate-950/65 text-slate-300 text-[11px] font-medium whitespace-nowrap"
+          >
+            {total > 1 ? 'Deslize para trocar · Pinça para zoom' : 'Pinça ou toque duplo para zoom'}
+          </div>
         )}
       </div>
 

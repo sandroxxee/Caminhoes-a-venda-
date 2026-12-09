@@ -111,6 +111,7 @@ const STATIC_ROUTE_META: Record<string, { label: string; parentPath: string | nu
   '/admin/pdfs': { label: 'Central de PDFs', parentPath: '/admin' },
   '/admin/proposta-revendas': { label: 'Proposta Comercial Revendas', parentPath: '/admin' },
   '/admin/guia-video': { label: 'Guia de Vídeo', parentPath: '/admin' },
+  '/admin/seo': { label: 'SEO, OpenGraph & Sitemap', parentPath: '/admin' },
 };
 
 export function normalizeRoute(route: string): string {

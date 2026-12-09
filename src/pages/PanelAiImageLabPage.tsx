@@ -17,7 +17,11 @@ import {
 import { useApp } from '../context/AppContext';
 import type { TruckItem } from '../types';
 import { formatBRL } from '../utils/massBroadcast';
-import { compressImageFileToDataUrl } from '../utils/memoryOptimization';
+import {
+  compressImageFileToDataUrl,
+  releaseCanvasMemory,
+} from '../utils/memoryOptimization';
+import { cleanupArtStudioOnExit } from '../utils/browserCleanup';
 import { filterOwnedOrAdminTrucks } from '../utils/truckEdit';
 import {
   AiArtProposal,
@@ -40,6 +44,7 @@ import {
   AiLabChatMessage,
   AiLabChatPanel,
 } from '../components/creative/AiLabChatPanel';
+import { StudioCleanPhotoPanel } from '../components/creative/StudioCleanPhotoPanel';
 import { AiEnhancePanel } from '../components/AiStudio/AiEnhancePanel';
 import { GeminiErrorDiagnosticPanel } from '../components/GeminiErrorDiagnosticPanel';
 import type { GeminiBackendErrorDiagnostic } from '../utils/videoDebugLogger';
@@ -93,12 +98,12 @@ function loadImageElement(src: string): Promise<HTMLImageElement> {
 }
 
 function imageToCompressedJpegDataUrl(img: HTMLImageElement, maxDim = 1280): string | null {
+  const canvas = document.createElement('canvas');
   try {
     const w = img.naturalWidth || img.width;
     const h = img.naturalHeight || img.height;
     if (!w || !h) return null;
     const scale = Math.min(1, maxDim / Math.max(w, h));
-    const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(w * scale));
     canvas.height = Math.max(1, Math.round(h * scale));
     const ctx = canvas.getContext('2d');
@@ -107,6 +112,8 @@ function imageToCompressedJpegDataUrl(img: HTMLImageElement, maxDim = 1280): str
     return canvas.toDataURL('image/jpeg', 0.86);
   } catch {
     return null;
+  } finally {
+    releaseCanvasMemory(canvas);
   }
 }
 
@@ -129,7 +136,7 @@ export const PanelAiImageLabPage: React.FC = () => {
     return availableTrucks[0]?.id || '';
   }, [activeRoute, availableTrucks]);
 
-  const [labMode, setLabMode] = useState<'enhance' | 'editorial'>('enhance');
+  const [labMode, setLabMode] = useState<'enhance' | 'clean-ai' | 'editorial'>('enhance');
   const [selectedTruckId, setSelectedTruckId] = useState<string>(initialTruckId);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedPhotoIdx, setSelectedPhotoIdx] = useState(0);
@@ -160,6 +167,32 @@ export const PanelAiImageLabPage: React.FC = () => {
   const artCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const rawCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
+  const exitCleanupTriggeredRef = useRef(false);
+
+  // Release heavy studio canvas buffers when leaving editorial mode
+  useEffect(() => {
+    if (labMode !== 'editorial') {
+      releaseCanvasMemory(artCanvasRef.current);
+      releaseCanvasMemory(rawCanvasRef.current);
+    }
+  }, [labMode]);
+
+  // Automatic cleanup of temp files, studio LRU RAM, and excess browser cache on studio exit
+  useEffect(() => {
+    exitCleanupTriggeredRef.current = false;
+    const runExitCleanup = () => {
+      if (exitCleanupTriggeredRef.current) return;
+      exitCleanupTriggeredRef.current = true;
+      releaseCanvasMemory(artCanvasRef.current);
+      releaseCanvasMemory(rawCanvasRef.current);
+      void cleanupArtStudioOnExit();
+    };
+    window.addEventListener('pagehide', runExitCleanup);
+    return () => {
+      window.removeEventListener('pagehide', runExitCleanup);
+      runExitCleanup();
+    };
+  }, []);
 
   const selectedTruck = useMemo(
     () => availableTrucks.find((t) => t.id === selectedTruckId) || availableTrucks[0] || null,
@@ -526,6 +559,20 @@ export const PanelAiImageLabPage: React.FC = () => {
             <button
               type="button"
               role="tab"
+              data-testid="ai-lab-tab-clean-ai"
+              aria-selected={labMode === 'clean-ai'}
+              onClick={() => setLabMode('clean-ai')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                labMode === 'clean-ai'
+                  ? 'bg-white dark:bg-white/15 text-slate-950 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              Limpeza &amp; Foto IA
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={labMode === 'editorial'}
               onClick={() => setLabMode('editorial')}
               className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
@@ -595,7 +642,33 @@ export const PanelAiImageLabPage: React.FC = () => {
         </div>
       )}
 
-      {labMode === 'enhance' ? (
+      {labMode === 'clean-ai' ? (
+        <StudioCleanPhotoPanel
+          availableTrucks={availableTrucks}
+          selectedTruck={selectedTruck}
+          selectedPhotoIdx={selectedPhotoIdx}
+          uploadedPhotoDataUrl={uploadedPhotoDataUrl}
+          activePhotoSrc={activePhotoSrc}
+          photoDataUrlForAi={photoDataUrlForAi}
+          isLoadingPhoto={isLoadingPhoto}
+          vehicleCtx={vehicleCtx}
+          onSelectTruck={setSelectedTruckId}
+          onSelectPhotoIdx={(idx) => {
+            setUploadedPhotoDataUrl(null);
+            setSelectedPhotoIdx(idx);
+          }}
+          onUploadFile={handleUploadPhoto}
+          onApplyGeneratedPhoto={(dataUrl, targetMode) => {
+            setUploadedPhotoDataUrl(dataUrl);
+            setDiagnosis(null);
+            setAiError(null);
+            setAiErrorDiagnostic(null);
+            setLabMode(targetMode);
+            showToast('Nova foto limpa aplicada ao estúdio.', 'success');
+          }}
+          onNotify={showToast}
+        />
+      ) : labMode === 'enhance' ? (
         <AiEnhancePanel
           initialImageUrl={activePhotoSrc || undefined}
           vehicleContext={vehicleCtx}

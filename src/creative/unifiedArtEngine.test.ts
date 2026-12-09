@@ -143,9 +143,8 @@ test('canUserManageTruckMedia strictly blocks accounts that did not create the l
   assert.equal(canUserManageTruckMedia(SAMPLE_TRUCK, ownerSeller, 'vendedor'), true);
   // Active admin can manage media
   assert.equal(canUserManageTruckMedia(SAMPLE_TRUCK, adminUser, 'admin'), true);
-  // Another seller/revenda who did NOT create the listing MUST NOT see creative tools
+  // Any other account that did NOT create the listing MUST NOT see creative tools
   assert.equal(canUserManageTruckMedia(SAMPLE_TRUCK, otherSeller, 'revenda'), false);
-  // Buyer or visitor MUST NOT see creative tools
   assert.equal(canUserManageTruckMedia(SAMPLE_TRUCK, buyerUser, 'comprador'), false);
   assert.equal(canUserManageTruckMedia(SAMPLE_TRUCK, null, 'visitante'), false);
 });
@@ -157,20 +156,25 @@ test('filterOwnedOrAdminTrucks never leaks third-party listings into Visual Stud
   ];
   const seller1 = { id: 'seller-1', ativo: true, role: 'vendedor' as const };
   const sellerWithZeroListings = { id: 'seller-3', ativo: true, role: 'revenda' as const };
-  const buyer = { id: 'seller-1', ativo: true, role: 'comprador' as const };
+  const ownerLegacyComprador = { id: 'seller-1', ativo: true, role: 'comprador' as const };
+  const strangerLegacyComprador = { id: 'buyer-99', ativo: true, role: 'comprador' as const };
   const admin = { id: 'admin-1', ativo: true, role: 'admin' as const };
 
   assert.deepEqual(
     filterOwnedOrAdminTrucks(trucks, seller1, 'vendedor').map((t) => t.id),
     ['t1']
   );
-  // Seller with zero listings gets an empty array — NEVER falls back to other people's listings
+  // Account with zero listings gets an empty array — NEVER falls back to other people's listings
   assert.deepEqual(
     filterOwnedOrAdminTrucks(trucks, sellerWithZeroListings, 'revenda'),
     []
   );
-  // Buyer gets empty array
-  assert.deepEqual(filterOwnedOrAdminTrucks(trucks, buyer, 'comprador'), []);
+  // Any unified account owns its own listings, never another account's listings
+  assert.deepEqual(
+    filterOwnedOrAdminTrucks(trucks, ownerLegacyComprador, 'comprador').map((t) => t.id),
+    ['t1']
+  );
+  assert.deepEqual(filterOwnedOrAdminTrucks(trucks, strangerLegacyComprador, 'comprador'), []);
   // Admin gets all listings
   assert.equal(filterOwnedOrAdminTrucks(trucks, admin, 'admin').length, 2);
 });

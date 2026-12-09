@@ -15,6 +15,7 @@ import {
   isImageApiRoute,
   isImageRequest,
   isStaticAssetRequest,
+  trimCacheEntries,
   warmImageUrls,
 } from './utils/swCacheStrategy';
 import type { TruckItem } from './types';
@@ -176,7 +177,7 @@ async function handleListingsApiRequest(event: FetchEventLike): Promise<Response
               if (!isConstrainedConnection(getNavigatorConnection())) {
                 const primaryPhotos = collectCatalogWarmImageUrls(data.listings, {
                   variant: 'card',
-                  maxListings: 16,
+                  maxListings: 6,
                   photosPerTruck: 1,
                 });
                 if (primaryPhotos.length > 0) {
@@ -184,8 +185,8 @@ async function handleListingsApiRequest(event: FetchEventLike): Promise<Response
                     urls: primaryPhotos,
                     cacheStorage: caches,
                     maxEntries: MAX_CACHED_IMAGES,
-                    maxBatch: 16,
-                    concurrency: 3,
+                    maxBatch: 6,
+                    concurrency: 2,
                   }).catch(() => 0);
                 }
               }
@@ -259,7 +260,9 @@ async function handleNavigationRequest(request: Request): Promise<Response> {
   try {
     const networkResponse = await fetch(request);
     if (networkResponse.ok) {
-      void pagesCache.put(request, networkResponse.clone());
+      void pagesCache
+        .put(request, networkResponse.clone())
+        .then(() => trimCacheEntries(caches, PAGES_CACHE, 15));
       void shellCache.put('/', networkResponse.clone());
     }
     return networkResponse;

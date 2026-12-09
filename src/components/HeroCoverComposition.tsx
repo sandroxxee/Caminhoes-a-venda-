@@ -184,7 +184,7 @@ export const HeroCoverComposition: React.FC<HeroCoverCompositionProps> = ({
       onPointerUp={handlePointerUp}
       onPointerLeave={handlePointerUp}
       className={`relative flex flex-col justify-between overflow-hidden select-none ${
-        previewMode ? 'min-h-[300px] sm:min-h-[360px] bg-[#040a18]' : 'min-h-[430px] sm:min-h-[490px]'
+        previewMode ? 'min-h-[300px] sm:min-h-[360px] bg-[#040a18]' : 'min-h-[250px] sm:min-h-[330px]'
       }`}
     >
       {/* Full-bleed Hero Background Image */}
@@ -201,7 +201,7 @@ export const HeroCoverComposition: React.FC<HeroCoverCompositionProps> = ({
             alt="Capa principal Caminhões à Venda"
             variant="hero"
             priority
-            wrapperClassName="w-full h-full"
+            wrapperClassName="w-full h-full hero-bg-motion"
             className={`w-full h-full object-cover ${heroPositionClass}`}
           />
         )}
@@ -213,31 +213,33 @@ export const HeroCoverComposition: React.FC<HeroCoverCompositionProps> = ({
         />
         {!previewMode && (
           <>
-            <div className="hidden dark:block absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#040a18] via-[#040a18]/80 to-transparent" />
-            <div className="dark:hidden absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/45 to-transparent" />
+            <div
+              aria-hidden="true"
+              className="hero-sheen-beam pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/15 to-transparent"
+            />
+            <div className="hidden dark:block absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#040a18] via-[#040a18]/75 to-transparent" />
+            <div className="dark:hidden absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/40 to-transparent" />
           </>
         )}
       </div>
 
-      {/* TOP-RIGHT BRUSH / SCRIPT CALLOUT (like "Seu próximo caminhão está aqui!") */}
-      {typo.calloutEnabled && (
+      {/* TOP-RIGHT BRUSH / SCRIPT CALLOUT (Admin Studio preview only — keeps live hero clean) */}
+      {previewMode && typo.calloutEnabled && (
         <div
-          className={`${
-            previewMode ? 'block top-4 right-4 sm:top-6 sm:right-7' : 'hidden md:block top-8 right-6 lg:right-12'
-          } absolute z-20 pointer-events-none text-right`}
+          className="block top-4 right-4 sm:top-6 sm:right-7 absolute z-20 pointer-events-none text-right"
           style={{
             transform: `rotate(${typo.calloutTiltDeg}deg)`,
             fontFamily: getHeroFontFamily(typo.calloutFontId),
           }}
         >
           <div
-            className={`${previewMode ? 'text-xl sm:text-2xl' : 'text-2xl lg:text-4xl'} text-white leading-tight font-bold`}
+            className="text-xl sm:text-2xl text-white leading-tight font-bold"
             style={{ textShadow: STROKE_SHADOW }}
           >
             {typo.calloutLine1}
           </div>
           <div
-            className={`${previewMode ? 'text-2xl sm:text-4xl' : 'text-4xl lg:text-5xl'} leading-none font-bold -mt-0.5`}
+            className="text-2xl sm:text-4xl leading-none font-bold -mt-0.5"
             style={{
               color: calloutAccentColor,
               textShadow: `${STROKE_SHADOW}, 0 0 22px ${calloutAccentColor}80`,
@@ -250,20 +252,16 @@ export const HeroCoverComposition: React.FC<HeroCoverCompositionProps> = ({
               <BrushSwooshSvg
                 colorStart="#ffffff"
                 colorEnd={calloutAccentColor}
-                className={previewMode ? 'w-36 h-3.5' : 'w-48 lg:w-56 h-4'}
+                className="w-36 h-3.5"
               />
             </div>
           )}
         </div>
       )}
 
-      {/* BOTTOM-RIGHT DIAGONAL RIBBON BADGE (like "As melhores ofertas, em um só lugar!") */}
-      {typo.ribbonEnabled && (
-        <div
-          className={`${
-            previewMode ? 'block' : 'hidden lg:block'
-          } absolute bottom-0 right-0 z-20 pointer-events-none`}
-        >
+      {/* BOTTOM-RIGHT DIAGONAL RIBBON BADGE (Admin Studio preview only — keeps live hero clean) */}
+      {previewMode && typo.ribbonEnabled && (
+        <div className="block absolute bottom-0 right-0 z-20 pointer-events-none">
           <div
             className="pl-12 pr-6 py-3 sm:pl-14 sm:pr-8 sm:py-4 text-right shadow-[0_0_30px_rgba(14,165,233,0.45)]"
             style={{
@@ -274,7 +272,7 @@ export const HeroCoverComposition: React.FC<HeroCoverCompositionProps> = ({
             }}
           >
             <div
-              className={`${previewMode ? 'text-xs sm:text-sm' : 'text-sm xl:text-base'} italic font-black leading-tight`}
+              className="text-xs sm:text-sm italic font-black leading-tight"
               style={{ color: ribbonTheme.text, textShadow: SOFT_SHADOW }}
             >
               {typo.ribbonLine1}
@@ -347,6 +345,7 @@ export const HeroCoverComposition: React.FC<HeroCoverCompositionProps> = ({
             }}
           >
             <h1
+              data-testid="hero-cover-headline"
               className={`font-black tracking-tight leading-[0.94] text-white ${
                 typo.headlineItalic ? 'italic' : ''
               } ${typo.headlineUppercase ? 'uppercase' : ''}`}
@@ -355,9 +354,22 @@ export const HeroCoverComposition: React.FC<HeroCoverCompositionProps> = ({
                 textShadow: typo.headlineStroke ? STROKE_SHADOW : SOFT_SHADOW,
               }}
             >
-              {settings.heroTitleTop} <br />
               <span
-                className="block my-0.5"
+                data-text={settings.heroTitleTop}
+                className={
+                  previewMode
+                    ? 'inline-block'
+                    : 'hero-line-enter hero-letter-reflect hero-letter-reflect-once'
+                }
+              >
+                {settings.heroTitleTop}
+              </span>
+              <br />
+              <span
+                data-text={settings.heroTitleHighlight}
+                className={`block my-0.5 ${
+                  previewMode ? '' : 'hero-highlight-enter hero-letter-reflect'
+                }`}
                 style={{
                   color: highlightTheme.color,
                   fontSize: `clamp(${Math.round(highlightBasePx * 0.65)}px, ${previewMode ? '4.5vw' : '5.8vw'}, ${highlightBasePx}px)`,
@@ -368,11 +380,21 @@ export const HeroCoverComposition: React.FC<HeroCoverCompositionProps> = ({
               >
                 {settings.heroTitleHighlight}
               </span>
-              {settings.heroTitleBottom}
+              <span
+                data-text={settings.heroTitleBottom}
+                className={
+                  previewMode
+                    ? 'inline-block'
+                    : 'hero-line-enter hero-letter-reflect hero-letter-reflect-once'
+                }
+                style={previewMode ? undefined : { animationDelay: '0.18s' }}
+              >
+                {settings.heroTitleBottom}
+              </span>
             </h1>
 
             {typo.headlineSwoosh && (
-              <div className="mt-2">
+              <div className={previewMode ? 'mt-2' : 'mt-2 hero-swoosh-enter'}>
                 <BrushSwooshSvg
                   colorStart={highlightTheme.swooshColor}
                   colorEnd={highlightTheme.swooshEnd}
@@ -382,9 +404,13 @@ export const HeroCoverComposition: React.FC<HeroCoverCompositionProps> = ({
             )}
           </div>
 
-          {children}
+          {children && (
+            <div className={previewMode ? undefined : 'hero-sub-enter'}>{children}</div>
+          )}
         </div>
-        {bottomSlot}
+        {bottomSlot && (
+          <div className={previewMode ? undefined : 'hero-search-enter'}>{bottomSlot}</div>
+        )}
       </div>
     </section>
   );

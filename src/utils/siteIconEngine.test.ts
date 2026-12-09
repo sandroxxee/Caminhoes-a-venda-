@@ -11,6 +11,7 @@ import {
   getSiteIconDefinition,
   resolveCategoryIconKey,
   resolveHeaderIconToSiteIconKey,
+  resolveMobileNavIconToSiteIconKey,
   resolveRouteIconKey,
 } from './siteIconEngine';
 
@@ -51,26 +52,45 @@ test('resolveRouteIconKey assigns unique dedicated icons for Admin, Panel, and c
   assert.equal(resolveRouteIconKey('/admin/publicidade'), 'publicidade');
   assert.equal(resolveRouteIconKey('/admin/divulgacao'), 'megafone');
   assert.equal(resolveRouteIconKey('/admin/assistente'), 'ia');
+  assert.equal(resolveRouteIconKey('/admin/seo'), 'seo');
+  assert.equal(resolveRouteIconKey('/admin/guia-video'), 'guia-video');
   assert.equal(resolveRouteIconKey('/estudio-video'), 'video');
+  assert.equal(resolveRouteIconKey('/painel'), 'painel');
+  assert.equal(resolveRouteIconKey('/painel/artes'), 'artes');
   assert.equal(resolveRouteIconKey('/painel?aba=notificacoes'), 'notificacoes');
   assert.equal(resolveRouteIconKey('/painel/favoritos'), 'favoritos');
   assert.equal(resolveRouteIconKey('/painel/mensagens'), 'chat');
 });
 
-test('resolveHeaderIconToSiteIconKey bridges compact Header keys to unified SiteIconKey catalog', () => {
+test('resolveHeaderIconToSiteIconKey and resolveMobileNavIconToSiteIconKey bridge nav keys to SiteIconKey catalog', () => {
   assert.equal(resolveHeaderIconToSiteIconKey('home'), 'home');
   assert.equal(resolveHeaderIconToSiteIconKey('truck'), 'caminhoes');
   assert.equal(resolveHeaderIconToSiteIconKey('store'), 'revendas');
+  assert.equal(resolveHeaderIconToSiteIconKey('login'), 'entrar');
+  assert.equal(resolveHeaderIconToSiteIconKey('signup'), 'cadastro');
+  assert.equal(resolveHeaderIconToSiteIconKey('clock'), 'ultimo');
+  assert.equal(resolveHeaderIconToSiteIconKey('panel'), 'painel');
   assert.equal(resolveHeaderIconToSiteIconKey('notifications'), 'notificacoes');
   assert.equal(resolveHeaderIconToSiteIconKey('map'), 'mapa');
   assert.equal(resolveHeaderIconToSiteIconKey('messages'), 'chat');
   assert.equal(resolveHeaderIconToSiteIconKey('favorites'), 'favoritos');
   assert.equal(resolveHeaderIconToSiteIconKey('admin'), 'admin');
+
+  assert.equal(resolveMobileNavIconToSiteIconKey('home'), 'home');
+  assert.equal(resolveMobileNavIconToSiteIconKey('catalog'), 'caminhoes');
+  assert.equal(resolveMobileNavIconToSiteIconKey('search'), 'busca');
+  assert.equal(resolveMobileNavIconToSiteIconKey('publish'), 'anunciar');
+  assert.equal(resolveMobileNavIconToSiteIconKey('favorites'), 'favoritos');
+  assert.equal(resolveMobileNavIconToSiteIconKey('admin'), 'painel');
+  assert.equal(resolveMobileNavIconToSiteIconKey('pending'), 'moderacao');
+  assert.equal(resolveMobileNavIconToSiteIconKey('account'), 'usuario');
 });
 
-test('all SiteIconKey entries resolve cleanly across 3D Studio, Lucide, Iconify, and custom override modes', () => {
+test('all SiteIconKey entries resolve cleanly across 3D Realista, Studio 3D, Lucide, Iconify, and custom override modes', () => {
   const solarPack = ICON_PACK_CATALOG.find((p) => p.id === 'solar-duotone')!;
-  const studioKeys = ['carretas', 'agricola', 'pdfs', 'avaliacao', 'proposta', 'publicidade', 'mapa', 'video', 'notificacoes'] as const;
+  const studioKeys = ['pdfs', 'avaliacao', 'proposta', 'publicidade', 'mapa', 'video', 'notificacoes'] as const;
+
+  assert.equal(DEFAULT_SITE_SETTINGS.activeIconPackId, '3d-realista');
 
   for (const key of ALL_SITE_ICON_KEYS) {
     const def = getSiteIconDefinition(key);
@@ -78,12 +98,20 @@ test('all SiteIconKey entries resolve cleanly across 3D Studio, Lucide, Iconify,
     assert.ok(def.label.length > 0);
     assert.ok(def.lucideName.length > 0);
     assert.ok(def.iconifyMaps.solar.length > 0);
+    assert.equal(def.realista3dSrc, `/assets/icons3d-realista/${key}.webp`);
 
     const spec3d = resolveIconRenderSpec(key, DEFAULT_SITE_SETTINGS);
+    assert.equal(spec3d.kind, '3d-local');
+    assert.equal(spec3d.src, `/assets/icons3d-realista/${key}.webp`);
+
+    const specOficial = resolveIconRenderSpec(key, {
+      ...DEFAULT_SITE_SETTINGS,
+      activeIconPackId: '3d-oficial',
+    });
     if ((studioKeys as readonly string[]).includes(key)) {
-      assert.equal(spec3d.kind, '3d-studio-svg');
+      assert.equal(specOficial.kind, '3d-studio-svg');
     } else {
-      assert.equal(spec3d.kind, '3d-local');
+      assert.equal(specOficial.kind, '3d-local');
     }
 
     const specLucide = resolveIconRenderSpec(key, {
@@ -100,7 +128,7 @@ test('all SiteIconKey entries resolve cleanly across 3D Studio, Lucide, Iconify,
     assert.equal(specIconify.kind, 'iconify');
   }
 
-  // Per-slot custom upload overrides studio 3D vector too
+  // Per-slot custom upload overrides 3D realista pack too
   const customPdfSpec = resolveIconRenderSpec('pdfs', {
     ...DEFAULT_SITE_SETTINGS,
     customIconOverrides: {

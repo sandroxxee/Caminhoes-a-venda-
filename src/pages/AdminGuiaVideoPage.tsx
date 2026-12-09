@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   ArrowLeft,
-  Film,
   Server,
   Cpu,
   CheckCircle2,
@@ -10,6 +9,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { Icon3DGuiaVideo } from '../components/Icons3D';
 
 export const AdminGuiaVideoPage: React.FC = () => {
   const { navigate } = useApp();
@@ -18,8 +18,8 @@ export const AdminGuiaVideoPage: React.FC = () => {
     <div className="site-container py-8 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4 bg-white dark:bg-[#0b162f] p-6 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm">
         <div className="flex items-center gap-4">
-          <div className="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-500/15 border border-blue-200 dark:border-blue-400/30 flex items-center justify-center shrink-0">
-            <Film className="w-6 h-6 text-[#1877f2] dark:text-[#38bdf8]" />
+          <div className="icon-3d-stage w-14 h-14 shrink-0">
+            <Icon3DGuiaVideo className="w-14 h-14" />
           </div>
           <div>
             <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#1877f2] dark:text-[#38bdf8]">

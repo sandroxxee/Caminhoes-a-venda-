@@ -228,7 +228,7 @@ test('/painel/divulgacao permissions and route prefetch mapping work properly', 
   });
 
   assert.equal(checkRouteAccess('/painel/divulgacao', null, 'comprador').allowed, false);
-  assert.equal(checkRouteAccess('/painel/divulgacao', mkUser('comprador'), 'comprador').allowed, false);
+  assert.equal(checkRouteAccess('/painel/divulgacao', mkUser('comprador'), 'comprador').allowed, true);
   assert.equal(checkRouteAccess('/painel/divulgacao', mkUser('vendedor'), 'vendedor').allowed, true);
   assert.equal(checkRouteAccess('/painel/divulgacao', mkUser('revenda'), 'revenda').allowed, true);
   assert.equal(checkRouteAccess('/painel/divulgacao', mkUser('admin'), 'admin').allowed, true);

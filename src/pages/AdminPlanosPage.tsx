@@ -161,8 +161,8 @@ export const AdminPlanosPage: React.FC = () => {
       {/* Header */}
       <div className="bg-white dark:bg-[#0b162f] p-6 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <div className="w-14 h-14 flex items-center justify-center shrink-0">
-            <Icon3DCreditCard className="w-13 h-13" />
+          <div className="icon-3d-stage w-14 h-14 shrink-0">
+            <Icon3DCreditCard className="w-14 h-14" />
           </div>
           <div>
             <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white text-crisp">

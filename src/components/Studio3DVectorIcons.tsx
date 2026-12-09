@@ -7,10 +7,8 @@ interface StudioIconProps {
 }
 
 /**
- * High-definition transparent 3D studio vector icons for specialized portal categories
- * and administrative modules (Carretas, Agrícola, PDFs, Carta de Avaliação, Proposta Revendas,
- * Publicidade, Mapa, Estúdio de Vídeo e Notificações).
- * Styled to match the lighting, glossy gradients, and depth of the native /assets/icons3d/*.webp set.
+ * High-definition transparent 3D studio vector icons for administrative and action modules
+ * (PDFs, Carta de Avaliação, Proposta Revendas, Publicidade, Mapa, Estúdio de Vídeo e Notificações).
  */
 export const Studio3DVectorIcon: React.FC<StudioIconProps> = memo(
   ({ iconKey, className = 'w-12 h-12' }) => {
@@ -18,96 +16,6 @@ export const Studio3DVectorIcon: React.FC<StudioIconProps> = memo(
     const cls = `icon-3d-img select-none pointer-events-none transform-gpu ${className}`;
 
     switch (iconKey) {
-      case 'carretas':
-        return (
-          <svg viewBox="0 0 64 52" fill="none" aria-hidden="true" className={cls}>
-            <defs>
-              <linearGradient id={`carBody-${uid}`} x1="8" y1="8" x2="54" y2="34" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stopColor="#F8FAFC" />
-                <stop offset="55%" stopColor="#CBD5E1" />
-                <stop offset="100%" stopColor="#94A3B8" />
-              </linearGradient>
-              <linearGradient id={`carStripe-${uid}`} x1="8" y1="20" x2="56" y2="26" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stopColor="#38BDF8" />
-                <stop offset="55%" stopColor="#2563EB" />
-                <stop offset="100%" stopColor="#1E3A8A" />
-              </linearGradient>
-              <linearGradient id={`carChassis-${uid}`} x1="6" y1="33" x2="58" y2="40" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stopColor="#334155" />
-                <stop offset="100%" stopColor="#0F172A" />
-              </linearGradient>
-            </defs>
-            {/* Ground shadow */}
-            <ellipse cx="32" cy="46.5" rx="25" ry="3.5" fill="rgba(2,6,23,0.42)" />
-            {/* Main refrigerated / box semi-trailer body */}
-            <rect x="7" y="8" width="49" height="25" rx="4.5" fill={`url(#carBody-${uid})`} stroke="#E2E8F0" strokeWidth="1.4" />
-            {/* Top specular sheen */}
-            <rect x="9" y="9.5" width="45" height="5" rx="2.5" fill="rgba(255,255,255,0.65)" />
-            {/* Vertical ribs */}
-            <line x1="18" y1="10" x2="18" y2="31" stroke="#94A3B8" strokeOpacity="0.45" strokeWidth="1.2" />
-            <line x1="30" y1="10" x2="30" y2="31" stroke="#94A3B8" strokeOpacity="0.45" strokeWidth="1.2" />
-            <line x1="42" y1="10" x2="42" y2="31" stroke="#94A3B8" strokeOpacity="0.45" strokeWidth="1.2" />
-            {/* Portal royal blue stripe */}
-            <rect x="7.5" y="21.5" width="48" height="4.8" fill={`url(#carStripe-${uid})`} />
-            {/* Reflective amber/red side markers */}
-            <rect x="11" y="29" width="5" height="2" rx="1" fill="#FACC15" />
-            <rect x="48" y="29" width="5" height="2" rx="1" fill="#EF4444" />
-            {/* Chassis beam + kingpin landing gear */}
-            <rect x="8" y="33" width="48" height="4.5" rx="2" fill={`url(#carChassis-${uid})`} />
-            <rect x="13" y="37" width="3.2" height="7" rx="1" fill="#475569" />
-            <rect x="11.5" y="42.5" width="6.2" height="2" rx="1" fill="#1E293B" />
-            {/* Triple axles (3-eixo carreta) */}
-            {[31, 41, 51].map((cx) => (
-              <g key={cx}>
-                <circle cx={cx} cy="40.5" r="5" fill="#0F172A" stroke="#475569" strokeWidth="1.2" />
-                <circle cx={cx} cy="40.5" r="2.2" fill="#CBD5E1" />
-                <circle cx={cx} cy="40.5" r="0.9" fill="#1E293B" />
-              </g>
-            ))}
-          </svg>
-        );
-
-      case 'agricola':
-        return (
-          <svg viewBox="0 0 64 56" fill="none" aria-hidden="true" className={cls}>
-            <defs>
-              <linearGradient id={`agGreen-${uid}`} x1="12" y1="10" x2="52" y2="40" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stopColor="#4ADE80" />
-                <stop offset="48%" stopColor="#16A34A" />
-                <stop offset="100%" stopColor="#14532D" />
-              </linearGradient>
-              <linearGradient id={`agGlass-${uid}`} x1="18" y1="11" x2="34" y2="25" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stopColor="#BAE6FD" />
-                <stop offset="100%" stopColor="#1E3A8A" />
-              </linearGradient>
-              <linearGradient id={`agRim-${uid}`} x1="12" y1="30" x2="26" y2="46" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stopColor="#FEF08A" />
-                <stop offset="100%" stopColor="#EAB308" />
-              </linearGradient>
-            </defs>
-            <ellipse cx="33" cy="50" rx="23" ry="3.5" fill="rgba(2,6,23,0.42)" />
-            {/* Exhaust stack */}
-            <path d="M40 21V11C40 9.6 41.2 8.5 42.6 8.5H44" stroke="#334155" strokeWidth="2.8" strokeLinecap="round" />
-            {/* Cab roof & glass */}
-            <path d="M16 11H34L36.5 23H14.5L16 11Z" fill={`url(#agGlass-${uid})`} stroke="#86EFAC" strokeWidth="1.4" />
-            <rect x="14" y="8.5" width="22" height="3.8" rx="1.9" fill={`url(#agGreen-${uid})`} stroke="#BBF7D0" strokeWidth="1.1" />
-            {/* Engine hood */}
-            <path d="M13 23H49C51.8 23 54 25.2 54 28V36H13V23Z" fill={`url(#agGreen-${uid})`} stroke="#86EFAC" strokeWidth="1.4" />
-            {/* Yellow farm stripe & grille */}
-            <rect x="33" y="27.5" width="20.5" height="3" rx="1.2" fill="#FACC15" />
-            <rect x="50" y="25.5" width="3.5" height="9" rx="1.2" fill="#0F172A" />
-            <circle cx="52" cy="27.5" r="1.4" fill="#FEF08A" />
-            {/* Big rear tractor tire */}
-            <circle cx="21" cy="39" r="11" fill="#0F172A" stroke="#334155" strokeWidth="2" />
-            <circle cx="21" cy="39" r="5.6" fill={`url(#agRim-${uid})`} stroke="#FEF9C3" strokeWidth="1.2" />
-            <circle cx="21" cy="39" r="2.1" fill="#14532D" />
-            {/* Front tractor tire */}
-            <circle cx="47.5" cy="42.5" r="7" fill="#0F172A" stroke="#334155" strokeWidth="1.8" />
-            <circle cx="47.5" cy="42.5" r="3.5" fill={`url(#agRim-${uid})`} stroke="#FEF9C3" strokeWidth="1" />
-            <circle cx="47.5" cy="42.5" r="1.3" fill="#14532D" />
-          </svg>
-        );
-
       case 'pdfs':
         return (
           <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" className={cls}>

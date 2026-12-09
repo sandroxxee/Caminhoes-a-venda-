@@ -322,15 +322,6 @@ export function resolveMobileDrawerItems(input: HeaderNavInput): HeaderNavItem[]
         active: flags.isNotifications,
         badgeCount: input.unreadNotificationsCount,
         badgeTone: 'emerald',
-      },
-      {
-        id: 'mobile-publish',
-        label: input.canPublishListings ? 'Anunciar' : 'Quero Anunciar',
-        tooltip: 'Publicar veículo',
-        path: '/anunciar',
-        iconKey: 'publish',
-        iconOnly: false,
-        active: flags.isPublish,
       }
     );
 
@@ -362,26 +353,15 @@ export function resolveMobileDrawerItems(input: HeaderNavInput): HeaderNavItem[]
       });
     }
   } else {
-    items.push(
-      {
-        id: 'mobile-login',
-        label: 'Entrar',
-        tooltip: 'Fazer login',
-        path: '/login',
-        iconKey: 'login',
-        iconOnly: false,
-        active: flags.isLogin,
-      },
-      {
-        id: 'mobile-register',
-        label: 'Criar Conta',
-        tooltip: 'Cadastrar nova conta',
-        path: '/cadastro',
-        iconKey: 'signup',
-        iconOnly: false,
-        active: flags.isRegister,
-      }
-    );
+    items.push({
+      id: 'mobile-login',
+      label: 'Entrar',
+      tooltip: 'Fazer login',
+      path: '/login',
+      iconKey: 'login',
+      iconOnly: false,
+      active: flags.isLogin,
+    });
   }
 
   items.push(

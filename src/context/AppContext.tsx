@@ -62,7 +62,9 @@ import {
   requestDevSessionApi,
   restoreSessionApi,
   setServerAuthToken,
+  unlinkGoogleAccountApi,
   updateMyProfileApi,
+  uploadProfileAvatarApi,
 } from '../services/authService';
 import {
   fetchAdminUsersApi,
@@ -190,6 +192,14 @@ export interface OfflineCatalogState {
 const SUPABASE_CATALOG_PREFS_KEY = 'cv_supabase_catalog_prefs_v1';
 const SUPABASE_CATALOG_CACHE_KEY = 'cv_sb_catalog_cache_v1';
 const INITIAL_TRUCK_ID_SET = new Set(INITIAL_TRUCKS.map((t) => t.id));
+const TEST_SHOWCASE_TRUCK_IDS = new Set([
+  'truck-8',
+  'truck-9',
+  'truck-10',
+  'truck-11',
+  'truck-12',
+  'truck-13',
+]);
 const preconnectedHosts = new Set<string>();
 
 function ensurePreconnect(host?: string): void {
@@ -290,6 +300,27 @@ interface AppContextType {
   updateCurrentUserProfile: (
     updates: ProfileSocialUpdateInput
   ) => Promise<{ ok: boolean; error?: string; supabaseSynced?: boolean; supabaseMessage?: string }>;
+  uploadCurrentUserAvatar: (payload: {
+    imageDataUrl?: string;
+    useGoogleAvatar?: boolean;
+    remove?: boolean;
+  }) => Promise<{
+    ok: boolean;
+    error?: string;
+    avatarUrl?: string | null;
+    storage?: string;
+    supabaseSynced?: boolean;
+    supabaseMessage?: string;
+  }>;
+  unlinkCurrentUserGoogle: () => Promise<{
+    ok: boolean;
+    error?: string;
+    supabaseSynced?: boolean;
+  }>;
+  refreshSessionFromServer: () => Promise<{
+    authenticated: boolean;
+    user?: UserProfile | null;
+  }>;
   users: UserProfile[];
   toggleUserActive: (userId: string) => void;
   updateUserRole: (userId: string, role: UserRole) => void;
@@ -427,22 +458,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const cachedSupabase = safeStorageRead<TruckItem[]>(storage, SUPABASE_CATALOG_CACHE_KEY, []);
     const storedLocal = safeStorageRead<TruckItem[]>(storage, 'cv_trucks_v2', INITIAL_TRUCKS);
     const savedPrefs = safeStorageRead<{ includeDemo?: boolean }>(storage, SUPABASE_CATALOG_PREFS_KEY, {});
+    const demoSeedVersion = storage?.getItem('cv_demo_seed_version_v1') || '';
+    let localWithLatestDemo = storedLocal;
+    if (demoSeedVersion !== '3') {
+      const showcaseById = new Map(
+        INITIAL_TRUCKS.filter((t) => TEST_SHOWCASE_TRUCK_IDS.has(t.id)).map((t) => [t.id, t])
+      );
+      const updatedLocal = storedLocal.map((item) => {
+        const fresh = showcaseById.get(item.id);
+        return fresh ? { ...item, imagens: fresh.imagens, descricao: fresh.descricao } : item;
+      });
+      const existingLocalIds = new Set(updatedLocal.map((t) => t.id));
+      const missingSeedTrucks = INITIAL_TRUCKS.filter((t) => !existingLocalIds.has(t.id));
+      localWithLatestDemo =
+        missingSeedTrucks.length > 0 ? [...updatedLocal, ...missingSeedTrucks] : updatedLocal;
+      try {
+        storage?.setItem('cv_demo_seed_version_v1', '3');
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+    const defaultIncludeDemo = savedPrefs.includeDemo !== false;
     if (Array.isArray(cachedSupabase) && cachedSupabase.length > 0) {
       const sbIds = new Set(cachedSupabase.map((t) => t.id));
-      const customLocalAds = storedLocal.filter(
+      const customLocalAds = localWithLatestDemo.filter(
         (t) => !t.id.startsWith('sb-') && !INITIAL_TRUCK_ID_SET.has(t.id) && !sbIds.has(t.id)
       );
-      const demoAds = savedPrefs.includeDemo
-        ? INITIAL_TRUCKS.filter((t) => !sbIds.has(t.id))
+      const testShowcaseAds = defaultIncludeDemo
+        ? INITIAL_TRUCKS.filter((t) => TEST_SHOWCASE_TRUCK_IDS.has(t.id) && !sbIds.has(t.id))
+        : [];
+      const legacyDemoAds = defaultIncludeDemo
+        ? INITIAL_TRUCKS.filter((t) => !TEST_SHOWCASE_TRUCK_IDS.has(t.id) && !sbIds.has(t.id))
         : [];
       initialCatalogBootRef.current = {
-        trucks: [...cachedSupabase, ...customLocalAds, ...demoAds],
+        trucks: [...testShowcaseAds, ...cachedSupabase, ...customLocalAds, ...legacyDemoAds],
         fromSupabaseCache: true,
         cachedCount: cachedSupabase.length,
       };
     } else {
+      const testShowcaseAds = localWithLatestDemo.filter((t) => TEST_SHOWCASE_TRUCK_IDS.has(t.id));
+      const remainingLocal = localWithLatestDemo.filter((t) => !TEST_SHOWCASE_TRUCK_IDS.has(t.id));
       initialCatalogBootRef.current = {
-        trucks: storedLocal,
+        trucks: [...testShowcaseAds, ...remainingLocal],
         fromSupabaseCache: false,
         cachedCount: 0,
       };
@@ -556,17 +613,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       imagesTable: prefs.imagesTable || null,
       totalCount: bootedFromCache ? cachedCount : INITIAL_TRUCKS.length,
       loadedCount: cachedCount,
-      includeDemo: Boolean(prefs.includeDemo),
+      includeDemo: prefs.includeDemo !== false,
       availableTables: [],
     };
   });
   const supabaseCatalogMetaRef = useRef(supabaseCatalogMeta);
   supabaseCatalogMetaRef.current = supabaseCatalogMeta;
-  const lastCatalogSignatureRef = useRef<string>(
-    computeCatalogSignature(initialCatalogBootRef.current?.trucks ?? [])
-  );
+  const initialCatalogSig = computeCatalogSignature(initialCatalogBootRef.current?.trucks ?? []);
+  const lastCatalogSignatureRef = useRef<string>(initialCatalogSig);
   const lastSupabaseCacheSigRef = useRef<string>('');
-  const lastIdbCatalogSigRef = useRef<string>('');
+  const lastIdbCatalogSigRef = useRef<string>(initialCatalogSig);
+  const lastLocalTrucksSigRef = useRef<string>(initialCatalogSig);
   const liveCatalogLoadedRef = useRef<boolean>(false);
   const isOnline = useOnlineStatus();
   const prevOnlineRef = useRef<boolean>(isOnline);
@@ -776,6 +833,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     if (!hydratedRef.current) return;
+    const currentSig = computeCatalogSignature(trucks);
+    if (currentSig === lastLocalTrucksSigRef.current) return;
+    lastLocalTrucksSigRef.current = currentSig;
+
     // Never serialize the full live Supabase catalog into cv_trucks_v2 on every render/view change.
     // When Supabase is active, persist only locally-created custom ads here (Supabase cache lives in cv_sb_catalog_cache_v1).
     if (supabaseCatalogMetaRef.current.source === 'supabase') {
@@ -1278,6 +1339,103 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     [recordAudit, showToast]
   );
+
+  const refreshSessionFromServer = useCallback(async () => {
+    const restored = await restoreSessionApi();
+    if (restored.authenticated && restored.user && restored.token) {
+      authTokenRef.current = restored.token;
+      setServerAuthToken(restored.token);
+      setUsers((prev) => {
+        const filtered = prev.filter(
+          (u) =>
+            u.id !== restored.user!.id &&
+            u.email.toLowerCase() !== restored.user!.email.toLowerCase()
+        );
+        return [restored.user!, ...filtered];
+      });
+      setCurrentUser(restored.user);
+      setUserRole(restored.user.role);
+      setPartners((prev) => syncPartnerStoreForUser(prev, restored.user!));
+      return { authenticated: true, user: restored.user };
+    }
+    return { authenticated: false, user: null };
+  }, []);
+
+  const uploadCurrentUserAvatar = useCallback(
+    async (payload: { imageDataUrl?: string; useGoogleAvatar?: boolean; remove?: boolean }) => {
+      const activeUser = currentUserRef.current;
+      if (!activeUser) {
+        return { ok: false, error: 'Faça login para alterar sua foto de perfil.' };
+      }
+
+      if (!authTokenRef.current) {
+        return { ok: false, error: 'Sessão de servidor indisponível. Faça login novamente.' };
+      }
+
+      const apiResp = await uploadProfileAvatarApi(payload, authTokenRef.current);
+      if (apiResp.error || !apiResp.user) {
+        return { ok: false, error: apiResp.error || 'Não foi possível salvar a foto de perfil.' };
+      }
+
+      const nextUser = apiResp.user;
+      if (apiResp.token) {
+        authTokenRef.current = apiResp.token;
+        setServerAuthToken(apiResp.token);
+      }
+
+      setCurrentUser(nextUser);
+      setUserRole(nextUser.role);
+      setUsers((prev) => prev.map((u) => (u.id === nextUser.id ? nextUser : u)));
+      setPartners((prev) => syncPartnerStoreForUser(prev, nextUser));
+      recordAudit(
+        'FOTO_PERFIL',
+        payload.remove
+          ? `Foto de perfil removida (${nextUser.nome})`
+          : `Foto de perfil atualizada (${nextUser.nome})`
+      );
+      showToast(
+        payload.remove
+          ? 'Foto de perfil removida.'
+          : apiResp.supabaseSynced
+            ? 'Foto de perfil salva no Supabase!'
+            : 'Foto de perfil atualizada com sucesso!',
+        'success'
+      );
+
+      return {
+        ok: true,
+        avatarUrl: apiResp.avatarUrl ?? nextUser.avatar_url ?? null,
+        storage: apiResp.storage,
+        supabaseSynced: Boolean(apiResp.supabaseSynced),
+        supabaseMessage: apiResp.supabaseMessage,
+      };
+    },
+    [recordAudit, showToast]
+  );
+
+  const unlinkCurrentUserGoogle = useCallback(async () => {
+    const activeUser = currentUserRef.current;
+    if (!activeUser || !authTokenRef.current) {
+      return { ok: false, error: 'Faça login para desvincular sua conta Google.' };
+    }
+
+    const apiResp = await unlinkGoogleAccountApi(authTokenRef.current);
+    if (apiResp.error || !apiResp.user) {
+      return { ok: false, error: apiResp.error || 'Não foi possível desvincular a conta Google.' };
+    }
+
+    const nextUser = apiResp.user;
+    if (apiResp.token) {
+      authTokenRef.current = apiResp.token;
+      setServerAuthToken(apiResp.token);
+    }
+
+    setCurrentUser(nextUser);
+    setUsers((prev) => prev.map((u) => (u.id === nextUser.id ? nextUser : u)));
+    recordAudit('DESVINCULAR_GOOGLE', `Conta Google desvinculada (${nextUser.nome})`);
+    showToast('Conta Google desvinculada do seu perfil.', 'info');
+    return { ok: true, supabaseSynced: Boolean(apiResp.supabaseSynced) };
+  }, [recordAudit, showToast]);
 
   const toggleUserActive = useCallback(
     (userId: string) => {
@@ -2321,7 +2479,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const includeDemo =
         options?.includeDemo !== undefined
           ? Boolean(options.includeDemo)
-          : Boolean(savedPrefs.includeDemo);
+          : savedPrefs.includeDemo !== undefined
+            ? Boolean(savedPrefs.includeDemo)
+            : true;
 
       if (
         options?.listingsTable !== undefined ||
@@ -2460,8 +2620,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const customLocalAds = prevTrucks.filter(
           (t) => !t.id.startsWith('sb-') && !INITIAL_TRUCK_ID_SET.has(t.id) && !sbIds.has(t.id)
         );
+        const testShowcaseAds = includeDemo
+          ? INITIAL_TRUCKS.filter((t) => TEST_SHOWCASE_TRUCK_IDS.has(t.id) && !sbIds.has(t.id))
+          : [];
+        const legacyDemoAds = includeDemo
+          ? INITIAL_TRUCKS.filter((t) => !TEST_SHOWCASE_TRUCK_IDS.has(t.id) && !sbIds.has(t.id))
+          : [];
         const nextTrucks = includeDemo
-          ? [...supabaseListings, ...customLocalAds, ...INITIAL_TRUCKS.filter((t) => !sbIds.has(t.id))]
+          ? [...testShowcaseAds, ...supabaseListings, ...customLocalAds, ...legacyDemoAds]
           : [...supabaseListings, ...customLocalAds];
 
         const nextSig = computeCatalogSignature(nextTrucks);
@@ -2663,6 +2829,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       registerAccount,
       loginAccount,
       updateCurrentUserProfile,
+      uploadCurrentUserAvatar,
+      unlinkCurrentUserGoogle,
+      refreshSessionFromServer,
       users,
       toggleUserActive,
       updateUserRole,
@@ -2756,6 +2925,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       registerAccount,
       loginAccount,
       updateCurrentUserProfile,
+      uploadCurrentUserAvatar,
+      unlinkCurrentUserGoogle,
+      refreshSessionFromServer,
       users,
       toggleUserActive,
       updateUserRole,

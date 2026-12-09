@@ -49,6 +49,7 @@ export const DetailPrerenderBoundary: React.FC<DetailPrerenderBoundaryProps> = (
   }, []);
 
   useEffect(() => {
+    if (import.meta.env.DEV) return;
     if (isAlreadyOnDetail || trucks.length === 0) return;
     return scheduleDetailComponentPrerender({
       currentPath: cleanPath,

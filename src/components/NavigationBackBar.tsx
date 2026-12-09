@@ -65,10 +65,10 @@ export const NavigationBackBar: React.FC<NavigationBackBarProps> = memo(
                 disabled={!canGoBack}
                 aria-label={`Voltar para ${backLabel}`}
                 title={`Voltar para ${backLabel} (Alt + ←)`}
-                className="inline-flex items-center gap-1.5 h-9 sm:h-7 px-2.5 rounded-lg bg-white hover:bg-blue-50 text-slate-800 hover:text-[#1d4ed8] border border-slate-200/90 dark:bg-[#0b1836] dark:hover:bg-[#132856] dark:text-white dark:hover:text-[#38bdf8] dark:border-blue-500/30 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors disabled:opacity-40"
+                className="inline-flex items-center justify-center md:gap-1.5 w-9 md:w-auto h-9 md:h-7 px-0 md:px-2.5 rounded-lg bg-white hover:bg-blue-50 text-slate-800 hover:text-[#1d4ed8] border border-slate-200/90 dark:bg-[#0b1836] dark:hover:bg-[#132856] dark:text-white dark:hover:text-[#38bdf8] dark:border-blue-500/30 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors disabled:opacity-40"
               >
-                <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
-                <span>Voltar</span>
+                <ArrowLeft className="w-4 h-4 md:w-3.5 md:h-3.5 shrink-0" />
+                <span className="sr-only md:not-sr-only">Voltar</span>
                 <span
                   className="hidden md:inline text-slate-400 dark:text-slate-500 font-normal"
                   aria-hidden="true"
@@ -146,14 +146,15 @@ export const NavigationBackBar: React.FC<NavigationBackBarProps> = memo(
                 onClick={onToggleCategories}
                 aria-expanded={categoriesExpanded}
                 aria-label={categoriesExpanded ? 'Ocultar categorias' : 'Mostrar categorias'}
-                className="inline-flex items-center gap-1.5 h-9 sm:h-7 px-2.5 rounded-lg bg-white hover:bg-blue-50 text-slate-700 hover:text-[#1d4ed8] border border-slate-200/90 dark:bg-[#0b1836] dark:hover:bg-[#132856] dark:text-slate-200 dark:hover:text-[#38bdf8] dark:border-blue-500/30 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                title={categoriesExpanded ? 'Ocultar categorias' : 'Mostrar categorias'}
+                className="inline-flex items-center justify-center md:gap-1.5 w-9 md:w-auto h-9 md:h-7 px-0 md:px-2.5 rounded-lg bg-white hover:bg-blue-50 text-slate-700 hover:text-[#1d4ed8] border border-slate-200/90 dark:bg-[#0b1836] dark:hover:bg-[#132856] dark:text-slate-200 dark:hover:text-[#38bdf8] dark:border-blue-500/30 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
               >
-                <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden xs:inline sm:inline">Categorias</span>
+                <LayoutGrid className="w-4 h-4 md:w-3.5 md:h-3.5 shrink-0" />
+                <span className="sr-only md:not-sr-only">Categorias</span>
                 {categoriesExpanded ? (
-                  <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                  <ChevronUp className="hidden md:inline-block w-3.5 h-3.5 shrink-0" />
                 ) : (
-                  <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                  <ChevronDown className="hidden md:inline-block w-3.5 h-3.5 shrink-0" />
                 )}
               </button>
             )}
@@ -182,16 +183,16 @@ export const NavigationBackBar: React.FC<NavigationBackBarProps> = memo(
               title={actions.primary.ariaLabel}
               className={
                 actions.primary.isPrimaryHub
-                  ? 'inline-flex items-center gap-1.5 h-9 sm:h-7 px-2.5 sm:px-3 rounded-lg bg-[#1d4ed8] hover:bg-[#1e40af] text-white dark:bg-[#1877f2] dark:hover:bg-[#1465d1] text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors'
-                  : 'inline-flex items-center gap-1.5 h-9 sm:h-7 px-2.5 rounded-lg bg-white hover:bg-blue-50 text-slate-800 hover:text-[#1d4ed8] border border-slate-200/90 dark:bg-[#0b1836] dark:hover:bg-[#132856] dark:text-slate-100 dark:hover:text-[#38bdf8] dark:border-blue-500/30 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors'
+                  ? 'inline-flex items-center justify-center md:gap-1.5 w-9 md:w-auto h-9 md:h-7 px-0 md:px-3 rounded-lg bg-[#1d4ed8] hover:bg-[#1e40af] text-white dark:bg-[#1877f2] dark:hover:bg-[#1465d1] text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors'
+                  : 'inline-flex items-center justify-center md:gap-1.5 w-9 md:w-auto h-9 md:h-7 px-0 md:px-2.5 rounded-lg bg-white hover:bg-blue-50 text-slate-800 hover:text-[#1d4ed8] border border-slate-200/90 dark:bg-[#0b1836] dark:hover:bg-[#132856] dark:text-slate-100 dark:hover:text-[#38bdf8] dark:border-blue-500/30 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors'
               }
             >
               {actions.primary.isPrimaryHub ? (
-                <LayoutDashboard className="w-3.5 h-3.5 shrink-0" />
+                <LayoutDashboard className="w-4 h-4 md:w-3.5 md:h-3.5 shrink-0" />
               ) : (
-                <Home className="w-3.5 h-3.5 shrink-0" />
+                <Home className="w-4 h-4 md:w-3.5 md:h-3.5 shrink-0" />
               )}
-              <span>{actions.primary.label}</span>
+              <span className="sr-only md:not-sr-only">{actions.primary.label}</span>
               {actions.primary.contextHint && (
                 <span className="hidden md:inline text-white/80 font-medium">
                   · {actions.primary.contextHint}

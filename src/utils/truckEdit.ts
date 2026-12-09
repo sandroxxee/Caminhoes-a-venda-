@@ -147,9 +147,7 @@ export function canUserManageTruckMedia(
   currentUser: Pick<UserProfile, 'id' | 'ativo' | 'role'> | null | undefined,
   userRole: UserRole | 'visitante'
 ): boolean {
-  if (!canUserEditTruck(truck, currentUser, userRole)) return false;
-  if (userRole === 'admin' && currentUser?.role === 'admin') return true;
-  return userRole === 'vendedor' || userRole === 'revenda';
+  return canUserEditTruck(truck, currentUser, userRole);
 }
 
 /**
@@ -166,9 +164,6 @@ export function filterOwnedOrAdminTrucks<T extends Pick<TruckItem, 'user_id'>>(
   if (!currentUser || !currentUser.ativo) return [];
   if (userRole === 'admin' && currentUser.role === 'admin') {
     return [...trucks];
-  }
-  if (userRole !== 'vendedor' && userRole !== 'revenda') {
-    return [];
   }
   return trucks.filter((t) => Boolean(t.user_id && t.user_id === currentUser.id));
 }

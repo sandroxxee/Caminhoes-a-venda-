@@ -53,22 +53,19 @@ export const PanelAnunciosPage: React.FC = () => {
   const [datasheetTruck, setDatasheetTruck] = useState<TruckItem | null>(null);
   const [inspectionTruck, setInspectionTruck] = useState<TruckItem | null>(null);
 
-  const hasRevendaAccess = canAccessAdsManagementPanel(currentUser, userRole);
+  const hasAdsAccess = canAccessAdsManagementPanel(currentUser, userRole);
 
   useEffect(() => {
-    if (!hasRevendaAccess) {
-      const reason = currentUser ? 'revenda_required' : 'unauthenticated';
-      navigate(buildLoginRedirectUrl('/painel/anuncios', reason));
+    if (!hasAdsAccess) {
+      navigate(buildLoginRedirectUrl('/painel/anuncios', 'unauthenticated'));
     }
-  }, [hasRevendaAccess, currentUser, navigate]);
+  }, [hasAdsAccess, navigate]);
 
-  if (!hasRevendaAccess) {
+  if (!hasAdsAccess) {
     return null;
   }
 
-  const canIssueSalesDocuments = Boolean(
-    currentUser && (userRole === 'admin' || userRole === 'vendedor' || userRole === 'revenda')
-  );
+  const canIssueSalesDocuments = Boolean(currentUser);
 
   const myTrucks = trucks.filter(
     (t) => currentUser && t.user_id === currentUser.id

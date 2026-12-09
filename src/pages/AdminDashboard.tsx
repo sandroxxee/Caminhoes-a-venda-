@@ -32,6 +32,8 @@ import {
   Icon3DAvaliacao,
   Icon3DProposta,
   Icon3DPublicidade,
+  Icon3DSeo,
+  Icon3DGuiaVideo,
 } from '../components/Icons3D';
 
 const HIDE_TECH_STORAGE_KEY = 'cv_admin_hide_technical_v1';
@@ -135,6 +137,11 @@ export const AdminDashboard: React.FC = () => {
       desc: 'Marca White-Label, capa, contatos, ícones e kit exportável',
       icon: Icon3DAppearance,
     },
+    '/admin/seo': {
+      desc: 'Meta tags OpenGraph, templates de caminhões no Google e sitemap.xml dinâmico',
+      icon: Icon3DSeo,
+      badge: 'Google SEO',
+    },
     '/admin/metricas': {
       desc: `${metrics.totalViews.toLocaleString('pt-BR')} views • ${metrics.totalWhatsappClicks} cliques WhatsApp`,
       icon: Icon3DChart,
@@ -153,7 +160,7 @@ export const AdminDashboard: React.FC = () => {
     },
     '/admin/guia-video': {
       desc: 'Documentação técnica do renderizador local Canvas/FFmpeg',
-      icon: Icon3DTerminal,
+      icon: Icon3DGuiaVideo,
     },
   };
 
@@ -375,7 +382,7 @@ export const AdminDashboard: React.FC = () => {
                     >
                       <div className="flex items-center gap-3.5 relative z-10 min-w-0">
                         <div className="icon-3d-stage w-14 h-14 shrink-0">
-                          <Icon className="w-11 h-11" />
+                          <Icon className="w-13 h-13 lg:w-14 lg:h-14" />
                         </div>
                         <div className="space-y-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -407,7 +414,7 @@ export const AdminDashboard: React.FC = () => {
       <div className="bg-gradient-to-r from-emerald-950 via-[#0b1f3a] to-[#0f172a] text-white p-6 rounded-3xl border-2 border-emerald-500/50 shadow-xl flex flex-col lg:flex-row items-start lg:items-center justify-between gap-5">
         <div className="flex items-start sm:items-center gap-4">
           <div className="icon-3d-stage w-14 h-14 shrink-0">
-            <Icon3DProposta className="w-12 h-12" />
+            <Icon3DProposta className="w-14 h-14" />
           </div>
           <div className="space-y-1">
             <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[11px] font-black uppercase tracking-wider">

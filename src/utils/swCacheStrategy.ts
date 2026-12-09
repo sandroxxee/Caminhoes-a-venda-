@@ -7,9 +7,9 @@ export const ASSETS_CACHE = 'cv-assets-v2';
 export const IMAGES_CACHE = 'cv-images-v3';
 export const ACTIVE_CACHES = new Set([SHELL_CACHE, PAGES_CACHE, ASSETS_CACHE, IMAGES_CACHE]);
 
-export const MAX_CACHED_IMAGES = 500;
-export const MAX_CACHED_ASSETS = 160;
-export const MAX_IMAGE_CACHE_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+export const MAX_CACHED_IMAGES = 60;
+export const MAX_CACHED_ASSETS = 40;
+export const MAX_IMAGE_CACHE_AGE_MS = 3 * 24 * 60 * 60 * 1000;
 export const DEFAULT_IMAGE_FETCH_TIMEOUT_MS = 8000;
 export const DEFAULT_ASSET_FETCH_TIMEOUT_MS = 10000;
 

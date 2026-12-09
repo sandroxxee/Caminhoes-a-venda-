@@ -14,12 +14,18 @@ create table if not exists public.profiles (
   whatsapp text,
   facebook_url text check (facebook_url is null or facebook_url ~* '^https?://'),
   instagram_url text check (instagram_url is null or instagram_url ~* '^https?://'),
+  youtube_url text check (youtube_url is null or youtube_url ~* '^https?://'),
+  tiktok_url text check (tiktok_url is null or tiktok_url ~* '^https?://'),
+  linkedin_url text check (linkedin_url is null or linkedin_url ~* '^https?://'),
   empresa_nome text,
   empresa_url text check (empresa_url is null or empresa_url ~* '^https?://'),
+  bio text,
   cidade text,
   estado text check (estado is null or char_length(estado) = 2),
   role text not null default 'comprador' check (role in ('comprador', 'vendedor', 'revenda', 'admin')),
-  avatar_url text check (avatar_url is null or avatar_url ~* '^https?://'),
+  avatar_url text check (avatar_url is null or avatar_url ~* '^(https?://|/api/media/)'),
+  google_email text,
+  google_linked_at timestamptz,
   ativo boolean not null default true,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -29,10 +35,17 @@ create table if not exists public.profiles (
 alter table public.profiles add column if not exists whatsapp text;
 alter table public.profiles add column if not exists facebook_url text;
 alter table public.profiles add column if not exists instagram_url text;
+alter table public.profiles add column if not exists youtube_url text;
+alter table public.profiles add column if not exists tiktok_url text;
+alter table public.profiles add column if not exists linkedin_url text;
 alter table public.profiles add column if not exists empresa_nome text;
 alter table public.profiles add column if not exists empresa_url text;
+alter table public.profiles add column if not exists bio text;
 alter table public.profiles add column if not exists cidade text;
 alter table public.profiles add column if not exists estado text;
+alter table public.profiles add column if not exists avatar_url text;
+alter table public.profiles add column if not exists google_email text;
+alter table public.profiles add column if not exists google_linked_at timestamptz;
 alter table public.profiles add column if not exists ativo boolean not null default true;
 
 -- 2. Trigger de proteção contra auto-promoção para Administrador (Privilege Escalation)
@@ -101,16 +114,51 @@ select
   whatsapp,
   facebook_url,
   instagram_url,
+  youtube_url,
+  tiktok_url,
+  linkedin_url,
   empresa_nome,
   empresa_url,
+  bio,
   cidade,
   estado,
-  avatar_url
+  avatar_url,
+  (google_email is not null) as google_verificado
 from public.profiles
 where ativo = true
   and role in ('vendedor', 'revenda', 'admin');
 
 grant select on public.public_seller_profiles to anon, authenticated;
+
+-- 4b. Bucket público de Avatares (Fotos de Perfil) com RLS por pasta do usuário
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('avatars', 'avatars', true, 1572864, array['image/jpeg', 'image/png', 'image/webp'])
+on conflict (id) do nothing;
+
+drop policy if exists "avatars_public_read" on storage.objects;
+create policy "avatars_public_read"
+on storage.objects for select
+to public
+using (bucket_id = 'avatars');
+
+drop policy if exists "avatars_user_insert" on storage.objects;
+create policy "avatars_user_insert"
+on storage.objects for insert
+to authenticated
+with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+
+drop policy if exists "avatars_user_update" on storage.objects;
+create policy "avatars_user_update"
+on storage.objects for update
+to authenticated
+using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text)
+with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+
+drop policy if exists "avatars_user_delete" on storage.objects;
+create policy "avatars_user_delete"
+on storage.objects for delete
+to authenticated
+using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
 
 -- 5. Tabela completa de Anúncios de Veículos Pesados (alinhada a schema_anuncios.sql)
 -- Nota: se já tiver executado schema_anuncios.sql (user_id TEXT), o CREATE IF NOT EXISTS mantém a tabela existente

@@ -43,7 +43,7 @@ import {
   type CommercialPresetId,
 } from '../utils/dealerProposalPricing';
 import { BrandTruckGraphic } from '../components/Header';
-import { Icon3DCreditCard } from '../components/Icons3D';
+import { Icon3DProposta } from '../components/Icons3D';
 
 export interface DealerProposalFormState {
   protocolo: string;
@@ -577,8 +577,8 @@ export const AdminPropostaRevendas: React.FC = () => {
       {/* Top Admin Header */}
       <div className="no-print bg-gradient-to-r from-[#040a18] via-[#0b162f] to-[#091530] text-white p-6 rounded-3xl border border-blue-500/35 shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <div className="w-14 h-14 flex items-center justify-center shrink-0">
-            <Icon3DCreditCard className="w-13 h-13" />
+          <div className="icon-3d-stage w-14 h-14 shrink-0">
+            <Icon3DProposta className="w-14 h-14" />
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">

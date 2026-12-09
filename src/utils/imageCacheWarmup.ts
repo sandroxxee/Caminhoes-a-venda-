@@ -5,7 +5,7 @@ import {
 } from './swCacheStrategy';
 import type { ImageVariant } from './imageOptimization';
 
-const MAX_REMEMBERED_WARM_URLS = 600;
+const MAX_REMEMBERED_WARM_URLS = 80;
 const dispatchedWarmUrls = new Set<string>();
 
 function rememberUrl(url: string): boolean {
@@ -91,6 +91,11 @@ export function scheduleCatalogImageWarmup(
   const win: WarmupTargetWindow | undefined =
     options?.targetWindow ?? (typeof window !== 'undefined' ? (window as unknown as WarmupTargetWindow) : undefined);
 
+  const isDevEnv = Boolean((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV);
+  if (isDevEnv && !options?.targetWindow) {
+    return () => {};
+  }
+
   if (!win || listings.length === 0 || isConstrainedConnection(win.navigator)) {
     return () => {};
   }
@@ -126,25 +131,26 @@ export function scheduleCatalogImageWarmup(
  */
 export function warmTruckDetailPhotosOnHover(truck: TruckItem): void {
   if (typeof window === 'undefined') return;
+  const isDevEnv = Boolean((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV);
+  if (isDevEnv) return;
+
   const win = window as unknown as WarmupTargetWindow;
   if (isConstrainedConnection(win.navigator)) return;
 
   const freshUrls = dispatchWarmCatalogImages([truck], {
     variant: 'detail',
     maxListings: 1,
-    photosPerTruck: 3,
+    photosPerTruck: 1,
     targetWindow: win,
   });
 
   if (freshUrls.length === 0) return;
 
-  // If SW is not yet controlling this first-load tab, let the browser warm HTTP cache gently
+  // Gently warm only the primary hero photo when SW is not active
   if (!win.navigator?.serviceWorker?.controller && typeof Image !== 'undefined') {
-    for (const url of freshUrls.slice(0, 3)) {
-      const img = new Image();
-      img.decoding = 'async';
-      img.referrerPolicy = 'no-referrer';
-      img.src = url;
-    }
+    const img = new Image();
+    img.decoding = 'async';
+    img.referrerPolicy = 'no-referrer';
+    img.src = freshUrls[0];
   }
 }

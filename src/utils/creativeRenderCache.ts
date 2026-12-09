@@ -72,8 +72,15 @@ export interface CachedPngExport {
   height: number;
 }
 
-export const aiCreativePackCache = new LruCache<string, CreativeAiCachedPack>(24);
-export const feiraoGridBlobCache = new LruCache<string, CachedPngExport>(12);
+export const aiCreativePackCache = new LruCache<string, CreativeAiCachedPack>(12);
+export const feiraoGridBlobCache = new LruCache<string, CachedPngExport>(4);
+
+export function clearCreativeRenderCaches(): number {
+  const cleared = aiCreativePackCache.size + feiraoGridBlobCache.size;
+  aiCreativePackCache.clear();
+  feiraoGridBlobCache.clear();
+  return cleared;
+}
 
 /**
  * Builds a deterministic cache key for AI creative text/script generation so

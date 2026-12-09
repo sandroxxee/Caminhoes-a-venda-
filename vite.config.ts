@@ -311,7 +311,7 @@ export default defineConfig(() => {
       }),
       buildImageOptimizerPlugin(),
       brotliPrecompressPlugin(),
-      chunkVisualizerPlugin(),
+      ...(process.env.VITE_BUNDLE_ANALYZE === 'true' ? [chunkVisualizerPlugin()] : []),
     ],
     resolve: {
       alias: {
@@ -402,17 +402,7 @@ export default defineConfig(() => {
       hmr: devServer.hmr,
       ws: devServer.ws,
       watch: devServer.watch,
-      preTransformRequests: true,
-      warmup: {
-        clientFiles: [
-          './src/main.tsx',
-          './src/App.tsx',
-          './src/context/AppContext.tsx',
-          './src/components/Header.tsx',
-          './src/pages/Home.tsx',
-          './src/pages/ListingsPage.tsx',
-        ],
-      },
+      preTransformRequests: false,
     },
   };
 });

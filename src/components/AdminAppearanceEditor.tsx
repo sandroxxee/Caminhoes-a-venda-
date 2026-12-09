@@ -366,7 +366,7 @@ export const AdminAppearanceEditor: React.FC = () => {
     const nextForm: SiteSettings = {
       ...form,
       installedIconPacks: nextPacks,
-      activeIconPackId: form.activeIconPackId === packId ? '3d-oficial' : form.activeIconPackId,
+      activeIconPackId: form.activeIconPackId === packId ? '3d-realista' : form.activeIconPackId,
     };
     setForm(nextForm);
     await handleSave(nextForm);
@@ -962,9 +962,11 @@ export const AdminAppearanceEditor: React.FC = () => {
               {PREVIEW_ICON_KEYS.map((iconKey) => (
                 <div
                   key={iconKey}
-                  className="bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/20 rounded-2xl p-3 flex flex-col items-center justify-center gap-2"
+                  className="p-2 flex flex-col items-center justify-center gap-2"
                 >
-                  <DynamicSiteIcon iconKey={iconKey} settingsOverride={form} className="w-9 h-9" />
+                  <span className="icon-3d-stage w-11 h-11">
+                    <DynamicSiteIcon iconKey={iconKey} settingsOverride={form} className="w-11 h-11" />
+                  </span>
                   <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300 text-center leading-tight">
                     {SITE_ICON_DEFINITIONS[iconKey].label}
                   </span>
@@ -1016,14 +1018,14 @@ export const AdminAppearanceEditor: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 bg-white dark:bg-[#0b162f] border border-slate-200/80 dark:border-blue-500/20 rounded-xl px-3 py-2.5">
-                      {(['home', 'anunciar', 'favoritos', 'caminhoes', 'implementos', 'chat'] as SiteIconKey[]).map(
+                    <div className="flex items-center justify-between gap-2 px-2 py-2">
+                      {(['caminhoes', 'carretas', 'implementos', 'onibus', 'maquinas', 'pecas'] as SiteIconKey[]).map(
                         (key) => (
                           <DynamicSiteIcon
                             key={key}
                             iconKey={key}
                             settingsOverride={previewSettings}
-                            className="w-7 h-7"
+                            className="w-10 h-10"
                           />
                         )
                       )}
@@ -1229,8 +1231,8 @@ export const AdminAppearanceEditor: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-3">
-                <div className="w-14 h-14 rounded-2xl bg-slate-100 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/25 flex items-center justify-center shrink-0">
-                  <DynamicSiteIcon iconKey={selectedIconSlot} settingsOverride={form} className="w-10 h-10" />
+                <div className="icon-3d-stage w-14 h-14 shrink-0">
+                  <DynamicSiteIcon iconKey={selectedIconSlot} settingsOverride={form} className="w-12 h-12" />
                 </div>
                 <div className="flex-1 space-y-1">
                   <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">

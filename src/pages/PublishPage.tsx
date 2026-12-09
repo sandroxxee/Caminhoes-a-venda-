@@ -535,11 +535,11 @@ export const PublishPage: React.FC = () => {
             type="button"
             data-testid="publish-btn-toggle-facebook-extractor"
             onClick={() => setShowFacebookExtractor((prev) => !prev)}
-            className="self-start sm:self-center px-4 py-2.5 rounded-xl bg-[#1877f2] hover:bg-[#0f5fc8] text-white text-xs font-extrabold inline-flex items-center gap-2 shadow transition cursor-pointer whitespace-nowrap shrink-0"
+            className="self-start sm:self-center btn-ui btn-ui-secondary shrink-0"
           >
-            <Facebook className="w-4 h-4 shrink-0" />
+            <Facebook className="w-4 h-4 text-[#1877f2] shrink-0" />
             <span>
-              {showFacebookExtractor ? 'Ocultar Extrator Facebook' : 'Extrair Anúncio do Facebook'}
+              {showFacebookExtractor ? 'Ocultar Extrator Facebook' : 'Extrair do Facebook'}
             </span>
           </button>
         </div>
@@ -669,8 +669,8 @@ export const PublishPage: React.FC = () => {
                         : 'bg-slate-50 dark:bg-[#060f24] border-slate-200 dark:border-blue-500/20 hover:bg-blue-50/70 dark:hover:bg-[#0c1a3a] text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
-                    <div className="icon-3d-stage w-12 h-10 relative z-10">
-                      <Icon className="w-11 h-8" />
+                    <div className="icon-3d-stage w-12 h-12 sm:w-13 sm:h-13 relative z-10">
+                      <Icon className="w-11 h-11 sm:w-13 sm:h-13" />
                     </div>
                     <span className="text-xs leading-tight relative z-10">{item.label}</span>
                   </button>
@@ -1264,18 +1264,18 @@ export const PublishPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleInstantAutoFill}
-                  className="bg-blue-50 dark:bg-[#060f24] hover:bg-blue-100 dark:hover:bg-white/10 border border-blue-200 dark:border-blue-500/35 text-blue-700 dark:text-[#bae6fd] px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                  className="btn-ui btn-ui-secondary btn-ui-sm whitespace-nowrap"
                 >
-                  <Wand2 className="w-3.5 h-3.5 text-[#1877f2] dark:text-[#38bdf8]" />
+                  <Wand2 className="w-3.5 h-3.5 text-[#1d4ed8] dark:text-[#38bdf8]" />
                   <span>Preencher Campos com este Texto</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleAiDescription}
                   disabled={isGeneratingAI}
-                  className="bg-purple-50 dark:bg-[#060f24] hover:bg-purple-100 dark:hover:bg-white/10 border border-purple-200 dark:border-purple-400/40 text-purple-700 dark:text-purple-200 px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                  className="btn-ui btn-ui-secondary btn-ui-sm whitespace-nowrap"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
+                  <Sparkles className="w-3.5 h-3.5 text-[#1d4ed8] dark:text-[#38bdf8]" />
                   <span>{isGeneratingAI ? 'Gerando texto...' : 'Ajudar na Descrição'}</span>
                 </button>
               </div>
@@ -1291,8 +1291,8 @@ export const PublishPage: React.FC = () => {
             />
           </div>
 
-          <div className="rounded-2xl bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/25 px-4 py-3 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-            <strong className="text-slate-800 dark:text-white">Responsabilidade do anunciante:</strong> ao publicar, você declara que as informações, fotografias, preço, características e disponibilidade informados são verdadeiros e de sua responsabilidade. A negociação, vistoria e pagamento ocorrem diretamente entre comprador e vendedor, e eventual moderação da plataforma possui caráter editorial, não substituindo vistoria técnica ou documental. Consulte os{' '}
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+            Ao publicar, você confirma a veracidade dos dados e fotos conforme os{' '}
             <button
               type="button"
               onClick={() => navigate('/institucional/termos')}
@@ -1301,14 +1301,14 @@ export const PublishPage: React.FC = () => {
               Termos de Uso
             </button>
             .
-          </div>
+          </p>
 
-          <div className="pt-2">
+          <div className="pt-1">
             <button
               type="submit"
-              className="w-full bg-[#16a34a] hover:bg-[#15803d] text-white font-extrabold py-4 rounded-2xl text-sm shadow-xl transition flex items-center justify-center gap-2 cursor-pointer"
+              className="btn-ui btn-ui-success btn-ui-lg w-full"
             >
-              <PlusCircle className="w-5 h-5" /> Publicar Anúncio Agora
+              <PlusCircle className="w-5 h-5" /> Publicar Anúncio
             </button>
           </div>
         </form>

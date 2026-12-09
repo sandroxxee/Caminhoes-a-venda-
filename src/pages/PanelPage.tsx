@@ -33,19 +33,20 @@ import {
   TrendingDown,
   Check,
   X,
-  LayoutDashboard,
-  Clock,
-  MessageSquare,
-  UserCog,
+  HardDrive,
 } from 'lucide-react';
+import { BrowserCacheCleanupModal } from '../components/BrowserCacheCleanupModal';
 import {
   Icon3DCaminhoes,
   Icon3DChat,
   Icon3DFavorites,
-  Icon3DVideoStudio,
+  Icon3DNotificacoes,
+  Icon3DPainel,
   Icon3DStore,
   Icon3DSparklesAI,
   Icon3DMegaphone,
+  Icon3DUltimo,
+  Icon3DUser,
 } from '../components/Icons3D';
 import { SupabaseProfileImporter } from '../components/SupabaseProfileImporter';
 import { SalesReceiptModal } from '../components/SalesReceiptModal';
@@ -58,9 +59,10 @@ import { OptimizedImage } from '../components/OptimizedImage';
 import { SellerOnboardingForm } from '../components/SellerOnboardingForm';
 import { PanelNotificationsTab } from '../components/PanelNotificationsTab';
 import { PanelRecentListingsTab } from '../components/PanelRecentListingsTab';
+import { UserProfilePanel } from '../components/UserProfilePanel';
 import type { TruckItem } from '../types';
 import { formatBRL } from '../utils/massBroadcast';
-import { BRAZILIAN_UFS, buildWhatsappLink } from '../utils/accessControl';
+import { buildWhatsappLink } from '../utils/accessControl';
 import { getEffectiveNegotiationStatus } from '../utils/truckEdit';
 import {
   buildListingsRouteFromSavedSearch,
@@ -73,13 +75,16 @@ import {
   type UserNotificationItem,
 } from '../utils/userNotifications';
 
-type PanelTabId = 'inicio' | 'ultimos' | 'notificacoes' | 'vendedor' | 'perfil';
+type PanelTabId = 'inicio' | 'ultimos' | 'notificacoes' | 'perfil';
 
 function parsePanelTabFromRoute(route: string): PanelTabId {
   const queryStr = route.includes('?') ? route.split('?')[1] : typeof window !== 'undefined' ? window.location.search : '';
   const aba = new URLSearchParams(queryStr).get('aba')?.toLowerCase();
-  if (aba === 'ultimos' || aba === 'notificacoes' || aba === 'vendedor' || aba === 'perfil') {
+  if (aba === 'ultimos' || aba === 'notificacoes' || aba === 'perfil') {
     return aba;
+  }
+  if (aba === 'vendedor') {
+    return 'perfil';
   }
   return 'inicio';
 }
@@ -92,7 +97,6 @@ export const PanelPage: React.FC = () => {
     permissions,
     activeRoute,
     logout,
-    updateCurrentUserProfile,
     trucks,
     partners,
     favorites,
@@ -144,6 +148,7 @@ export const PanelPage: React.FC = () => {
   const [showContractModal, setShowContractModal] = useState(false);
   const [showFinancingModal, setShowFinancingModal] = useState(false);
   const [showFacebookExtractorModal, setShowFacebookExtractorModal] = useState(false);
+  const [showCleanupModal, setShowCleanupModal] = useState(false);
   const [editingTruck, setEditingTruck] = useState<TruckItem | null>(null);
   const [datasheetTruck, setDatasheetTruck] = useState<TruckItem | null>(null);
   const [listingStatusFilter, setListingStatusFilter] = useState<string>('todos');
@@ -165,39 +170,6 @@ export const PanelPage: React.FC = () => {
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   };
-
-  // Profile & Social Links Editor state
-  const [editingProfile, setEditingProfile] = useState(false);
-  const [savingProfile, setSavingProfile] = useState(false);
-  const [profileError, setProfileError] = useState<string | null>(null);
-  const [formNome, setFormNome] = useState(currentUser?.nome || '');
-  const [formTelefone, setFormTelefone] = useState(currentUser?.telefone || '');
-  const [formWhatsapp, setFormWhatsapp] = useState(currentUser?.whatsapp || currentUser?.telefone || '');
-  const [formFacebook, setFormFacebook] = useState(currentUser?.facebook_url || '');
-  const [formInstagram, setFormInstagram] = useState(currentUser?.instagram_url || '');
-  const [formEmpresaNome, setFormEmpresaNome] = useState(currentUser?.empresa_nome || '');
-  const [formEmpresaUrl, setFormEmpresaUrl] = useState(currentUser?.empresa_url || '');
-  const [formCidade, setFormCidade] = useState(currentUser?.cidade || '');
-  const [formEstado, setFormEstado] = useState(currentUser?.estado || 'SP');
-  const [formRole, setFormRole] = useState<'comprador' | 'vendedor' | 'revenda'>(
-    userRole === 'admin' ? 'revenda' : userRole
-  );
-
-  useEffect(() => {
-    setFormNome(currentUser?.nome || '');
-    setFormTelefone(currentUser?.telefone || '');
-    setFormWhatsapp(currentUser?.whatsapp || currentUser?.telefone || '');
-    setFormFacebook(currentUser?.facebook_url || '');
-    setFormInstagram(currentUser?.instagram_url || '');
-    setFormEmpresaNome(currentUser?.empresa_nome || '');
-    setFormEmpresaUrl(currentUser?.empresa_url || '');
-    setFormCidade(currentUser?.cidade || '');
-    setFormEstado(currentUser?.estado || 'SP');
-    if (userRole !== 'admin') {
-      setFormRole(userRole);
-    }
-    setProfileError(null);
-  }, [currentUser, userRole]);
 
   const activeToolTruck = useMemo(
     () =>
@@ -276,60 +248,35 @@ export const PanelPage: React.FC = () => {
     whatsappDirectLink,
     currentUser?.facebook_url,
     currentUser?.instagram_url,
+    currentUser?.youtube_url,
+    currentUser?.tiktok_url,
+    currentUser?.linkedin_url,
     currentUser?.empresa_url,
+    currentUser?.google_email,
   ].filter(Boolean).length;
-
-  const handleSaveProfile = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setProfileError(null);
-    setSavingProfile(true);
-
-    const res = await updateCurrentUserProfile({
-      nome: formNome,
-      telefone: formTelefone,
-      whatsapp: formWhatsapp,
-      facebook_url: formFacebook,
-      instagram_url: formInstagram,
-      empresa_nome: formEmpresaNome,
-      empresa_url: formEmpresaUrl,
-      cidade: formCidade,
-      estado: formEstado,
-      ...(userRole !== 'admin' ? { role: formRole } : {}),
-    });
-
-    setSavingProfile(false);
-    if (!res.ok) {
-      setProfileError(res.error || 'Não foi possível salvar as alterações.');
-      return;
-    }
-    setEditingProfile(false);
-  };
 
   return (
     <div className="site-container py-8 space-y-8">
-      {/* Role-Aware Welcome Banner */}
+      {/* Compact Role-Aware Panel Header */}
       <div
         data-testid="panel-welcome-banner"
-        className="bg-white dark:bg-gradient-to-r dark:from-[#0a1633] dark:via-[#0f2454] dark:to-[#0a1633] text-slate-900 dark:text-white p-6 sm:p-8 rounded-3xl shadow-sm dark:shadow-xl border border-slate-200 dark:border-blue-500/35 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6"
+        className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 pb-4 border-b border-slate-200 dark:border-blue-900/60"
       >
-        <div className="space-y-2">
+        <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span
-              data-testid="panel-role-badge"
-              className={`inline-flex items-center gap-1.5 text-xs font-extrabold px-2.5 py-0.5 rounded-md border ${permissions.badgeClass}`}
-            >
-              {permissions.panelTitle}
-            </span>
-            {currentUser?.supabase_synced && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-[#4ade80] bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 px-2 py-0.5 rounded-md">
-                <Database className="w-3 h-3" /> Sincronizado Supabase
+            <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
+              Olá, {currentUser?.nome || 'Usuário'}
+            </h1>
+            {permissions.canAccessAdmin && (
+              <span
+                data-testid="panel-role-badge"
+                className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-lg border ${permissions.badgeClass}`}
+              >
+                {permissions.shortLabel}
               </span>
             )}
           </div>
-          <h1 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white text-crisp">
-            Olá, {currentUser?.nome || 'Usuário'}!
-          </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-100 font-medium max-w-2xl">
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 max-w-2xl">
             {permissions.panelSubtitle}
           </p>
           {(unreadPriceAlertsCount > 0 || priceWatches.length > 0) && (
@@ -337,80 +284,40 @@ export const PanelPage: React.FC = () => {
               type="button"
               data-testid="panel-price-alerts-jump-btn"
               onClick={scrollToPriceAlerts}
-              className={`mt-1 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-extrabold border cursor-pointer transition ${
-                unreadPriceAlertsCount > 0
-                  ? 'bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/20 dark:hover:bg-emerald-500/30 border-emerald-400 text-emerald-800 dark:text-emerald-200'
-                  : 'bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 border-amber-300 dark:border-amber-400/40 text-amber-800 dark:text-[#fde047]'
-              }`}
+              className="mt-1 btn-ui btn-ui-secondary btn-ui-sm"
             >
               {unreadPriceAlertsCount > 0 ? (
-                <TrendingDown className="w-3.5 h-3.5" />
+                <TrendingDown className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
               ) : (
-                <BellRing className="w-3.5 h-3.5" />
+                <BellRing className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
               )}
               <span>
                 {unreadPriceAlertsCount > 0
                   ? `${unreadPriceAlertsCount} alerta(s) de redução de preço`
-                  : `${priceWatches.length} caminhão(ões) com preço monitorado`}
+                  : `${priceWatches.length} caminhão(ões) monitorado(s)`}
               </span>
             </button>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {permissions.canPublishListings && (
-            <>
-              <button
-                type="button"
-                data-testid="panel-btn-extrair-facebook"
-                onClick={() => setShowFacebookExtractorModal(true)}
-                className="px-4 py-3 rounded-2xl bg-[#1877f2] hover:bg-[#0f5fc8] text-white text-xs sm:text-sm font-extrabold shadow-lg flex items-center gap-2 cursor-pointer whitespace-nowrap transition-colors"
-              >
-                <Facebook className="w-4 h-4" /> <span className="text-crisp">Extrair do Facebook</span>
-              </button>
-
-              <button
-                type="button"
-                data-testid="panel-btn-novo-anuncio"
-                onClick={() => navigate('/anunciar')}
-                onPointerEnter={() => prefetch('/anunciar')}
-                className="btn-modern-cta btn-modern-cta-green bg-gradient-to-b from-[#25d366] to-[#15803d] text-white px-5 py-3 rounded-2xl text-xs sm:text-sm font-extrabold shadow-lg flex items-center gap-2 cursor-pointer whitespace-nowrap"
-              >
-                <PlusCircle className="w-4 h-4" /> <span className="text-crisp">Novo Anúncio</span>
-              </button>
-            </>
-          )}
-
-          {!permissions.canPublishListings && (
-            <button
-              type="button"
-              data-testid="panel-btn-quero-anunciar"
-              onClick={() => selectPanelTab('vendedor')}
-              className="btn-modern-cta btn-modern-cta-green bg-gradient-to-b from-[#25d366] to-[#15803d] text-white px-5 py-3 rounded-2xl text-xs sm:text-sm font-extrabold shadow-lg flex items-center gap-2 cursor-pointer whitespace-nowrap"
-            >
-              <PlusCircle className="w-4 h-4" /> <span className="text-crisp">Quero Anunciar / Abrir Loja</span>
-            </button>
-          )}
-
-          {permissions.canAccessAdmin && (
-            <button
-              type="button"
-              data-testid="panel-btn-admin-console"
-              onClick={() => navigate('/admin')}
-              onPointerEnter={() => prefetch('/admin')}
-              className="px-4 py-3 rounded-2xl bg-amber-50 dark:bg-amber-400/15 hover:bg-amber-100 dark:hover:bg-amber-400/25 border border-amber-300 dark:border-amber-400/45 text-amber-800 dark:text-[#fde047] text-xs sm:text-sm font-extrabold flex items-center gap-2 cursor-pointer whitespace-nowrap transition-colors"
-            >
-              <Shield className="w-4 h-4" /> Console Admin
-            </button>
-          )}
-
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
-            data-testid="panel-btn-logout"
-            onClick={logout}
-            className="px-4 py-3 rounded-2xl bg-red-50 dark:bg-red-950/60 hover:bg-red-100 dark:hover:bg-red-900/70 border border-red-200 dark:border-red-500/35 text-red-700 dark:text-red-200 text-xs sm:text-sm font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+            data-testid="panel-open-cache-cleanup-btn"
+            onClick={() => setShowCleanupModal(true)}
+            className="btn-ui btn-ui-secondary"
           >
-            <LogOut className="w-4 h-4" /> Sair
+            <HardDrive className="w-4 h-4 text-[#1d4ed8] dark:text-[#38bdf8]" />
+            <span>Limpar Cache</span>
+          </button>
+          <button
+            type="button"
+            data-testid="panel-btn-extrair-facebook"
+            onClick={() => setShowFacebookExtractorModal(true)}
+            className="btn-ui btn-ui-secondary"
+          >
+            <Facebook className="w-4 h-4 text-[#1877f2]" />
+            <span>Extrair do Facebook</span>
           </button>
         </div>
       </div>
@@ -425,13 +332,13 @@ export const PanelPage: React.FC = () => {
           type="button"
           data-testid="panel-tab-inicio"
           onClick={() => selectPanelTab('inicio')}
-          className={`px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold border inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition ${
+          className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold border inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition ${
             activeTab === 'inicio'
-              ? 'bg-[#1877f2] text-white border-[#1877f2] shadow-md'
+              ? 'bg-[#1d4ed8] text-white border-[#1d4ed8]'
               : 'bg-white dark:bg-[#0b162f] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-blue-500/25 hover:border-blue-400/60'
           }`}
         >
-          <LayoutDashboard className="w-4 h-4" />
+          <Icon3DPainel className="w-5 h-5" />
           <span>Visão Geral</span>
         </button>
 
@@ -439,13 +346,13 @@ export const PanelPage: React.FC = () => {
           type="button"
           data-testid="panel-tab-ultimos"
           onClick={() => selectPanelTab('ultimos')}
-          className={`px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold border inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition ${
+          className={`group px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold border inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition ${
             activeTab === 'ultimos'
-              ? 'bg-[#1877f2] text-white border-[#1877f2] shadow-md'
+              ? 'bg-[#1d4ed8] text-white border-[#1d4ed8]'
               : 'bg-white dark:bg-[#0b162f] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-blue-500/25 hover:border-blue-400/60'
           }`}
         >
-          <Clock className="w-4 h-4" />
+          <Icon3DUltimo className="w-5 h-5" />
           <span>Últimos Anúncios</span>
         </button>
 
@@ -453,21 +360,21 @@ export const PanelPage: React.FC = () => {
           type="button"
           data-testid="panel-tab-notificacoes"
           onClick={() => selectPanelTab('notificacoes')}
-          className={`px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold border inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition ${
+          className={`group px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold border inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition ${
             activeTab === 'notificacoes'
-              ? 'bg-[#1877f2] text-white border-[#1877f2] shadow-md'
+              ? 'bg-[#1d4ed8] text-white border-[#1d4ed8]'
               : 'bg-white dark:bg-[#0b162f] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-blue-500/25 hover:border-blue-400/60'
           }`}
         >
-          <BellRing className="w-4 h-4" />
+          <Icon3DNotificacoes className="w-5 h-5" />
           <span>Notificações</span>
           {unreadNotificationsCount > 0 && (
             <span
               data-testid="panel-tab-notificacoes-badge"
               className={`px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums ${
                 activeTab === 'notificacoes'
-                  ? 'bg-white text-[#1877f2]'
-                  : 'bg-[#1877f2] text-white'
+                  ? 'bg-white text-[#1d4ed8]'
+                  : 'bg-[#1d4ed8] text-white'
               }`}
             >
               {unreadNotificationsCount}
@@ -480,9 +387,9 @@ export const PanelPage: React.FC = () => {
           data-testid="panel-tab-mensagens"
           onClick={() => navigate('/painel/mensagens')}
           onPointerEnter={() => prefetch('/painel/mensagens')}
-          className="px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold border inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition bg-white dark:bg-[#0b162f] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-blue-500/25 hover:border-blue-400/60"
+          className="group px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold border inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition bg-white dark:bg-[#0b162f] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-blue-500/25 hover:border-blue-400/60"
         >
-          <MessageSquare className="w-4 h-4 text-[#1877f2] dark:text-[#38bdf8]" />
+          <Icon3DChat className="w-5 h-5" />
           <span>Mensagens</span>
           {unreadMessagesCount > 0 && (
             <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black tabular-nums">
@@ -491,34 +398,18 @@ export const PanelPage: React.FC = () => {
           )}
         </button>
 
-        {userRole !== 'admin' && (
-          <button
-            type="button"
-            data-testid="panel-tab-vendedor"
-            onClick={() => selectPanelTab('vendedor')}
-            className={`px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold border inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition ${
-              activeTab === 'vendedor'
-                ? 'bg-emerald-600 text-white border-emerald-600 shadow-md'
-                : 'bg-emerald-50/70 dark:bg-emerald-950/35 text-emerald-800 dark:text-[#4ade80] border-emerald-200 dark:border-emerald-500/35 hover:border-emerald-400'
-            }`}
-          >
-            <Store className="w-4 h-4" />
-            <span>{userRole === 'comprador' ? 'Vendedor / Loja' : 'Dados de Loja & Revenda'}</span>
-          </button>
-        )}
-
         <button
           type="button"
           data-testid="panel-tab-perfil"
           onClick={() => selectPanelTab('perfil')}
-          className={`px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold border inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition ${
+          className={`group px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold border inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition ${
             activeTab === 'perfil'
-              ? 'bg-[#1877f2] text-white border-[#1877f2] shadow-md'
+              ? 'bg-[#1d4ed8] text-white border-[#1d4ed8]'
               : 'bg-white dark:bg-[#0b162f] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-blue-500/25 hover:border-blue-400/60'
           }`}
         >
-          <UserCog className="w-4 h-4" />
-          <span>Perfil &amp; Redes</span>
+          <Icon3DUser className="w-5 h-5" />
+          <span>Dados da Conta &amp; Loja</span>
         </button>
       </nav>
 
@@ -537,35 +428,6 @@ export const PanelPage: React.FC = () => {
           onMarkOneRead={handleMarkNotificationRead}
           onMarkAllRead={handleMarkAllNotificationsRead}
           onOpenRoute={(route) => navigate(route)}
-        />
-      )}
-
-      {activeTab === 'vendedor' && userRole !== 'admin' && (
-        <SellerOnboardingForm
-          defaultRole={userRole === 'revenda' ? 'revenda' : 'vendedor'}
-          title={
-            userRole === 'comprador'
-              ? 'Formulário para Vendedor ou Loja / Revenda'
-              : 'Atualizar Dados Comerciais de Vendedor / Loja'
-          }
-          subtitle={
-            userRole === 'comprador'
-              ? 'Seu cadastro normal foi simplificado. Preencha seu WhatsApp, cidade e dados da loja (se revenda) para liberar publicação de anúncios.'
-              : 'Mantenha telefone, WhatsApp, localização e nome da loja atualizados nos seus anúncios e vitrine.'
-          }
-          submitLabel={
-            userRole === 'comprador'
-              ? 'Ativar Conta e Ir para Anunciar'
-              : 'Salvar Dados Comerciais'
-          }
-          onSuccess={() => {
-            if (userRole === 'comprador') {
-              navigate('/anunciar');
-            } else {
-              selectPanelTab('inicio');
-            }
-          }}
-          onCancel={() => selectPanelTab('inicio')}
         />
       )}
 
@@ -675,7 +537,7 @@ export const PanelPage: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => setEditingProfile(true)}
+            onClick={() => selectPanelTab('perfil')}
             className="btn-modern-cat text-left bg-white dark:bg-[#0b162f] p-6 rounded-3xl border border-emerald-200 dark:border-emerald-500/25 shadow-sm cursor-pointer space-y-2 group"
           >
             <span className="text-[13px] text-slate-600 dark:text-slate-200 font-bold block">Canais Vinculados</span>
@@ -706,8 +568,8 @@ export const PanelPage: React.FC = () => {
               className="btn-modern-cat text-left bg-white dark:bg-[#0b162f] p-5 rounded-3xl border border-amber-300/80 dark:border-amber-400/35 shadow-sm flex items-center justify-between gap-3 group cursor-pointer"
             >
               <div className="flex items-center gap-3.5 relative z-10 min-w-0">
-                <div className="w-14 h-14 rounded-2xl bg-slate-950 dark:bg-white/10 text-amber-400 flex items-center justify-center shrink-0">
-                  <Sparkles className="w-6 h-6" />
+                <div className="icon-3d-stage w-14 h-14 shrink-0">
+                  <Icon3DSparklesAI className="w-12 h-12 lg:w-14 lg:h-14" />
                 </div>
                 <div className="space-y-0.5 min-w-0">
                   <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white text-crisp group-hover:text-amber-700 dark:group-hover:text-[#fde047] transition-colors truncate">
@@ -733,7 +595,7 @@ export const PanelPage: React.FC = () => {
           >
             <div className="flex items-center gap-3.5 relative z-10 min-w-0">
               <div className="icon-3d-stage w-14 h-14 shrink-0">
-                <Icon3DMegaphone className="w-11 h-11 group-hover:scale-115 group-hover:-translate-y-0.5 transition-transform duration-200" />
+                <Icon3DMegaphone className="w-12 h-12 lg:w-14 lg:h-14" />
               </div>
               <div className="space-y-0.5 min-w-0">
                 <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white text-crisp group-hover:text-emerald-700 dark:group-hover:text-[#4ade80] transition-colors truncate">
@@ -762,19 +624,12 @@ export const PanelPage: React.FC = () => {
           >
             <div className="flex items-center gap-3.5 relative z-10 min-w-0">
               <div className="icon-3d-stage w-14 h-14 shrink-0">
-                <Icon3DCaminhoes className="w-12 h-10 group-hover:scale-115 group-hover:-translate-y-0.5 transition-transform duration-200" />
+                <Icon3DCaminhoes className="w-12 h-12 lg:w-14 lg:h-14" />
               </div>
               <div className="space-y-0.5 min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white text-crisp group-hover:text-[#1d4ed8] dark:group-hover:text-[#fde047] transition-colors truncate">
-                    Meus Anúncios
-                  </h3>
-                  {permissions.canManageAdsPanel && (
-                    <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-violet-50 dark:bg-violet-500/20 border border-violet-200 dark:border-violet-400/35 text-violet-700 dark:text-violet-200 whitespace-nowrap">
-                      Revenda
-                    </span>
-                  )}
-                </div>
+                <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white text-crisp group-hover:text-[#1d4ed8] dark:group-hover:text-[#fde047] transition-colors truncate">
+                  Meus Anúncios
+                </h3>
                 <p className="text-xs text-slate-600 dark:text-slate-200 font-medium">Editar, reservar, marcar vendido</p>
               </div>
             </div>
@@ -793,7 +648,7 @@ export const PanelPage: React.FC = () => {
           >
             <div className="flex items-center gap-3.5 relative z-10 min-w-0">
               <div className="icon-3d-stage w-14 h-14 shrink-0">
-                <Icon3DCaminhoes className="w-12 h-10 group-hover:scale-115 group-hover:-translate-y-0.5 transition-transform duration-200" />
+                <Icon3DCaminhoes className="w-12 h-12 lg:w-14 lg:h-14" />
               </div>
               <div className="space-y-0.5 min-w-0">
                 <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white text-crisp group-hover:text-[#1d4ed8] dark:group-hover:text-[#fde047] transition-colors truncate">
@@ -815,7 +670,7 @@ export const PanelPage: React.FC = () => {
         >
           <div className="flex items-center gap-3.5 relative z-10 min-w-0">
             <div className="icon-3d-stage w-14 h-14 shrink-0 relative">
-              <Icon3DChat className="w-11 h-11 group-hover:scale-115 group-hover:-translate-y-0.5 transition-transform duration-200" />
+              <Icon3DChat className="w-12 h-12 lg:w-14 lg:h-14" />
             </div>
             <div className="space-y-0.5 min-w-0">
               <div className="flex items-center gap-1.5">
@@ -851,7 +706,7 @@ export const PanelPage: React.FC = () => {
             <div className="icon-3d-stage w-14 h-14 shrink-0">
               <Icon3DFavorites
                 active
-                className="w-11 h-11 group-hover:scale-115 group-hover:-translate-y-0.5 transition-transform duration-200"
+                className="w-12 h-12 lg:w-14 lg:h-14"
               />
             </div>
             <div className="space-y-0.5 min-w-0">
@@ -1396,7 +1251,7 @@ export const PanelPage: React.FC = () => {
         >
           <div className="flex items-start gap-4">
             <div className="icon-3d-stage w-14 h-14 shrink-0">
-              <Icon3DStore className="w-10 h-10" />
+              <Icon3DStore className="w-12 h-12 lg:w-14 lg:h-14" />
             </div>
             <div className="space-y-1">
               <span className="text-[11px] font-extrabold uppercase tracking-wider text-violet-700 dark:text-violet-300">
@@ -1431,347 +1286,9 @@ export const PanelPage: React.FC = () => {
         </section>
       )}
 
-      {/* Meu Perfil, Redes Sociais & Página da Empresa */}
+      {/* Meu Perfil, Foto, Conta Google & Redes Sociais */}
       {(activeTab === 'inicio' || activeTab === 'perfil') && (
-      <section
-        aria-label="Meu Perfil e Redes Sociais Vinculadas"
-        data-testid="panel-social-profile-section"
-        className="bg-white dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/30 rounded-3xl p-6 space-y-5 shadow-sm dark:shadow-lg"
-      >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-blue-500/20">
-          <div className="space-y-1">
-            <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
-              Meu Perfil, Redes Sociais &amp; Página da Empresa
-            </h2>
-            <p className="text-xs text-slate-600 dark:text-slate-300">
-              Vincule seu WhatsApp, Facebook, Instagram e site da empresa. Links validados aparecem nos seus anúncios e sincronizam com o Supabase.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            data-testid="panel-edit-profile-btn"
-            onClick={() => setEditingProfile((prev) => !prev)}
-            className="px-4 py-2.5 rounded-xl bg-blue-50 dark:bg-[#0b1836] hover:bg-blue-100 dark:hover:bg-[#10244d] border border-blue-200 dark:border-blue-500/35 text-xs font-extrabold text-[#1877f2] dark:text-[#38bdf8] inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
-          >
-            <Edit3 className="w-3.5 h-3.5" />
-            {editingProfile ? 'Cancelar Edição' : 'Editar Perfil & Redes'}
-          </button>
-        </div>
-
-        {/* Linked Social Summary Badges */}
-        {!editingProfile && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {/* WhatsApp */}
-              <div className="rounded-2xl bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/20 p-4 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
-                    <MessageCircle className="w-4 h-4 text-[#16a34a] dark:text-[#25d366]" /> WhatsApp
-                  </span>
-                  {whatsappDirectLink ? (
-                    <span className="text-[10px] font-bold text-emerald-700 dark:text-[#4ade80]">Vinculado</span>
-                  ) : (
-                    <span className="text-[10px] font-bold text-slate-500">Não vinculado</span>
-                  )}
-                </div>
-                {whatsappDirectLink ? (
-                  <a
-                    href={whatsappDirectLink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-xs text-emerald-700 dark:text-[#4ade80] hover:underline flex items-center gap-1 truncate font-semibold"
-                  >
-                    <span className="truncate">{currentUser?.telefone || currentUser?.whatsapp}</span>
-                    <ExternalLink className="w-3 h-3 shrink-0" />
-                  </a>
-                ) : (
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Adicione seu WhatsApp comercial.</p>
-                )}
-              </div>
-
-              {/* Facebook */}
-              <div className="rounded-2xl bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/20 p-4 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
-                    <Facebook className="w-4 h-4 text-[#1877f2]" /> Facebook
-                  </span>
-                  {currentUser?.facebook_url ? (
-                    <span className="text-[10px] font-bold text-emerald-700 dark:text-[#4ade80]">Vinculado</span>
-                  ) : (
-                    <span className="text-[10px] font-bold text-slate-500">Não vinculado</span>
-                  )}
-                </div>
-                {currentUser?.facebook_url ? (
-                  <a
-                    href={currentUser.facebook_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-xs text-[#1877f2] dark:text-[#38bdf8] hover:underline flex items-center gap-1 truncate font-semibold"
-                  >
-                    <span className="truncate">{currentUser.facebook_url.replace(/^https?:\/\//, '')}</span>
-                    <ExternalLink className="w-3 h-3 shrink-0" />
-                  </a>
-                ) : (
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Vincule sua página do Facebook.</p>
-                )}
-              </div>
-
-              {/* Página da Empresa */}
-              <div className="rounded-2xl bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/20 p-4 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
-                    <Globe className="w-4 h-4 text-[#1877f2] dark:text-[#38bdf8]" /> Página da Empresa
-                  </span>
-                  {currentUser?.empresa_url ? (
-                    <span className="text-[10px] font-bold text-emerald-700 dark:text-[#4ade80]">Vinculado</span>
-                  ) : (
-                    <span className="text-[10px] font-bold text-slate-500">Não vinculado</span>
-                  )}
-                </div>
-                {currentUser?.empresa_url ? (
-                  <a
-                    href={currentUser.empresa_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-xs text-[#1877f2] dark:text-[#38bdf8] hover:underline flex items-center gap-1 truncate font-semibold"
-                  >
-                    <span className="truncate">{currentUser.empresa_url.replace(/^https?:\/\//, '')}</span>
-                    <ExternalLink className="w-3 h-3 shrink-0" />
-                  </a>
-                ) : (
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Adicione o site ou vitrine da empresa.</p>
-                )}
-              </div>
-
-              {/* Instagram */}
-              <div className="rounded-2xl bg-slate-50 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/20 p-4 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
-                    <Instagram className="w-4 h-4 text-pink-600 dark:text-pink-400" /> Instagram
-                  </span>
-                  {currentUser?.instagram_url ? (
-                    <span className="text-[10px] font-bold text-emerald-700 dark:text-[#4ade80]">Vinculado</span>
-                  ) : (
-                    <span className="text-[10px] font-bold text-slate-500">Não vinculado</span>
-                  )}
-                </div>
-                {currentUser?.instagram_url ? (
-                  <a
-                    href={currentUser.instagram_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-xs text-pink-700 dark:text-pink-300 hover:underline flex items-center gap-1 truncate font-semibold"
-                  >
-                    <span className="truncate">{currentUser.instagram_url.replace(/^https?:\/\//, '')}</span>
-                    <ExternalLink className="w-3 h-3 shrink-0" />
-                  </a>
-                ) : (
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Vincule o @instagram da sua conta.</p>
-                )}
-              </div>
-            </div>
-
-            {userRole === 'comprador' && (
-              <div className="rounded-2xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-500/30 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                <div className="space-y-0.5">
-                  <div className="font-extrabold text-slate-900 dark:text-white">Quer anunciar caminhões ou abrir uma loja?</div>
-                  <p className="text-slate-600 dark:text-slate-300">
-                    Você pode migrar sua conta de Comprador para Vendedor ou Revenda e liberar Anúncios, Vídeos IA, Recibo e Contrato em PDF.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => selectPanelTab('vendedor')}
-                  className="px-4 py-2 rounded-xl bg-[#25d366] hover:bg-[#1fb858] text-white font-extrabold shrink-0 cursor-pointer"
-                >
-                  Abrir Formulário de Vendedor / Loja
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Inline Profile & Social Links Editor */}
-        {editingProfile && (
-          <form onSubmit={handleSaveProfile} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              <div className="space-y-1">
-                <label htmlFor="prof-nome" className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                  Nome Completo *
-                </label>
-                <input
-                  id="prof-nome"
-                  type="text"
-                  value={formNome}
-                  onChange={(e) => setFormNome(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-[#050c1d] border border-slate-300 dark:border-blue-500/30 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-white"
-                  required
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="prof-telefone" className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                  Telefone {formRole === 'comprador' ? '(opcional)' : '*'}
-                </label>
-                <input
-                  id="prof-telefone"
-                  type="text"
-                  value={formTelefone}
-                  onChange={(e) => setFormTelefone(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-[#050c1d] border border-slate-300 dark:border-blue-500/30 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-white"
-                  required={formRole !== 'comprador'}
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="prof-whatsapp" className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1">
-                  <MessageCircle className="w-3.5 h-3.5 text-[#16a34a] dark:text-[#25d366]" /> WhatsApp
-                </label>
-                <input
-                  id="prof-whatsapp"
-                  type="text"
-                  placeholder="(11) 99999-9999"
-                  value={formWhatsapp}
-                  onChange={(e) => setFormWhatsapp(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-[#050c1d] border border-slate-300 dark:border-blue-500/30 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="prof-facebook" className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1">
-                  <Facebook className="w-3.5 h-3.5 text-[#1877f2]" /> Facebook
-                </label>
-                <input
-                  id="prof-facebook"
-                  type="text"
-                  placeholder="https://facebook.com/suaempresa"
-                  value={formFacebook}
-                  onChange={(e) => setFormFacebook(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-[#050c1d] border border-slate-300 dark:border-blue-500/30 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="prof-instagram" className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1">
-                  <Instagram className="w-3.5 h-3.5 text-pink-600 dark:text-pink-400" /> Instagram
-                </label>
-                <input
-                  id="prof-instagram"
-                  type="text"
-                  placeholder="@suaempresa"
-                  value={formInstagram}
-                  onChange={(e) => setFormInstagram(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-[#050c1d] border border-slate-300 dark:border-blue-500/30 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="prof-empresa-nome" className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1">
-                  <Building2 className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" /> Nome da Empresa
-                </label>
-                <input
-                  id="prof-empresa-nome"
-                  type="text"
-                  placeholder="Ex: Sul Pesados Ltda"
-                  value={formEmpresaNome}
-                  onChange={(e) => setFormEmpresaNome(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-[#050c1d] border border-slate-300 dark:border-blue-500/30 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="prof-empresa-url" className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1">
-                  <Globe className="w-3.5 h-3.5 text-[#1877f2] dark:text-[#38bdf8]" /> Página da Empresa / Site
-                </label>
-                <input
-                  id="prof-empresa-url"
-                  type="text"
-                  placeholder="https://suaempresa.com.br"
-                  value={formEmpresaUrl}
-                  onChange={(e) => setFormEmpresaUrl(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-[#050c1d] border border-slate-300 dark:border-blue-500/30 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-white"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="prof-cidade" className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1">
-                  <MapPin className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" /> Cidade / UF
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    id="prof-cidade"
-                    type="text"
-                    placeholder="Cidade"
-                    value={formCidade}
-                    onChange={(e) => setFormCidade(e.target.value)}
-                    className="flex-1 bg-slate-50 dark:bg-[#050c1d] border border-slate-300 dark:border-blue-500/30 rounded-xl px-3 py-2.5 text-xs text-slate-900 dark:text-white"
-                  />
-                  <select
-                    aria-label="UF"
-                    value={formEstado}
-                    onChange={(e) => setFormEstado(e.target.value)}
-                    className="w-20 bg-slate-50 dark:bg-[#050c1d] border border-slate-300 dark:border-blue-500/30 rounded-xl px-2 py-2.5 text-xs text-slate-900 dark:text-white"
-                  >
-                    {BRAZILIAN_UFS.map((uf) => (
-                      <option key={uf} value={uf}>
-                        {uf}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {userRole !== 'admin' && (
-                <div className="space-y-1">
-                  <label htmlFor="prof-role" className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                    Tipo de Conta
-                  </label>
-                  <select
-                    id="prof-role"
-                    value={formRole}
-                    onChange={(e) => setFormRole(e.target.value as 'comprador' | 'vendedor' | 'revenda')}
-                    className="w-full bg-slate-50 dark:bg-[#050c1d] border border-slate-300 dark:border-blue-500/30 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-white"
-                  >
-                    <option value="comprador">Comprador</option>
-                    <option value="vendedor">Vendedor</option>
-                    <option value="revenda">Revenda / Loja</option>
-                  </select>
-                </div>
-              )}
-            </div>
-
-            {profileError && (
-              <div
-                role="alert"
-                className="rounded-xl bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-500/45 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-100 flex items-start gap-2"
-              >
-                <AlertTriangle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
-                <span>{profileError}</span>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
-              <button
-                type="button"
-                onClick={() => setEditingProfile(false)}
-                className="px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-[#050c1d] border border-slate-300 dark:border-blue-500/25 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={savingProfile}
-                data-testid="panel-save-profile-btn"
-                className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow"
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                {savingProfile ? 'Salvando...' : 'Salvar Perfil & Redes'}
-              </button>
-            </div>
-          </form>
-        )}
-      </section>
+        <UserProfilePanel defaultEditing={activeTab === 'perfil'} />
       )}
 
       {/* Documentos & Financiamento Menu */}
@@ -2046,6 +1563,17 @@ export const PanelPage: React.FC = () => {
             showToast(`Ficha Técnica (${filename}) baixada em PDF!`, 'success');
           }}
           onError={(msg) => showToast(msg, 'error')}
+        />
+      )}
+      {showCleanupModal && (
+        <BrowserCacheCleanupModal
+          onClose={() => setShowCleanupModal(false)}
+          onCleanupComplete={(report) =>
+            showToast(
+              `Limpeza concluída: ${report.deletedIndexedDbNames.length} IndexedDB e ${report.removedLocalStorageKeys.length} chave(s) removidas.`,
+              'success'
+            )
+          }
         />
       )}
     </div>

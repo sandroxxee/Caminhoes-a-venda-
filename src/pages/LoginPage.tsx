@@ -1,45 +1,37 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Truck, Lock, Mail, ArrowLeft, AlertTriangle, ShieldCheck, ShieldAlert } from 'lucide-react';
+import { Truck, Lock, Mail, AlertTriangle, ShieldCheck, ShieldAlert } from 'lucide-react';
 import type { UserRole } from '../types';
 import {
   checkRouteAccess,
   sanitizeInternalRedirect,
 } from '../utils/accessControl';
+import { getGoogleProfileOAuthUrlApi } from '../services/authService';
 
 const QUICK_PROFILES: { role: UserRole; label: string; email: string; desc: string }[] = [
   {
-    role: 'comprador',
-    label: 'Comprador',
-    email: 'marcos.comprador@fretebr.com.br',
-    desc: 'Favoritos, chat e financiamento',
-  },
-  {
     role: 'vendedor',
-    label: 'Vendedor',
+    label: 'Conta de Usuário',
     email: 'joao.transportes@gmail.com',
-    desc: 'Anúncios, vídeos IA e PDFs',
-  },
-  {
-    role: 'revenda',
-    label: 'Revenda',
-    email: 'contato@transparana.com.br',
-    desc: 'Painel de anúncios, vitrine e redes',
+    desc: 'Comprar, favoritar, chat e anunciar',
   },
   {
     role: 'admin',
     label: 'Admin',
     email: 'admin@caminhoesavenda.com',
-    desc: 'Moderação total e Supabase',
+    desc: 'Moderação e configurações do portal',
   },
 ];
 
 export const LoginPage: React.FC = () => {
-  const { loginAccount, switchRole, activeRoute, navigate } = useApp();
+  const { loginAccount, switchRole, refreshSessionFromServer, showToast, activeRoute, navigate } = useApp();
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const popupRef = useRef<Window | null>(null);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const { redirectTarget, redirectReason } = useMemo(() => {
     const queryStr = activeRoute.includes('?') ? activeRoute.slice(activeRoute.indexOf('?')) : '';
@@ -48,10 +40,97 @@ export const LoginPage: React.FC = () => {
     const reason = params.get('reason');
     return {
       redirectTarget: target,
-      redirectReason:
-        reason === 'revenda_required' || reason === 'unauthenticated' ? reason : null,
+      redirectReason: reason === 'unauthenticated' ? reason : null,
     };
   }, [activeRoute]);
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data as
+        | { type?: string; ok?: boolean; mode?: string; message?: string }
+        | undefined;
+      if (!data || data.type !== 'cv:google-profile-oauth') return;
+
+      if (pollRef.current) {
+        clearInterval(pollRef.current);
+        pollRef.current = null;
+      }
+      setGoogleLoading(false);
+
+      if (!data.ok) {
+        setErrorMsg(data.message || 'Não foi possível entrar com o Google.');
+        return;
+      }
+
+      void refreshSessionFromServer().then((restored) => {
+        if (restored.authenticated && restored.user) {
+          showToast(data.message || `Bem-vindo, ${restored.user.nome}!`, 'success');
+          if (redirectTarget) {
+            const access = checkRouteAccess(redirectTarget, restored.user, restored.user.role);
+            if (access.allowed) {
+              navigate(redirectTarget);
+              return;
+            }
+          }
+          navigate(restored.user.role === 'admin' ? '/admin' : '/painel');
+        }
+      });
+    };
+
+    window.addEventListener('message', onMessage);
+    return () => {
+      window.removeEventListener('message', onMessage);
+      if (pollRef.current) {
+        clearInterval(pollRef.current);
+        pollRef.current = null;
+      }
+    };
+  }, [navigate, redirectTarget, refreshSessionFromServer, showToast]);
+
+  const handleGoogleLogin = async () => {
+    setErrorMsg(null);
+    setGoogleLoading(true);
+    const resp = await getGoogleProfileOAuthUrlApi('login');
+    if (resp.error || !resp.url) {
+      setGoogleLoading(false);
+      setErrorMsg(resp.error || 'Login com Google ainda não configurado no servidor.');
+      return;
+    }
+
+    const width = 520;
+    const height = 640;
+    const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
+    const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
+    const popup = window.open(
+      resp.url,
+      'cv_google_oauth_login',
+      `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`
+    );
+
+    if (!popup) {
+      setGoogleLoading(false);
+      setErrorMsg('O navegador bloqueou o pop-up do Google. Permita pop-ups e tente novamente.');
+      return;
+    }
+
+    popupRef.current = popup;
+    if (pollRef.current) clearInterval(pollRef.current);
+    pollRef.current = setInterval(() => {
+      if (!popupRef.current || popupRef.current.closed) {
+        if (pollRef.current) {
+          clearInterval(pollRef.current);
+          pollRef.current = null;
+        }
+        setGoogleLoading(false);
+        void refreshSessionFromServer().then((restored) => {
+          if (restored.authenticated && restored.user) {
+            navigate(restored.user.role === 'admin' ? '/admin' : '/painel');
+          }
+        });
+      }
+    }, 500);
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -72,9 +151,7 @@ export const LoginPage: React.FC = () => {
         navigate(redirectTarget);
         return;
       }
-      setErrorMsg(
-        'Esta conta não possui o perfil Revenda necessário para o painel de gerenciamento de anúncios.'
-      );
+      setErrorMsg('Esta conta não possui permissão para acessar esta área.');
       return;
     }
 
@@ -89,12 +166,8 @@ export const LoginPage: React.FC = () => {
     setSubmitting(true);
     await switchRole(role);
     setSubmitting(false);
-    if (redirectTarget && role === 'admin' && redirectTarget.startsWith('/admin')) {
+    if (redirectTarget && (role === 'admin' || !redirectTarget.startsWith('/admin'))) {
       navigate(redirectTarget);
-      return;
-    }
-    if (redirectTarget === '/painel/anuncios' && role === 'revenda') {
-      navigate('/painel/anuncios');
       return;
     }
     navigate(role === 'admin' ? '/admin' : '/painel');
@@ -102,14 +175,14 @@ export const LoginPage: React.FC = () => {
 
   return (
     <div className="max-w-lg mx-auto px-4 py-8 space-y-6">
-      <div className="bg-white dark:bg-[#09132b] p-7 sm:p-8 rounded-3xl shadow-xl dark:shadow-2xl border border-slate-200 dark:border-blue-500/30 space-y-6">
+      <div className="bg-white dark:bg-[#09132b] p-7 sm:p-8 rounded-2xl shadow-sm border border-slate-200 dark:border-blue-500/30 space-y-6">
         <div className="text-center space-y-2">
-          <div className="w-12 h-12 bg-[#1877f2] text-white rounded-2xl flex items-center justify-center mx-auto shadow-lg">
+          <div className="w-12 h-12 bg-[#1d4ed8] text-white rounded-2xl flex items-center justify-center mx-auto">
             <Truck className="w-6 h-6" />
           </div>
-          <h1 className="text-2xl font-black text-slate-900 dark:text-white">Acessar a Plataforma</h1>
+          <h1 className="text-2xl font-black text-slate-900 dark:text-white">Acessar sua Conta</h1>
           <p className="text-xs text-slate-600 dark:text-slate-300">
-            Entre com sua conta para acessar menus e ferramentas exclusivas do seu perfil.
+            Entre para acompanhar seus anúncios, favoritos e conversas.
           </p>
         </div>
 
@@ -117,19 +190,15 @@ export const LoginPage: React.FC = () => {
           <div
             role="status"
             data-testid="login-redirect-notice"
-            className="rounded-2xl bg-amber-50 dark:bg-amber-500/12 border border-amber-300 dark:border-amber-400/40 px-4 py-3 text-xs text-amber-900 dark:text-amber-100 flex items-start gap-2.5"
+            className="rounded-xl bg-amber-50 dark:bg-amber-500/12 border border-amber-300 dark:border-amber-400/40 px-4 py-3 text-xs text-amber-900 dark:text-amber-100 flex items-start gap-2.5"
           >
             <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-[#fde047] shrink-0 mt-0.5" />
             <div className="space-y-0.5">
               <div className="font-extrabold text-amber-800 dark:text-[#fde047]">
-                {redirectReason === 'revenda_required'
-                  ? 'Permissão de Revenda Obrigatória'
-                  : 'Autenticação Necessária'}
+                Login Necessário
               </div>
               <p className="text-[11.5px] text-amber-800/90 dark:text-amber-100/90 leading-relaxed">
-                {redirectReason === 'revenda_required'
-                  ? 'Você foi redirecionado porque o painel de gerenciamento de anúncios é exclusivo para contas com perfil Revenda. Entre com uma conta Revenda para continuar.'
-                  : 'Você foi redirecionado porque é necessário estar logado com uma conta de perfil Revenda para acessar o painel de gerenciamento de anúncios.'}
+                Entre na sua conta para continuar para a página solicitada.
               </p>
             </div>
           </div>
@@ -185,17 +254,54 @@ export const LoginPage: React.FC = () => {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full bg-[#1877f2] hover:bg-[#1465d1] disabled:opacity-60 text-white font-extrabold py-3.5 rounded-2xl text-xs shadow-lg transition cursor-pointer"
+            className="btn-ui btn-ui-primary btn-ui-lg w-full"
           >
-            {submitting ? 'Verificando credenciais...' : 'Entrar na Conta'}
+            {submitting ? 'Entrando...' : 'Entrar'}
           </button>
         </form>
+
+        <div className="space-y-3">
+          <div className="relative flex items-center justify-center">
+            <div className="w-full border-t border-slate-200 dark:border-blue-500/20" />
+            <span className="px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400 bg-white dark:bg-[#09132b]">
+              ou
+            </span>
+          </div>
+
+          <button
+            type="button"
+            data-testid="login-google-oauth-btn"
+            disabled={googleLoading}
+            onClick={handleGoogleLogin}
+            className="w-full py-2.5 px-4 rounded-xl bg-white dark:bg-[#050c1d] hover:bg-slate-50 dark:hover:bg-[#0b1836] border border-slate-300 dark:border-blue-500/35 text-xs font-extrabold text-slate-800 dark:text-white inline-flex items-center justify-center gap-2.5 cursor-pointer transition-colors disabled:opacity-60"
+          >
+            <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" aria-hidden="true">
+              <path
+                fill="#4285F4"
+                d="M23.52 12.27c0-.85-.08-1.68-.22-2.48H12v4.69h6.46a5.52 5.52 0 0 1-2.39 3.62v3.01h3.87c2.26-2.08 3.58-5.15 3.58-8.84Z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 24c3.24 0 5.95-1.07 7.94-2.91l-3.87-3.01c-1.07.72-2.45 1.15-4.07 1.15-3.13 0-5.78-2.11-6.73-4.96H1.27v3.11A12 12 0 0 0 12 24Z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.27 14.27A7.21 7.21 0 0 1 4.89 12c0-.79.14-1.56.38-2.27V6.62H1.27A12 12 0 0 0 0 12c0 1.94.46 3.77 1.27 5.38l4-3.11Z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12 4.77c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.27 6.62l4 3.11C6.22 6.88 8.87 4.77 12 4.77Z"
+              />
+            </svg>
+            <span>{googleLoading ? 'Conectando ao Google...' : 'Continuar com Google'}</span>
+          </button>
+        </div>
 
         {/* Perfis de demonstração disponíveis somente em desenvolvimento. */}
         {import.meta.env.DEV && <div className="pt-4 border-t border-slate-200 dark:border-blue-500/20 space-y-3">
           <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             <ShieldCheck className="w-3.5 h-3.5 text-blue-600 dark:text-[#38bdf8]" />
-            <span>Testar Perfis de Acesso Rapidamente</span>
+            <span>Acesso Rápido (Desenvolvimento)</span>
           </div>
           <div className="grid grid-cols-2 gap-2">
             {QUICK_PROFILES.map((item) => (
@@ -220,7 +326,7 @@ export const LoginPage: React.FC = () => {
               onClick={() => navigate('/cadastro')}
               className="text-emerald-700 dark:text-[#4ade80] font-bold hover:underline cursor-pointer"
             >
-              Cadastre-se grátis e vincule suas redes
+              Criar conta grátis
             </button>
           </p>
         </div>

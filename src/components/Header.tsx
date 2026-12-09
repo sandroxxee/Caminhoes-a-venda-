@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef, useMemo, memo } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo, memo, lazy, Suspense } from 'react';
 import { useApp } from '../context/AppContext';
 import type { AccessMode } from '../types';
 import {
@@ -6,25 +6,16 @@ import {
   Mail,
   Menu,
   X,
-  LogOut,
-  UserPlus,
-  LogIn,
-  ShieldCheck,
-  Sun,
-  Moon,
-  Bell,
-  Clock,
-  MessageSquare,
-  Home,
   Truck,
-  Store,
-  Heart,
-  LayoutDashboard,
-  PlusCircle,
-  CreditCard,
-  MapPin,
 } from 'lucide-react';
+import { MOBILE_SEARCH_EVENT } from '../utils/mobileNavigation';
 import { PWAInstallButton } from './PWAInstallButton';
+
+const LazyBrowserCacheCleanupModal = lazy(() =>
+  import('./BrowserCacheCleanupModal').then((m) => ({
+    default: m.BrowserCacheCleanupModal,
+  }))
+);
 import { countUnreadMessagesForUser } from '../utils/savedSearchAndChat';
 import { buildUserNotifications, countUnreadUserNotifications } from '../utils/userNotifications';
 import {
@@ -37,7 +28,7 @@ import {
   type HeaderIconKey,
 } from '../utils/headerNavConfig';
 import { resolveHeaderIconToSiteIconKey } from '../utils/siteIconEngine';
-import type { SiteSettings } from '../utils/siteAppearance';
+import { DynamicSiteIcon } from './Icons3D';
 
 export const BrandTruckGraphic: React.FC<{ className?: string }> = memo(
   ({ className = 'w-10 h-8' }) => {
@@ -58,56 +49,19 @@ export const BrandTruckGraphic: React.FC<{ className?: string }> = memo(
 );
 BrandTruckGraphic.displayName = 'BrandTruckGraphic';
 
-const renderGenuineNavIcon = (
+const renderHeader3DIcon = (
   iconKey: HeaderIconKey,
-  className = 'w-[18px] h-[18px]',
-  filled = false,
-  customOverrides?: SiteSettings['customIconOverrides']
+  className = 'w-6 h-6 lg:w-[26px] lg:h-[26px]',
+  filled = false
 ) => {
   const mappedSiteKey = resolveHeaderIconToSiteIconKey(iconKey);
-  const customOverrideUrl = customOverrides?.[mappedSiteKey];
-  if (customOverrideUrl && iconKey !== 'login' && iconKey !== 'signup' && iconKey !== 'panel') {
-    return (
-      <img
-        src={customOverrideUrl}
-        alt=""
-        aria-hidden="true"
-        referrerPolicy="no-referrer"
-        className={`${className} object-contain shrink-0 select-none pointer-events-none`}
-      />
-    );
-  }
-  const props = { className, strokeWidth: 1.9 };
-  switch (iconKey) {
-    case 'home':
-      return <Home {...props} />;
-    case 'truck':
-      return <Truck {...props} />;
-    case 'store':
-      return <Store {...props} />;
-    case 'login':
-      return <LogIn {...props} />;
-    case 'signup':
-      return <UserPlus {...props} />;
-    case 'clock':
-      return <Clock {...props} />;
-    case 'messages':
-      return <MessageSquare {...props} />;
-    case 'notifications':
-      return <Bell {...props} />;
-    case 'favorites':
-      return <Heart {...props} className={filled ? `${className} fill-current` : className} />;
-    case 'admin':
-      return <ShieldCheck {...props} />;
-    case 'panel':
-      return <LayoutDashboard {...props} />;
-    case 'publish':
-      return <PlusCircle {...props} />;
-    case 'plans':
-      return <CreditCard {...props} />;
-    case 'map':
-      return <MapPin {...props} />;
-  }
+  const effectiveKey =
+    mappedSiteKey === 'favoritos' && !filled ? 'detail-heart-idle' : mappedSiteKey;
+  return (
+    <span className="icon-3d-stage shrink-0">
+      <DynamicSiteIcon iconKey={effectiveKey} className={className} />
+    </span>
+  );
 };
 
 const badgeToneClass = (tone: BadgeTone = 'emerald') => {
@@ -140,6 +94,7 @@ export const Header: React.FC = memo(() => {
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [contactOpen, setContactOpen] = useState(false);
+  const [cleanupModalOpen, setCleanupModalOpen] = useState(false);
   const drawerTouchStartRef = useRef<{ x: number; y: number } | null>(null);
   const contactPopoverRef = useRef<HTMLDivElement | null>(null);
 
@@ -263,24 +218,24 @@ export const Header: React.FC = memo(() => {
   const userInitials = getUserInitials(currentUser?.nome);
 
   const navItemClass = (active: boolean, iconOnly: boolean, gold = false) =>
-    `relative inline-flex items-center justify-center ${
-      iconOnly ? 'w-9 px-0' : 'px-2.5 xl:px-3 gap-1.5'
-    } h-9 rounded-lg text-xs font-semibold tracking-normal whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#1d4ed8] ${
+    `btn-modern-nav ${gold ? 'btn-modern-nav-gold' : ''} group relative inline-flex items-center justify-center ${
+      iconOnly ? 'w-10 px-0 rounded-xl' : 'px-3 xl:px-3.5 gap-2 rounded-xl'
+    } h-10 text-[12.5px] font-semibold tracking-tight whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#1d4ed8] ${
       active
         ? gold
-          ? 'bg-amber-50 text-amber-800 ring-1 ring-amber-200 dark:bg-amber-400/15 dark:text-[#fde047] dark:ring-amber-400/35'
-          : 'bg-blue-50 text-[#1d4ed8] ring-1 ring-blue-200/80 dark:bg-[#1d4ed8]/25 dark:text-[#7dd3fc] dark:ring-blue-400/35'
+          ? 'text-amber-800 bg-transparent dark:text-[#fde047] font-bold'
+          : 'text-[#1d4ed8] bg-transparent dark:text-[#7dd3fc] font-bold'
         : gold
-          ? 'text-amber-700 hover:bg-amber-50/80 dark:text-[#fde047] dark:hover:bg-white/8'
-          : 'text-slate-700 hover:bg-slate-100 hover:text-slate-950 dark:text-slate-200 dark:hover:bg-white/8 dark:hover:text-white'
+          ? 'text-amber-700 hover:bg-amber-50/45 dark:text-[#fde047] dark:hover:bg-white/5'
+          : 'text-slate-700 hover:bg-slate-100/55 hover:text-slate-950 dark:text-slate-200 dark:hover:bg-white/6 dark:hover:text-white'
     }`;
 
   const utilIconBtnClass =
-    'inline-flex items-center justify-center w-9 h-9 rounded-lg text-slate-600 hover:text-slate-950 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/10 transition-colors duration-150 cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#1d4ed8]';
+    'group inline-flex items-center justify-center w-10 h-10 rounded-xl bg-transparent text-slate-600 hover:text-slate-950 hover:bg-slate-100/60 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/8 transition-colors duration-150 cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#1d4ed8]';
 
   return (
-    <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-slate-200/90 shadow-[0_2px_12px_rgba(15,23,42,0.05)] dark:bg-[#03091a]/95 dark:border-blue-950/70 dark:shadow-[0_4px_20px_rgba(0,0,0,0.55)] transition-colors duration-150">
-      <div className="site-container h-[54px] lg:h-[58px] flex items-center justify-between gap-2 lg:gap-4">
+    <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-slate-200/85 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:bg-[#03091a]/95 dark:border-blue-950/70 dark:shadow-[0_4px_20px_rgba(0,0,0,0.55)] transition-colors duration-150">
+      <div className="site-container h-[56px] lg:h-[64px] flex items-center justify-between gap-2 lg:gap-4">
         {/* Zone 1: Single-line Brand Wordmark */}
         <button
           type="button"
@@ -289,20 +244,25 @@ export const Header: React.FC = memo(() => {
             navigate('/');
           }}
           aria-label="Caminhões à Venda — Ir para o início"
-          className="flex items-center gap-1.5 sm:gap-2 text-left group min-w-0 shrink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4ed8] rounded-lg cursor-pointer"
+          className="flex items-center gap-2 text-left group min-w-0 shrink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4ed8] rounded-xl cursor-pointer"
         >
-          <BrandTruckGraphic className="w-8 h-6 sm:w-10 sm:h-8 shrink-0" />
-          <span className="font-display italic font-black tracking-tight text-[13px] sm:text-[18px] leading-none whitespace-nowrap truncate">
+          <BrandTruckGraphic className="w-8 h-6 sm:w-10 sm:h-8 shrink-0 transition-transform duration-150 group-hover:scale-105" />
+          <span className="font-display italic font-black tracking-tight text-[13.5px] sm:text-[18.5px] leading-none whitespace-nowrap truncate min-w-0 max-w-full hero-line-enter">
             <span className="text-slate-900 dark:text-white">CAMINHÕES </span>
-            <span className="text-[#1d4ed8] dark:text-[#38bdf8]">À VENDA</span>
+            <span
+              data-text="À VENDA"
+              className="text-[#1d4ed8] dark:text-[#38bdf8] hero-letter-reflect hero-letter-reflect-once"
+            >
+              À VENDA
+            </span>
           </span>
         </button>
 
-        {/* Zone 2: Center Genuine-Lucide Navigation (Desktop) */}
+        {/* Zone 2: Flat Architectural Navigation (Desktop — no outer box clutter) */}
         <nav
           aria-label="Menu principal"
           data-testid="desktop-main-nav"
-          className="hidden lg:flex items-center gap-1 px-1 py-1 rounded-xl bg-slate-50/80 border border-slate-200/70 dark:bg-[#08132c]/80 dark:border-blue-900/50"
+          className="hidden lg:flex items-center gap-1"
         >
           {desktopItems.map((item) => {
             const badgeText = formatBadgeCount(item.badgeCount);
@@ -311,6 +271,7 @@ export const Header: React.FC = memo(() => {
                 key={item.id}
                 type="button"
                 data-testid={item.testId}
+                data-active={item.active ? 'true' : undefined}
                 aria-label={item.tooltip}
                 aria-current={item.active ? 'page' : undefined}
                 title={item.tooltip}
@@ -323,17 +284,16 @@ export const Header: React.FC = memo(() => {
                 }}
                 className={navItemClass(item.active, item.iconOnly, item.gold)}
               >
-                {renderGenuineNavIcon(
+                {renderHeader3DIcon(
                   item.iconKey,
-                  'w-[18px] h-[18px] shrink-0',
-                  item.iconKey === 'favorites' && (item.badgeCount || 0) > 0,
-                  siteSettings.customIconOverrides
+                  'w-6 h-6 lg:w-[26px] lg:h-[26px] shrink-0',
+                  item.iconKey === 'favorites' && (item.badgeCount || 0) > 0
                 )}
                 {!item.iconOnly && <span className="whitespace-nowrap">{item.label}</span>}
                 {badgeText && (
                   <span
                     data-testid={item.badgeTestId}
-                    className={`absolute -top-1 -right-1 ${badgeToneClass(item.badgeTone)} text-[10px] min-w-[17px] h-[17px] px-1 rounded-full flex items-center justify-center font-extrabold leading-none shadow-xs tabular-nums`}
+                    className={`absolute -top-0.5 -right-0.5 ${badgeToneClass(item.badgeTone)} text-[10px] min-w-[17px] h-[17px] px-1 rounded-full flex items-center justify-center font-extrabold leading-none shadow-xs tabular-nums`}
                   >
                     {badgeText}
                   </span>
@@ -343,9 +303,9 @@ export const Header: React.FC = memo(() => {
           })}
         </nav>
 
-        {/* Zone 3: Compact Icon Utilities + Primary CTA (Desktop) */}
+        {/* Zone 3: Compact Loose 3D Icon Utilities + Primary CTA (Desktop) */}
         <div className="hidden lg:flex items-center gap-1.5 shrink-0">
-          {/* Theme Switcher — Pure Icon + Tooltip */}
+          {/* Theme Switcher — Loose 3D Object + Tooltip */}
           <button
             type="button"
             data-testid="theme-toggle-btn"
@@ -354,11 +314,26 @@ export const Header: React.FC = memo(() => {
             title={darkMode ? 'Modo claro (Fundo Branco)' : 'Modo escuro (Navy Escuro)'}
             className={utilIconBtnClass}
           >
-            {darkMode ? (
-              <Sun className="w-[18px] h-[18px] text-[#fde047]" strokeWidth={2} />
-            ) : (
-              <Moon className="w-[18px] h-[18px] text-[#1d4ed8]" strokeWidth={2} />
-            )}
+            <span className="icon-3d-stage shrink-0">
+              <DynamicSiteIcon
+                iconKey={darkMode ? 'tema-dia' : 'tema-noite'}
+                preset="header"
+              />
+            </span>
+          </button>
+
+          {/* Cache & Memory Cleanup Trigger */}
+          <button
+            type="button"
+            data-testid="header-cache-clean-btn"
+            onClick={() => setCleanupModalOpen(true)}
+            aria-label="Limpar cache e memória"
+            title="Limpar cache e memória do navegador"
+            className={utilIconBtnClass}
+          >
+            <span className="icon-3d-stage shrink-0">
+              <DynamicSiteIcon iconKey="cache" preset="header" />
+            </span>
           </button>
 
           {/* Contact Popover Trigger — Replaces permanent 34px phone/email bar */}
@@ -370,9 +345,11 @@ export const Header: React.FC = memo(() => {
               aria-label="Contato e atendimento"
               aria-expanded={contactOpen}
               title={`Atendimento: ${siteSettings.phone}`}
-              className={`${utilIconBtnClass} ${contactOpen ? 'bg-slate-100 text-[#1d4ed8] dark:bg-white/10 dark:text-[#38bdf8]' : ''}`}
+              className={`${utilIconBtnClass} ${contactOpen ? 'bg-slate-100/75 dark:bg-white/10' : ''}`}
             >
-              <Phone className="w-[17px] h-[17px]" strokeWidth={2} />
+              <span className="icon-3d-stage shrink-0">
+                <DynamicSiteIcon iconKey="contato" preset="header" />
+              </span>
             </button>
 
             {contactOpen && (
@@ -403,27 +380,21 @@ export const Header: React.FC = memo(() => {
             )}
           </div>
 
-          {/* DEV Role Switcher (Development only — zero footprint in production) */}
+          {/* DEV Access Switcher (Development only — zero footprint in production) */}
           {import.meta.env.DEV && (
             <select
               data-testid="role-switcher-select"
-              value={accessMode}
+              value={accessMode === 'visitante' ? 'visitante' : accessMode === 'admin' ? 'admin' : 'vendedor'}
               onChange={(e) => switchRole(e.target.value as AccessMode)}
-              aria-label="Selecionar perfil de acesso"
-              title="Trocar perfil (modo desenvolvimento)"
-              className="h-9 max-w-[106px] px-2 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200/90 text-slate-800 dark:bg-[#0b1836] dark:border-blue-800/60 dark:text-slate-100 text-[11px] font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8] cursor-pointer shrink-0"
+              aria-label="Selecionar estado de acesso"
+              title="Trocar acesso (modo desenvolvimento)"
+              className="h-9 max-w-[116px] px-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200/90 text-slate-800 dark:bg-[#0b1836] dark:border-blue-800/60 dark:text-slate-100 text-[11px] font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1d4ed8] cursor-pointer shrink-0"
             >
               <option value="visitante" className="bg-white text-slate-900 dark:bg-[#060f24] dark:text-slate-200">
                 Visitante
               </option>
-              <option value="comprador" className="bg-white text-slate-900 dark:bg-[#060f24] dark:text-white">
-                Comprador
-              </option>
               <option value="vendedor" className="bg-white text-slate-900 dark:bg-[#060f24] dark:text-white">
-                Vendedor
-              </option>
-              <option value="revenda" className="bg-white text-slate-900 dark:bg-[#060f24] dark:text-white">
-                Revenda
+                Conta Logada
               </option>
               <option value="admin" className="bg-white text-slate-900 dark:bg-[#060f24] dark:text-white">
                 Admin
@@ -431,41 +402,51 @@ export const Header: React.FC = memo(() => {
             </select>
           )}
 
-          {/* Primary CTA — Crisp Single-Line Action */}
+          {/* Primary CTA — Unified .btn-ui Style */}
           <button
             type="button"
             data-testid="header-primary-cta"
             onClick={() => navigate(permissions.headerCtaRoute)}
             onPointerEnter={() => prefetch(permissions.headerCtaRoute)}
             onFocus={() => prefetch(permissions.headerCtaRoute)}
-            className={`h-9 px-3.5 rounded-lg text-xs font-bold tracking-wide inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4ed8] ${
-              permissions.canPublishListings
-                ? 'bg-[#16a34a] hover:bg-[#15803d] text-white shadow-xs'
-                : 'bg-[#1d4ed8] hover:bg-[#1e40af] text-white shadow-xs'
+            className={`group btn-ui btn-ui-sm shrink-0 ${
+              permissions.canPublishListings ? 'btn-ui-success' : 'btn-ui-primary'
             }`}
           >
-            {permissions.canPublishListings ? (
-              <PlusCircle className="w-4 h-4 shrink-0" strokeWidth={2.2} />
-            ) : permissions.isAuthenticated ? (
-              <Truck className="w-4 h-4 shrink-0" strokeWidth={2.2} />
-            ) : (
-              <UserPlus className="w-4 h-4 shrink-0" strokeWidth={2.2} />
-            )}
+            <DynamicSiteIcon
+              iconKey={
+                permissions.canPublishListings
+                  ? 'anunciar'
+                  : permissions.isAuthenticated
+                    ? 'caminhoes'
+                    : 'cadastro'
+              }
+              className="w-5 h-5 shrink-0"
+            />
             <span>{compactCtaLabel}</span>
           </button>
 
-          {/* Logged-in Avatar Shortcut + Pure Logout Icon */}
+          {/* Logged-in Profile Avatar Shortcut + Loose 3D Logout Icon */}
           {currentUser ? (
             <>
               <button
                 type="button"
                 data-testid="header-user-status"
-                onClick={() => navigate(permissions.canAccessAdmin ? '/admin' : '/painel')}
-                aria-label={`${currentUser.nome} (${permissions.shortLabel}) — Abrir conta`}
-                title={`${currentUser.nome} · ${permissions.shortLabel}`}
-                className="w-9 h-9 rounded-lg bg-slate-900 text-white dark:bg-[#1d4ed8] text-xs font-extrabold inline-flex items-center justify-center shrink-0 cursor-pointer hover:opacity-90 transition-opacity"
+                onClick={() => navigate('/painel?aba=perfil')}
+                aria-label={`${currentUser.nome} (${permissions.shortLabel}) — Meu Perfil`}
+                title={`${currentUser.nome} · Meu Perfil`}
+                className="w-9 h-9 rounded-xl overflow-hidden bg-slate-900 text-white dark:bg-[#1877f2] text-xs font-extrabold inline-flex items-center justify-center shrink-0 cursor-pointer hover:opacity-90 transition-opacity ring-1 ring-slate-200/80 dark:ring-blue-400/35"
               >
-                {userInitials}
+                {currentUser.avatar_url ? (
+                  <img
+                    src={currentUser.avatar_url}
+                    alt={currentUser.nome}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  userInitials
+                )}
               </button>
               <button
                 type="button"
@@ -473,9 +454,11 @@ export const Header: React.FC = memo(() => {
                 onClick={logout}
                 aria-label="Sair da conta"
                 title="Sair da conta"
-                className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-red-600 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950/60 transition-colors cursor-pointer shrink-0"
+                className="group inline-flex items-center justify-center w-10 h-10 rounded-xl bg-transparent hover:bg-red-50/70 dark:hover:bg-red-950/50 transition-colors cursor-pointer shrink-0"
               >
-                <LogOut className="w-[17px] h-[17px]" strokeWidth={2} />
+                <span className="icon-3d-stage shrink-0">
+                  <DynamicSiteIcon iconKey="sair" preset="header" />
+                </span>
               </button>
             </>
           ) : (
@@ -489,22 +472,42 @@ export const Header: React.FC = memo(() => {
         <div className="flex lg:hidden items-center gap-1.5 shrink-0">
           <button
             type="button"
+            data-testid="mobile-header-search-btn"
+            onClick={() => {
+              if (mobileMenuOpen) setMobileMenuOpen(false);
+              window.dispatchEvent(new CustomEvent(MOBILE_SEARCH_EVENT));
+            }}
+            aria-label="Busca rápida"
+            className="md:hidden w-9 h-9 flex items-center justify-center rounded-xl bg-transparent cursor-pointer shrink-0 group"
+          >
+            <DynamicSiteIcon iconKey="busca" className="w-6 h-6" />
+          </button>
+
+          <button
+            type="button"
             onClick={() => {
               if (mobileMenuOpen) setMobileMenuOpen(false);
               navigate(permissions.headerCtaRoute);
             }}
-            className={`h-9 px-2.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-bold text-white inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
+            aria-label={compactCtaLabel}
+            title={compactCtaLabel}
+            className={`h-9 w-9 md:w-auto px-0 md:px-3 rounded-xl text-xs font-bold text-white inline-flex items-center justify-center md:gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
               permissions.canPublishListings
                 ? 'bg-[#16a34a] hover:bg-[#15803d]'
                 : 'bg-[#1d4ed8] hover:bg-[#1e40af]'
             }`}
           >
-            {permissions.canPublishListings ? (
-              <PlusCircle className="w-3.5 h-3.5 shrink-0" strokeWidth={2.2} />
-            ) : (
-              <UserPlus className="w-3.5 h-3.5 shrink-0" strokeWidth={2.2} />
-            )}
-            <span>{compactCtaLabel}</span>
+            <DynamicSiteIcon
+              iconKey={
+                permissions.canPublishListings
+                  ? 'anunciar'
+                  : permissions.isAuthenticated
+                    ? 'caminhoes'
+                    : 'cadastro'
+              }
+              className="w-5 h-5 shrink-0"
+            />
+            <span className="sr-only md:not-sr-only">{compactCtaLabel}</span>
           </button>
 
           <button
@@ -513,7 +516,7 @@ export const Header: React.FC = memo(() => {
             onClick={() => (mobileMenuOpen ? closeMobileMenu() : openMobileMenu())}
             aria-label={mobileMenuOpen ? 'Fechar menu' : 'Abrir menu'}
             aria-expanded={mobileMenuOpen}
-            className="w-9 h-9 flex items-center justify-center rounded-lg bg-slate-100 text-slate-800 border border-slate-200/80 dark:border-blue-800/50 dark:bg-[#08152e] dark:text-white cursor-pointer shrink-0"
+            className="w-9 h-9 flex items-center justify-center rounded-xl bg-slate-100 text-slate-800 border border-slate-200/80 dark:border-blue-800/50 dark:bg-[#08152e] dark:text-white cursor-pointer shrink-0"
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
@@ -559,9 +562,22 @@ export const Header: React.FC = memo(() => {
                 onClick={toggleTheme}
                 aria-label={darkMode ? 'Alternar para modo claro' : 'Alternar para modo escuro'}
                 title={darkMode ? 'Modo claro' : 'Modo escuro'}
-                className="w-8 h-8 rounded-lg inline-flex items-center justify-center bg-slate-100 text-slate-700 dark:bg-[#0b1836] dark:text-[#fde047] cursor-pointer shrink-0"
+                className="w-9 h-9 rounded-lg inline-flex items-center justify-center bg-transparent cursor-pointer shrink-0 group"
               >
-                {darkMode ? <Sun className="w-4 h-4" strokeWidth={2} /> : <Moon className="w-4 h-4 text-[#1d4ed8]" strokeWidth={2} />}
+                <DynamicSiteIcon iconKey={darkMode ? 'tema-dia' : 'tema-noite'} className="w-6 h-6" />
+              </button>
+              <button
+                type="button"
+                data-testid="mobile-cache-clean-btn"
+                onClick={() => {
+                  closeMobileMenu({ skipHistoryPop: true });
+                  setCleanupModalOpen(true);
+                }}
+                aria-label="Limpar cache e memória"
+                title="Limpar cache e memória"
+                className="w-9 h-9 rounded-lg inline-flex items-center justify-center bg-transparent cursor-pointer shrink-0 group"
+              >
+                <DynamicSiteIcon iconKey="cache" className="w-6 h-6" />
               </button>
               {import.meta.env.DEV && (
                 <select
@@ -580,36 +596,37 @@ export const Header: React.FC = memo(() => {
             </div>
           </div>
 
-          {/* 100% Genuine Lucide Grid */}
-          <div className="grid grid-cols-2 gap-2">
+          {/* Unified Loose 3D Mobile Drawer Grid */}
+          <div className="grid grid-cols-4 md:grid-cols-2 gap-2">
             {mobileItems.map((item) => {
               const badgeText = formatBadgeCount(item.badgeCount);
               return (
                 <button
                   key={item.id}
                   type="button"
+                  aria-label={item.label}
+                  title={item.label}
                   onClick={() => {
                     navigate(item.path);
                     setMobileMenuOpen(false);
                   }}
-                  className={`flex items-center justify-between gap-2 min-h-[44px] px-3 py-2 rounded-lg text-xs font-semibold text-left cursor-pointer transition-colors ${
+                  className={`group relative flex items-center justify-center md:justify-between gap-2 min-h-[48px] px-2 md:px-3 py-2 rounded-xl md:rounded-lg text-xs font-semibold text-left cursor-pointer transition-colors ${
                     item.active
-                      ? 'bg-blue-50 text-[#1d4ed8] ring-1 ring-blue-200 dark:bg-blue-900/40 dark:text-[#7dd3fc] dark:ring-blue-500/40'
-                      : 'bg-slate-50 text-slate-800 hover:bg-slate-100 dark:bg-[#08152e] dark:text-slate-100 dark:hover:bg-[#0e2046]'
+                      ? 'bg-blue-50/75 text-[#1d4ed8] ring-1 ring-blue-200 dark:bg-blue-900/35 dark:text-[#7dd3fc] dark:ring-blue-500/40'
+                      : 'bg-transparent text-slate-800 hover:bg-slate-100/70 dark:text-slate-100 dark:hover:bg-[#0e2046]'
                   }`}
                 >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    {renderGenuineNavIcon(
+                  <span className="flex items-center justify-center md:justify-start md:gap-2.5 min-w-0">
+                    {renderHeader3DIcon(
                       item.iconKey,
-                      'w-4 h-4 shrink-0',
-                      item.iconKey === 'favorites' && (item.badgeCount || 0) > 0,
-                      siteSettings.customIconOverrides
+                      'w-6 h-6 shrink-0',
+                      item.iconKey === 'favorites' && (item.badgeCount || 0) > 0
                     )}
-                    <span className="truncate">{item.label}</span>
+                    <span className="sr-only md:not-sr-only truncate">{item.label}</span>
                   </span>
                   {badgeText && (
                     <span
-                      className={`${badgeToneClass(item.badgeTone)} text-[10px] min-w-[18px] h-[18px] px-1 rounded-full inline-flex items-center justify-center font-extrabold tabular-nums shrink-0`}
+                      className={`absolute top-1 right-1 md:static ${badgeToneClass(item.badgeTone)} text-[10px] min-w-[17px] h-[17px] px-1 rounded-full inline-flex items-center justify-center font-extrabold tabular-nums shrink-0`}
                     >
                       {badgeText}
                     </span>
@@ -621,59 +638,74 @@ export const Header: React.FC = memo(() => {
             {permissions.canAccessAdmin && (
               <button
                 type="button"
+                aria-label="Painel Administrativo"
+                title="Painel Administrativo"
                 onClick={() => {
                   navigate('/admin');
                   setMobileMenuOpen(false);
                 }}
-                className="col-span-2 flex items-center justify-between gap-2 min-h-[44px] px-3 py-2 rounded-lg text-xs font-bold bg-amber-50 text-amber-800 ring-1 ring-amber-200 dark:bg-amber-400/15 dark:text-[#fde047] dark:ring-amber-400/35 cursor-pointer"
+                className="group relative col-span-1 md:col-span-2 flex items-center justify-center md:justify-between gap-2 min-h-[48px] px-2 md:px-3 py-2 rounded-xl md:rounded-lg text-xs font-bold bg-amber-50/60 text-amber-800 ring-1 ring-amber-200 dark:bg-amber-400/12 dark:text-[#fde047] dark:ring-amber-400/35 cursor-pointer"
               >
-                <span className="flex items-center gap-2.5">
-                  <ShieldCheck className="w-4 h-4 shrink-0" strokeWidth={2} />
-                  <span>Painel Administrativo</span>
+                <span className="flex items-center justify-center md:justify-start md:gap-2.5">
+                  <DynamicSiteIcon iconKey="admin" className="w-6 h-6 shrink-0" />
+                  <span className="sr-only md:not-sr-only">Painel Administrativo</span>
                 </span>
                 {unreadPriceAlertsCount > 0 && (
-                  <span className="bg-emerald-500 text-white text-[10px] min-w-[18px] h-[18px] px-1 rounded-full inline-flex items-center justify-center font-extrabold tabular-nums">
+                  <span className="absolute top-1 right-1 md:static bg-emerald-500 text-white text-[10px] min-w-[17px] h-[17px] px-1 rounded-full inline-flex items-center justify-center font-extrabold tabular-nums">
                     {unreadPriceAlertsCount}
                   </span>
                 )}
               </button>
             )}
+
+            {permissions.isAuthenticated && (
+              <button
+                type="button"
+                aria-label="Sair da Conta"
+                title="Sair da Conta"
+                onClick={() => {
+                  closeMobileMenu({ skipHistoryPop: true });
+                  logout();
+                }}
+                className="group col-span-1 md:col-span-2 min-h-[48px] flex items-center justify-center gap-2 rounded-xl md:rounded-lg bg-red-50/70 hover:bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-200 text-xs font-bold cursor-pointer transition-colors"
+              >
+                <DynamicSiteIcon iconKey="sair" className="w-6 h-6 shrink-0" />
+                <span className="sr-only md:not-sr-only">Sair da Conta</span>
+              </button>
+            )}
           </div>
 
-          {/* Contact Links + PWA + Logout */}
-          <div className="pt-2 border-t border-slate-200/80 dark:border-blue-900/50 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <a
-              href={`tel:${siteSettings.phone.replace(/\D/g, '')}`}
-              className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200"
-            >
-              <Phone className="w-3.5 h-3.5 text-[#1d4ed8] dark:text-[#38bdf8]" />
-              <span className="tabular-nums">{siteSettings.phone}</span>
-            </a>
-            <a
-              href={`mailto:${siteSettings.email}`}
-              className="inline-flex items-center gap-1.5 font-medium text-slate-600 dark:text-slate-300 truncate"
-            >
-              <Mail className="w-3.5 h-3.5 text-[#1d4ed8] dark:text-[#38bdf8]" />
-              <span className="truncate">{siteSettings.email}</span>
-            </a>
+          {/* Contact Links + PWA */}
+          <div className="pt-2 border-t border-slate-200/80 dark:border-blue-900/50 flex items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2">
+              <a
+                href={`tel:${siteSettings.phone.replace(/\D/g, '')}`}
+                aria-label={`Ligar para ${siteSettings.phone}`}
+                title={siteSettings.phone}
+                className="min-w-[40px] h-10 md:w-auto md:h-auto md:px-0 rounded-xl md:rounded-none bg-slate-100 dark:bg-[#08152e] md:bg-transparent md:dark:bg-transparent inline-flex items-center justify-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200"
+              >
+                <Phone className="w-4 h-4 md:w-3.5 md:h-3.5 text-[#1d4ed8] dark:text-[#38bdf8]" />
+                <span className="sr-only md:not-sr-only tabular-nums">{siteSettings.phone}</span>
+              </a>
+              <a
+                href={`mailto:${siteSettings.email}`}
+                aria-label={`Enviar e-mail para ${siteSettings.email}`}
+                title={siteSettings.email}
+                className="min-w-[40px] h-10 md:w-auto md:h-auto md:px-0 rounded-xl md:rounded-none bg-slate-100 dark:bg-[#08152e] md:bg-transparent md:dark:bg-transparent inline-flex items-center justify-center gap-1.5 font-medium text-slate-600 dark:text-slate-300 truncate"
+              >
+                <Mail className="w-4 h-4 md:w-3.5 md:h-3.5 text-[#1d4ed8] dark:text-[#38bdf8]" />
+                <span className="sr-only md:not-sr-only truncate">{siteSettings.email}</span>
+              </a>
+            </div>
+            <PWAInstallButton variant="compact" />
           </div>
-
-          <PWAInstallButton variant="mobile" />
-
-          {permissions.isAuthenticated && (
-            <button
-              type="button"
-              onClick={() => {
-                closeMobileMenu({ skipHistoryPop: true });
-                logout();
-              }}
-              className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-200 text-xs font-bold cursor-pointer transition-colors"
-            >
-              <LogOut className="w-4 h-4" />
-              <span>Sair da Conta</span>
-            </button>
-          )}
         </nav>
+      )}
+
+      {cleanupModalOpen && (
+        <Suspense fallback={null}>
+          <LazyBrowserCacheCleanupModal onClose={() => setCleanupModalOpen(false)} />
+        </Suspense>
       )}
     </header>
   );

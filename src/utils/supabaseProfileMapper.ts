@@ -355,15 +355,23 @@ export function mapSupabaseRowToUserProfile(row: Record<string, unknown>, index 
 
   const facebookUrl = sanitizeSafeMediaUrl(row.facebook_url ?? row.facebook ?? row.fb_url);
   const instagramUrl = sanitizeSafeMediaUrl(row.instagram_url ?? row.instagram ?? row.ig_url);
+  const youtubeUrl = sanitizeSafeMediaUrl(row.youtube_url ?? row.youtube ?? row.yt_url);
+  const tiktokUrl = sanitizeSafeMediaUrl(row.tiktok_url ?? row.tiktok);
+  const linkedinUrl = sanitizeSafeMediaUrl(row.linkedin_url ?? row.linkedin);
   const empresaUrl = sanitizeSafeMediaUrl(
     row.empresa_url ?? row.site_url ?? row.website ?? row.pagina_empresa
   );
   const empresaNome =
     pickString(row, ['empresa_nome', 'razao_social', 'nome_fantasia', 'company_name'], '') ||
     undefined;
+  const bio = pickString(row, ['bio', 'sobre', 'descricao', 'description'], '').slice(0, 280) || undefined;
   const cidade = pickString(row, ['cidade', 'city', 'municipio'], '') || undefined;
   const estadoRaw = pickString(row, ['estado', 'uf', 'state'], '').slice(0, 2).toUpperCase();
   const estado = estadoRaw.length === 2 ? estadoRaw : undefined;
+
+  const googleEmailRaw = pickString(row, ['google_email'], '').toLowerCase();
+  const googleEmail = googleEmailRaw && googleEmailRaw.includes('@') ? googleEmailRaw : undefined;
+  const googleLinkedAt = pickString(row, ['google_linked_at'], '') || undefined;
 
   const roleRaw = pickString(row, ['role', 'perfil', 'tipo', 'user_role', 'cargo'], 'vendedor');
   const avatarUrl = sanitizeSafeMediaUrl(
@@ -381,12 +389,18 @@ export function mapSupabaseRowToUserProfile(row: Record<string, unknown>, index 
     whatsapp,
     facebook_url: facebookUrl,
     instagram_url: instagramUrl,
+    youtube_url: youtubeUrl,
+    tiktok_url: tiktokUrl,
+    linkedin_url: linkedinUrl,
     empresa_nome: empresaNome,
     empresa_url: empresaUrl,
+    bio,
     cidade,
     estado,
     role: normalizeUserRole(roleRaw),
     avatar_url: avatarUrl,
+    google_email: googleEmail,
+    google_linked_at: googleLinkedAt,
     ativo,
     supabase_synced: true,
     created_at: createdAt,

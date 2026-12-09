@@ -120,6 +120,13 @@ export const ADMIN_ROUTE_SPECS: readonly AdminRouteSpec[] = [
     description: 'Capa, contatos, ícones e kit exportável para revender o portal',
   },
   {
+    path: '/admin/seo',
+    label: 'SEO, OpenGraph & Sitemap',
+    shortLabel: 'SEO & Sitemap',
+    group: 'marketing',
+    description: 'Meta tags OpenGraph, templates de caminhões no Google e sitemap.xml dinâmico',
+  },
+  {
     path: '/admin/metricas',
     label: 'Métricas Reais',
     shortLabel: 'Métricas',

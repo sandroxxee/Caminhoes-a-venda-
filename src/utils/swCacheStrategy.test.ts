@@ -392,8 +392,8 @@ test('warmImageUrls skips already cached photos, respects constrained connection
   assert.equal(getStore(IMAGES_CACHE).has('https://caminhoes.test/bad.html'), false);
 });
 
-test('recognizes Supabase storage URLs, image API routes, stale headers, and 500-entry budget', () => {
-  assert.equal(MAX_CACHED_IMAGES, 500);
+test('recognizes Supabase storage URLs, image API routes, stale headers, and 60-entry budget', () => {
+  assert.equal(MAX_CACHED_IMAGES, 60);
 
   const siteAssetUrl = new URL('https://caminhoes.test/api/site-assets/covers/123-abc.webp');
   assert.equal(isImageApiRoute(siteAssetUrl), true);
@@ -418,7 +418,7 @@ test('recognizes Supabase storage URLs, image API routes, stale headers, and 500
     status: 200,
     headers: { Date: new Date(1_700_000_000_000).toUTCString() },
   });
-  assert.equal(isCachedResponseStale(oldRes, 1_700_000_000_000 + 40 * 24 * 60 * 60 * 1000), true);
+  assert.equal(isCachedResponseStale(oldRes, 1_700_000_000_000 + 4 * 24 * 60 * 60 * 1000), true);
 });
 
 test('handleImageCacheFirst recovers from QuotaExceededError by evicting oldest entries and retrying put', async () => {

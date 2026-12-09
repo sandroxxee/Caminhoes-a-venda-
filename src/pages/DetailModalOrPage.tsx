@@ -2,6 +2,8 @@ import React, { useState, useEffect, useMemo, Suspense, lazy } from 'react';
 import { useApp } from '../context/AppContext';
 import { TruckCard } from '../components/TruckCard';
 import { ListingImageGallery } from '../components/ListingImageGallery';
+import { DetailStickerActionButton } from '../components/DetailStickerActionButton';
+import { MobileDetailOverview } from '../components/MobileDetailOverview';
 import {
   DetailTitlePriceCard,
   DetailSpecificationsCard,
@@ -28,6 +30,8 @@ import {
   Shield,
   FileCheck2,
   ClipboardCheck,
+  MessageCircle,
+  Send,
 } from 'lucide-react';
 import { DetailPageSkeleton } from '../components/PageSkeleton';
 import { buildTruckOpenGraphMeta, syncDocumentOpenGraphMeta } from '../utils/openGraphCard';
@@ -231,142 +235,132 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
   };
 
   return (
-    <div className="site-container py-5 sm:py-6 space-y-6">
-      {/* Quick Actions */}
-      <div className="flex items-center justify-end">
-        <div className="flex flex-wrap items-center gap-2">
+    <div className="site-container py-2.5 md:py-6 space-y-3 md:space-y-6">
+      {/* Quick Actions: compact uniform 3D sticker icons so vehicle photography remains the focal anchor */}
+      <div className="flex items-center justify-between md:justify-end gap-2">
+        <div
+          data-testid="detail-quick-actions-bar"
+          className="flex flex-nowrap md:flex-wrap items-center gap-2 overflow-x-auto md:overflow-visible no-scrollbar w-full md:w-auto py-0.5"
+        >
           {permissions.canDownloadPdfReports && (
-            <button
-              type="button"
-              data-testid="detail-datasheet-pdf-btn"
+            <DetailStickerActionButton
+              testId="detail-datasheet-pdf-btn"
+              iconKey="detail-pdf"
+              label="Ficha Técnica PDF"
               onClick={() => setShowDatasheetModal(true)}
-              className="btn-modern-cta btn-modern-cta-blue p-2.5 bg-[#1877f2] hover:bg-[#0f5fc8] text-white rounded-xl shadow-xs flex items-center gap-1.5 text-xs font-bold cursor-pointer whitespace-nowrap"
-            >
-              <FileText className="w-4 h-4" />
-              <span>Ficha Técnica PDF</span>
-            </button>
+              fallbackIcon={<FileText className="w-5 h-5 text-[#1877f2]" />}
+            />
           )}
-          <button
-            type="button"
-            data-testid="open-financing-modal-btn"
+          <DetailStickerActionButton
+            testId="open-financing-modal-btn"
+            iconKey="detail-financing"
+            label="Simular Financiamento"
             onClick={() => setShowFinancingModal(true)}
-            className="btn-modern-cta p-2.5 bg-sky-600 hover:bg-sky-500 text-white rounded-xl shadow-xs flex items-center gap-1.5 text-xs font-bold cursor-pointer whitespace-nowrap"
-          >
-            <Calculator className="w-4 h-4" />
-            <span>Simular Financiamento</span>
-          </button>
-          <button
-            type="button"
-            data-testid="open-insurance-modal-btn"
+            fallbackIcon={<Calculator className="w-5 h-5 text-sky-600" />}
+          />
+          <DetailStickerActionButton
+            testId="open-insurance-modal-btn"
+            iconKey="detail-insurance"
+            label="Cotar Seguro & Rastreador"
             onClick={() => setShowInsuranceModal(true)}
-            className="btn-modern-pill p-2.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 border border-emerald-300 dark:border-emerald-400/50 rounded-xl shadow-xs text-emerald-800 dark:text-emerald-200 flex items-center gap-1.5 text-xs font-bold cursor-pointer whitespace-nowrap"
-          >
-            <Shield className="w-4 h-4 text-emerald-600 dark:text-emerald-300" />
-            <span>Cotar Seguro &amp; Rastreador</span>
-          </button>
-          <button
-            type="button"
-            data-testid="open-inspection-modal-btn"
+            fallbackIcon={<Shield className="w-5 h-5 text-emerald-600" />}
+          />
+          <DetailStickerActionButton
+            testId="open-inspection-modal-btn"
+            iconKey="detail-inspection"
+            label="Laudo & Procedência"
             onClick={() => setShowInspectionModal(true)}
-            className="btn-modern-pill p-2.5 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 border border-indigo-300 dark:border-indigo-400/50 rounded-xl shadow-xs text-indigo-800 dark:text-indigo-200 flex items-center gap-1.5 text-xs font-bold cursor-pointer whitespace-nowrap"
-          >
-            <FileCheck2 className="w-4 h-4 text-indigo-600 dark:text-indigo-300" />
-            <span>Laudo &amp; Procedência</span>
-          </button>
-          <button
-            type="button"
+            fallbackIcon={<FileCheck2 className="w-5 h-5 text-indigo-600" />}
+          />
+          <DetailStickerActionButton
+            iconKey={isFavorite ? 'favoritos' : 'detail-heart-idle'}
+            label={isFavorite ? 'Favoritado' : 'Favoritar'}
+            active={isFavorite}
+            activeTone="rose"
+            ariaPressed={isFavorite}
             onClick={() => toggleFavorite(truck.id)}
-            className="btn-modern-pill p-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap"
-          >
-            <Heart className={`w-4 h-4 ${isFavorite ? 'text-red-500 fill-red-500' : ''}`} />
-            <span>{isFavorite ? 'Favoritado' : 'Favoritar'}</span>
-          </button>
-          <button
-            type="button"
-            data-testid="detail-monitor-price-btn"
-            aria-pressed={isPriceWatched}
+            fallbackIcon={<Heart className={`w-5 h-5 ${isFavorite ? 'text-red-500 fill-red-500' : 'text-slate-600'}`} />}
+          />
+          <DetailStickerActionButton
+            testId="detail-monitor-price-btn"
+            iconKey={isPriceWatched ? 'detail-bell-active' : 'detail-bell'}
+            label={isPriceWatched ? 'Monitorando Preço' : 'Monitorar Preço'}
+            active={isPriceWatched}
+            activeTone="emerald"
+            ariaPressed={isPriceWatched}
             onClick={() => togglePriceWatch(truck.id)}
-            className={`btn-modern-pill p-2.5 border rounded-xl shadow-xs flex items-center gap-1.5 text-xs font-bold cursor-pointer whitespace-nowrap transition ${
-              isPriceWatched
-                ? 'bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/20 dark:hover:bg-emerald-500/30 border-emerald-400 dark:border-emerald-400/60 text-emerald-800 dark:text-emerald-200'
-                : 'bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 border-amber-300 dark:border-amber-400/50 text-amber-900 dark:text-[#fde047]'
-            }`}
-          >
-            {isPriceWatched ? (
-              <BellRing className="w-4 h-4 text-emerald-600 dark:text-emerald-300" />
-            ) : (
-              <Bell className="w-4 h-4 text-amber-600 dark:text-[#fde047]" />
-            )}
-            <span>{isPriceWatched ? 'Monitorando Preço' : 'Monitorar Preço'}</span>
-          </button>
+            fallbackIcon={
+              isPriceWatched ? (
+                <BellRing className="w-5 h-5 text-emerald-600" />
+              ) : (
+                <Bell className="w-5 h-5 text-amber-600" />
+              )
+            }
+          />
           {canManageCreativeForTruck && (
-            <>
-              <button
-                type="button"
-                data-testid="open-og-card-modal-btn"
-                onClick={() => setShowOgModal(true)}
-                className="btn-modern-pill p-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap"
-              >
-                <ImageIcon className="w-4 h-4 text-emerald-500" />
-                <span>Cartão OG</span>
-              </button>
-            </>
+            <DetailStickerActionButton
+              testId="open-og-card-modal-btn"
+              iconKey="detail-og-card"
+              label="Cartão OG"
+              onClick={() => setShowOgModal(true)}
+              fallbackIcon={<ImageIcon className="w-5 h-5 text-emerald-600" />}
+            />
           )}
-          <button
-            type="button"
+          <DetailStickerActionButton
+            iconKey="detail-share"
+            label="Compartilhar"
             onClick={() => void handleShare()}
-            className="btn-modern-pill p-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap"
-          >
-            <Share2 className="w-4 h-4 text-[#1877f2]" />
-            <span>Compartilhar</span>
-          </button>
+            fallbackIcon={<Share2 className="w-5 h-5 text-[#1877f2]" />}
+          />
           {canEditListing && (
-            <div data-testid="detail-owner-actions" className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                data-testid="detail-generate-commercial-inspection-btn"
+            <div data-testid="detail-owner-actions" className="flex flex-nowrap items-center gap-2 shrink-0 pl-1.5 ml-0.5 border-l border-slate-200 dark:border-slate-700">
+              <DetailStickerActionButton
+                testId="detail-generate-commercial-inspection-btn"
+                iconKey="detail-dossier"
+                label="Gerar Dossiê Visual"
                 onClick={() => setShowCommercialInspectionModal(true)}
-                className="btn-modern-pill p-2.5 bg-emerald-600 hover:bg-emerald-700 border border-emerald-500 rounded-xl shadow-xs text-white flex items-center gap-1.5 text-xs font-extrabold cursor-pointer whitespace-nowrap"
-              >
-                <ClipboardCheck className="w-4 h-4" />
-                <span>Gerar Dossiê Visual</span>
-              </button>
-              <button
-                type="button"
-                data-testid="detail-edit-truck-btn"
+                fallbackIcon={<ClipboardCheck className="w-5 h-5 text-emerald-600" />}
+              />
+              <DetailStickerActionButton
+                testId="detail-edit-truck-btn"
+                iconKey="detail-edit"
+                label="Editar Anúncio"
                 onClick={() => setShowEditModal(true)}
-                className="btn-modern-pill p-2.5 bg-blue-50 hover:bg-blue-100 dark:bg-[#0b1836] dark:hover:bg-[#122654] border border-blue-200 dark:border-blue-400/50 rounded-xl shadow-xs text-blue-700 dark:text-[#38bdf8] flex items-center gap-1.5 text-xs font-extrabold cursor-pointer whitespace-nowrap"
-              >
-                <Edit3 className="w-4 h-4" />
-                <span>Editar Anúncio</span>
-              </button>
-              <button
-                type="button"
-                data-testid="detail-reserve-truck-btn"
+                fallbackIcon={<Edit3 className="w-5 h-5 text-blue-600" />}
+              />
+              <DetailStickerActionButton
+                testId="detail-reserve-truck-btn"
+                iconKey="detail-bookmark"
+                label={truck.reservado ? 'Disponível' : 'Marcar Reservado'}
+                active={Boolean(truck.reservado)}
+                activeTone="amber"
+                ariaPressed={Boolean(truck.reservado)}
                 onClick={() => markReserved(truck.id, !truck.reservado)}
-                className={`btn-modern-pill p-2.5 rounded-xl shadow-xs flex items-center gap-1.5 text-xs font-extrabold cursor-pointer whitespace-nowrap border ${
-                  truck.reservado
-                    ? 'bg-amber-500 hover:bg-amber-400 border-amber-400 text-slate-950'
-                    : 'bg-amber-50 hover:bg-amber-100 dark:bg-[#0b1836] dark:hover:bg-amber-500/20 border-amber-300 dark:border-amber-400/50 text-amber-800 dark:text-[#fde047]'
-                }`}
-              >
-                <BookmarkCheck className="w-4 h-4" />
-                <span>{truck.reservado ? 'Disponível' : 'Marcar Reservado'}</span>
-              </button>
+                fallbackIcon={<BookmarkCheck className="w-5 h-5 text-amber-600" />}
+              />
             </div>
           )}
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 md:gap-8">
         {/* Left Column: Gallery & Description */}
-        <div className="lg:col-span-2 space-y-6">
+        <div className="lg:col-span-2 min-w-0 space-y-3.5 md:space-y-6">
           {/* Main Responsive Uncropped Gallery + Lightbox */}
           <ListingImageGallery
             images={images}
             title={truck.titulo}
             selectedIndex={selectedImgIndex}
             onSelectedIndexChange={setSelectedImgIndex}
+          />
+
+          {/* Mobile-Only Compact Foreground Overview (replaces 4 stacked balloons on <768px) */}
+          <MobileDetailOverview
+            truck={truck}
+            sellerProfile={sellerProfile}
+            priceMonitor={priceMonitorSummary}
+            canUseMarketingTools={canManageCreativeForTruck}
+            onOpenShare={() => setShowShareModal(true)}
           />
 
           {/* Visual Price Drop Alert Banner */}
@@ -413,49 +407,20 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
             </div>
           )}
 
-          {/* Title & Price Card */}
-          <DetailTitlePriceCard truck={truck} priceMonitor={priceMonitorSummary} />
+          {/* Desktop Title & Price Card (hidden on mobile where MobileDetailOverview handles foreground summary) */}
+          <div className="hidden md:block">
+            <DetailTitlePriceCard truck={truck} priceMonitor={priceMonitorSummary} />
+          </div>
 
-          {/* Notification Alert for Advertiser when Listing has Blank Technical Specifications */}
-          {canEditListing && (() => {
-            const missingSpecs = getMissingTruckSpecs(truck);
-            if (missingSpecs.length === 0) return null;
-            return (
-              <div
-                role="status"
-                data-testid="detail-missing-specs-alert"
-                className="rounded-3xl border border-amber-400/80 dark:border-amber-400/50 bg-amber-50 dark:bg-amber-950/35 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm"
-              >
-                <div className="space-y-1.5">
-                  <div className="text-sm font-black text-amber-900 dark:text-[#fde047] flex items-center gap-2">
-                    <BellRing className="w-4 h-4 shrink-0" />
-                    <span>
-                      Complete seu anúncio ({missingSpecs.length}{' '}
-                      {missingSpecs.length === 1 ? 'informação em branco' : 'informações em branco'})
-                    </span>
-                  </div>
-                  <p className="text-xs font-semibold text-amber-800 dark:text-amber-200 leading-relaxed">
-                    Campos em branco ficam ocultos para os compradores. Adicione quando quiser:{' '}
-                    <strong>{missingSpecs.map((s) => s.label).join(', ')}</strong>.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowEditModal(true)}
-                  className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 cursor-pointer shadow-xs"
-                >
-                  <Edit3 className="w-3.5 h-3.5" />
-                  <span>Adicionar no Editar</span>
-                </button>
-              </div>
-            );
-          })()}
+          {/* Desktop Specifications Table */}
+          <div className="hidden md:block">
+            <DetailSpecificationsCard truck={truck} />
+          </div>
 
-          {/* Specifications Table */}
-          <DetailSpecificationsCard truck={truck} />
-
-          {/* Description */}
-          <DetailSellerDescriptionCard descricao={truck.descricao} />
+          {/* Desktop Description */}
+          <div className="hidden md:block">
+            <DetailSellerDescriptionCard descricao={truck.descricao} />
+          </div>
 
           {/* Contextual Segmented Ad Slot — automatically suppressed on Destaque VIP listings */}
           {(() => {
@@ -472,24 +437,7 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
               detailTargeting
             );
 
-            if (vipBlocked) {
-              if (adSenseConfig.habilitado && (userRole === 'admin' || canEditListing)) {
-                return (
-                  <div
-                    data-testid="vip-adfree-shield"
-                    className="flex items-center gap-2.5 rounded-2xl border border-amber-300/70 dark:border-amber-500/35 bg-amber-50/70 dark:bg-amber-950/25 px-4 py-3 text-xs font-semibold text-amber-900 dark:text-amber-200"
-                  >
-                    <ShieldCheck className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                    <span>
-                      Blindagem Destaque VIP ativa: banners de terceiros e concorrentes bloqueados automaticamente nesta página.
-                    </span>
-                  </div>
-                );
-              }
-              return null;
-            }
-
-            if (detailSlots.length === 0) return null;
+            if (vipBlocked || detailSlots.length === 0) return null;
 
             return (
               <AdSenseBannerSlot
@@ -502,29 +450,42 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
           })()}
         </div>
 
-        {/* Right Column: Contact & Seller Box */}
-        <div className="lg:col-span-1 space-y-6">
+        {/* Right Column: Desktop Contact & Seller Box (hidden on mobile where sticky CTA + Anunciante tab handle this) */}
+        <div className="hidden md:block lg:col-span-1 space-y-6">
           <DetailSellerSidebar
             truck={truck}
             sellerProfile={sellerProfile}
             whatsappUrl={whatsappUrl}
             canUseMarketingTools={canManageCreativeForTruck}
-            isPriceWatched={isPriceWatched}
-            onTogglePriceWatch={() => togglePriceWatch(truck.id)}
+            isAuthenticated={permissions.isAuthenticated}
             onTrackWhatsApp={() => trackWhatsApp(truck.id)}
             onOpenContact={() => setShowContactModal(true)}
-            onOpenShare={() => setShowShareModal(true)}
           />
         </div>
       </div>
 
-      {/* Related Trucks */}
+      {/* Related Trucks — horizontal swipe carousel on mobile, full multi-column grid on desktop */}
       {relatedTrucks.length > 0 && (
-        <div className="space-y-6 pt-10">
-          <h2 className="text-xl font-black text-slate-900 dark:text-white">Anúncios Relacionados</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-5 xl:gap-6">
-            {relatedTrucks.map(t => (
-              <TruckCard key={t.id} truck={t} />
+        <div className="space-y-3 md:space-y-6 pt-3 md:pt-10">
+          <div className="flex items-baseline justify-between gap-2">
+            <h2 className="text-base md:text-xl font-black text-slate-900 dark:text-white">
+              Anúncios Relacionados
+            </h2>
+            <span className="md:hidden text-[11px] font-medium text-slate-400">
+              Deslize para ver
+            </span>
+          </div>
+          <div
+            data-no-swipe-nav="true"
+            className="flex md:grid overflow-x-auto md:overflow-visible snap-x snap-mandatory gap-3 pt-1.5 -mt-1.5 pb-2 md:pt-0 md:mt-0 md:pb-0 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 md:gap-5 xl:gap-6 no-scrollbar"
+          >
+            {relatedTrucks.map((t, idx) => (
+              <div
+                key={t.id}
+                className="w-[80vw] max-w-[290px] shrink-0 snap-start md:w-auto md:max-w-none md:shrink"
+              >
+                <TruckCard truck={t} staggerIndex={idx} />
+              </div>
             ))}
           </div>
         </div>
@@ -545,17 +506,17 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
                 className="w-full bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-3 text-xs"
                 required
               />
-              <div className="flex justify-end gap-3">
+              <div className="flex justify-end gap-2.5">
                 <button
                   type="button"
                   onClick={() => setShowContactModal(false)}
-                  className="px-4 py-2 bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-semibold"
+                  className="btn-ui btn-ui-secondary btn-ui-sm"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-[#1877f2] text-white rounded-xl text-xs font-bold"
+                  className="btn-ui btn-ui-primary btn-ui-sm"
                 >
                   Enviar Mensagem
                 </button>
@@ -699,6 +660,46 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
           />
         </Suspense>
       )}
+
+      {/* Mobile-Only Sticky Conversion Bar (replaces MobileBottomNav on /caminhoes/:id — zero desktop footprint) */}
+      <div
+        data-testid="detail-mobile-sticky-cta"
+        data-no-swipe-nav="true"
+        className="md:hidden no-print fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#050d22]/95 backdrop-blur-md border-t border-slate-200 dark:border-blue-500/30 px-3 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] shadow-[0_-6px_24px_rgba(15,23,42,0.12)] dark:shadow-[0_-6px_28px_rgba(0,0,0,0.5)]"
+      >
+        <div className="flex items-center justify-between gap-2.5">
+          <div className="min-w-0">
+            <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 truncate">
+              {truck.cidade}/{truck.estado} · {truck.ano_fabricacao}
+            </p>
+            <p className="text-base font-black text-slate-900 dark:text-white tabular-nums truncate">
+              {formatPrice(truck.preco)}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              data-testid="detail-mobile-proposal-btn"
+              onClick={() => setShowContactModal(true)}
+              className="btn-ui btn-ui-secondary min-h-[44px] px-3.5"
+            >
+              <Send className="w-4 h-4 text-[#1877f2] dark:text-[#38bdf8] shrink-0" />
+              <span>{permissions.isAuthenticated ? 'Chat' : 'Proposta'}</span>
+            </button>
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="detail-mobile-whatsapp-btn"
+              onClick={() => trackWhatsApp(truck.id)}
+              className="btn-ui btn-ui-success min-h-[44px] px-4"
+            >
+              <MessageCircle className="w-4 h-4 shrink-0" />
+              <span>WhatsApp</span>
+            </a>
+          </div>
+        </div>
+      </div>
     </div>
   );
 };

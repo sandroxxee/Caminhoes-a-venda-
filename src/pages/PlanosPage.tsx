@@ -18,6 +18,7 @@ import {
   calculatePlanPricing,
   type BillingCycle,
 } from '../utils/pixCheckout';
+import { resolvePlanosAuthCopy } from '../utils/siteCopy';
 
 const brlFormatter = new Intl.NumberFormat('pt-BR', {
   style: 'currency',
@@ -25,7 +26,13 @@ const brlFormatter = new Intl.NumberFormat('pt-BR', {
 });
 
 export const PlanosPage: React.FC = () => {
-  const { planos, activatePlanForCurrentUser, navigate, showToast, currentUser, userRole } = useApp();
+  const { planos, activatePlanForCurrentUser, navigate, showToast, currentUser, userRole, permissions } = useApp();
+
+  const planosCopy = resolvePlanosAuthCopy({
+    isAuthenticated: permissions.isAuthenticated,
+    canPublishListings: permissions.canPublishListings,
+    canAccessAdmin: permissions.canAccessAdmin,
+  });
 
   const [billingCycle, setBillingCycle] = useState<BillingCycle>('mensal');
   const [checkoutPlan, setCheckoutPlan] = useState<PlanItem | null>(null);
@@ -75,7 +82,11 @@ export const PlanosPage: React.FC = () => {
   const handleSelectPlan = (plano: PlanItem) => {
     if (plano.preco === 0) {
       setConfirmedPlanId(plano.id);
-      showToast(`Plano "${plano.nome}" selecionado! Você já pode publicar gratuitamente.`, 'success');
+      if (planosCopy.freePlanRoute) {
+        navigate(planosCopy.freePlanRoute);
+      } else {
+        showToast(`Plano "${plano.nome}" selecionado.`, 'success');
+      }
       return;
     }
     setCheckoutPlan(plano);
@@ -116,70 +127,59 @@ export const PlanosPage: React.FC = () => {
     : null;
 
   return (
-    <div className="site-container py-8 sm:py-10 space-y-8">
-      <div className="text-center max-w-2xl mx-auto space-y-4">
-        <div>
-          <span className="bg-blue-50 dark:bg-blue-500/15 border border-blue-200 dark:border-blue-400/35 text-blue-700 dark:text-[#38bdf8] text-[11px] font-black px-3 py-1 rounded-full uppercase">
-            Planos e Vantagens
-          </span>
+    <div className="site-container py-6 sm:py-8 space-y-6">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-4 border-b border-slate-200 dark:border-blue-900/60">
+        <div className="space-y-1">
+          <h1 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">
+            {planosCopy.heading}
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+            {planosCopy.subtitle}
+          </p>
         </div>
 
-        <h1 className="text-2xl sm:text-4xl font-black text-slate-900 dark:text-white">
-          Escolha o Plano Ideal para seu Negócio
-        </h1>
-        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-          Destaque seus anúncios, venda mais rápido e compare as opções para anúncios individuais e pátios de revendas.
-        </p>
-
-        {userRole === 'admin' && (
-          <div className="pt-1">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {userRole === 'admin' && (
             <button
               type="button"
               data-testid="planos-goto-proposal-pdf-btn"
               onClick={() => navigate('/admin/proposta-revendas')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#040a18] hover:bg-[#0b162f] text-white border border-blue-500/40 text-xs font-extrabold shadow-sm cursor-pointer transition"
+              className="btn-ui btn-ui-secondary btn-ui-sm"
             >
-              <FileText className="w-4 h-4 text-[#38bdf8]" />
-              <span>Abrir Gerador de Proposta Comercial &amp; Planos em PDF para Revendas</span>
+              <FileText className="w-4 h-4 text-[#1877f2] dark:text-[#38bdf8]" />
+              <span>Proposta Comercial PDF</span>
+            </button>
+          )}
+
+          {/* Mensal / Anual Toggle */}
+          <div
+            role="group"
+            aria-label="Ciclo de cobrança"
+            className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/35"
+          >
+            <button
+              type="button"
+              data-testid="planos-cycle-mensal"
+              onClick={() => setBillingCycle('mensal')}
+              aria-pressed={billingCycle === 'mensal'}
+              className={`btn-ui btn-ui-sm ${
+                billingCycle === 'mensal' ? 'btn-ui-primary' : 'bg-transparent border-transparent text-slate-700 dark:text-slate-300'
+              }`}
+            >
+              Mensal
+            </button>
+            <button
+              type="button"
+              data-testid="planos-cycle-anual"
+              onClick={() => setBillingCycle('anual')}
+              aria-pressed={billingCycle === 'anual'}
+              className={`btn-ui btn-ui-sm ${
+                billingCycle === 'anual' ? 'btn-ui-success' : 'bg-transparent border-transparent text-slate-700 dark:text-slate-300'
+              }`}
+            >
+              <span>Anual (-20%)</span>
             </button>
           </div>
-        )}
-
-        {/* Mensal / Anual Toggle */}
-        <div
-          role="group"
-          aria-label="Ciclo de cobrança"
-          className="inline-flex items-center p-1.5 rounded-2xl bg-slate-100 dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/35 shadow-sm"
-        >
-          <button
-            type="button"
-            data-testid="planos-cycle-mensal"
-            onClick={() => setBillingCycle('mensal')}
-            aria-pressed={billingCycle === 'mensal'}
-            className={`px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
-              billingCycle === 'mensal'
-                ? 'bg-[#1877f2] text-white shadow'
-                : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            Mensal
-          </button>
-          <button
-            type="button"
-            data-testid="planos-cycle-anual"
-            onClick={() => setBillingCycle('anual')}
-            aria-pressed={billingCycle === 'anual'}
-            className={`px-4 py-2 rounded-xl text-xs font-extrabold transition flex items-center gap-1.5 cursor-pointer ${
-              billingCycle === 'anual'
-                ? 'bg-[#25d366] text-slate-950 shadow'
-                : 'text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            <span>Anual</span>
-            <span className="px-1.5 py-0.5 rounded-md bg-slate-950/15 dark:bg-slate-950/20 text-[10px] font-black">
-              20% OFF
-            </span>
-          </button>
         </div>
       </div>
 
@@ -210,24 +210,18 @@ export const PlanosPage: React.FC = () => {
             <div
               key={plano.id}
               data-testid={`plan-card-${plano.id}`}
-              className={`bg-white dark:bg-[#09132b] rounded-3xl p-7 border shadow-sm dark:shadow-lg flex flex-col justify-between relative ${
+              className={`bg-white dark:bg-[#09132b] rounded-2xl p-6 border shadow-sm flex flex-col justify-between ${
                 idx === 1
-                  ? 'border-blue-600 dark:border-[#38bdf8] ring-2 ring-blue-500/20 dark:ring-[#38bdf8]/30 shadow-xl dark:shadow-2xl'
+                  ? 'border-[#1877f2] dark:border-[#38bdf8]'
                   : 'border-slate-200 dark:border-blue-500/30'
               }`}
             >
-              {idx === 1 && (
-                <span className="absolute -top-3 left-1/2 -translate-x-1/2 bg-[#1877f2] text-white text-[10px] font-black px-4 py-1 rounded-full uppercase shadow">
-                  Mais Popular
-                </span>
-              )}
-
               <div className="space-y-5">
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">{plano.nome}</h2>
                     {isConfirmed && (
-                      <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-[#4ade80] border border-emerald-200 dark:border-emerald-500/35">
+                      <span className="text-[11px] font-bold text-emerald-700 dark:text-[#4ade80]">
                         Ativo
                       </span>
                     )}
@@ -268,24 +262,22 @@ export const PlanosPage: React.FC = () => {
                 </ul>
               </div>
 
-              <div className="pt-7">
+              <div className="pt-6">
                 <button
                   type="button"
                   data-testid={`plan-select-btn-${plano.id}`}
                   onClick={() => handleSelectPlan(plano)}
-                  className={`w-full py-3.5 rounded-2xl text-xs font-extrabold transition shadow flex items-center justify-center gap-1.5 cursor-pointer ${
-                    idx === 1
-                      ? 'bg-[#1877f2] hover:bg-[#0f5fc8] text-white'
-                      : 'bg-slate-900 hover:bg-slate-800 dark:bg-[#0b1836] dark:hover:bg-[#132a5c] border border-slate-800 dark:border-blue-500/35 text-white'
+                  className={`btn-ui btn-ui-lg w-full ${
+                    plano.preco === 0 ? 'btn-ui-secondary' : 'btn-ui-primary'
                   }`}
                 >
-                  {plano.preco > 0 && <QrCode className="w-4 h-4 text-[#4ade80]" />}
+                  {plano.preco > 0 && <QrCode className="w-4 h-4" />}
                   <span>
                     {plano.preco === 0
-                      ? 'Começar Grátis'
+                      ? planosCopy.freePlanCtaLabel
                       : isConfirmed
-                        ? 'Plano Ativo (Renovar PIX)'
-                        : 'Assinar Agora via PIX'}
+                        ? planosCopy.activePlanCtaLabel
+                        : planosCopy.paidPlanCtaLabel}
                   </span>
                 </button>
               </div>
@@ -383,7 +375,7 @@ export const PlanosPage: React.FC = () => {
                   type="button"
                   data-testid="pix-copy-btn"
                   onClick={handleCopyPix}
-                  className="px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-[#0b1836] dark:hover:bg-[#132a5c] border border-blue-200 dark:border-blue-500/35 text-xs font-bold text-blue-700 dark:text-[#38bdf8] flex items-center gap-1 cursor-pointer shrink-0"
+                  className="btn-ui btn-ui-secondary btn-ui-sm shrink-0"
                 >
                   {copiedPix ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                   <span>{copiedPix ? 'Copiado' : 'Copiar'}</span>
@@ -401,7 +393,7 @@ export const PlanosPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setCheckoutPlan(null)}
-                className="flex-1 py-2.5 rounded-xl bg-slate-100 dark:bg-[#0b162f] border border-slate-200 dark:border-blue-500/25 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer"
+                className="btn-ui btn-ui-secondary flex-1"
               >
                 Fechar
               </button>
@@ -410,7 +402,7 @@ export const PlanosPage: React.FC = () => {
                   type="button"
                   data-testid="pix-confirm-simulated-btn"
                   onClick={handleSimulatePayment}
-                  className="flex-1 py-2.5 px-4 rounded-xl bg-[#25d366] hover:bg-[#1fb858] text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer shadow"
+                  className="btn-ui btn-ui-success flex-1"
                 >
                   <ShieldCheck className="w-4 h-4" /> [DEV] Simular Pagamento
                 </button>
@@ -421,7 +413,7 @@ export const PlanosPage: React.FC = () => {
                     setCheckoutPlan(null);
                     navigate('/institucional/contato');
                   }}
-                  className="flex-1 py-2.5 px-4 rounded-xl bg-[#1877f2] hover:bg-[#0f5fc8] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer shadow"
+                  className="btn-ui btn-ui-primary flex-1"
                 >
                   <ShieldCheck className="w-4 h-4" /> Enviar Comprovante
                 </button>

@@ -881,8 +881,8 @@ export const AdminDivulgacao: React.FC<AdminDivulgacaoProps> = ({ mode = 'admin'
       <div className="bg-white dark:bg-[#0b162f] px-4 py-3.5 rounded-2xl border border-slate-200 dark:border-blue-500/25 shadow-sm dark:shadow-none space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 flex items-center justify-center shrink-0">
-              <Icon3DMegaphone className="w-9 h-9" />
+            <div className="icon-3d-stage w-11 h-11 md:w-13 md:h-13 shrink-0">
+              <Icon3DMegaphone className="w-11 h-11 md:w-13 md:h-13" />
             </div>
             <div>
               <h1 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white text-crisp leading-tight">

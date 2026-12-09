@@ -9,13 +9,18 @@
 import type { AiPhotoDiagnosis, AiPhotoGrade } from '../../creative/aiImageLabEngine';
 import type { ColorBalanceProfile } from './colorBalanceAnalyzer';
 
-const DB_NAME = 'caminhoes_ai_enhance_cache_v1';
+export const ENHANCE_CACHE_DB_NAME = 'caminhoes_ai_enhance_cache_v1';
+const DB_NAME = ENHANCE_CACHE_DB_NAME;
 const DB_VERSION = 1;
 const STORE_PREPROCESS = 'preprocess_records';
 const STORE_RENDERS = 'render_records';
 
-export const MAX_CACHED_PREPROCESS_RECORDS = 36;
-export const MAX_CACHED_RENDER_RECORDS = 48;
+export const MAX_CACHED_PREPROCESS_RECORDS = 6;
+export const MAX_CACHED_RENDER_RECORDS = 8;
+export const STUDIO_EXIT_MAX_PREPROCESS_RECORDS = 2;
+export const STUDIO_EXIT_MAX_RENDER_RECORDS = 0;
+export const STUDIO_EXIT_MAX_PREPROCESS_BYTES = 4 * 1024 * 1024;
+export const STUDIO_EXIT_MAX_CACHE_AGE_MS = 24 * 60 * 60 * 1000;
 
 export interface CachedPreprocessRecord {
   imageKey: string;
@@ -126,6 +131,67 @@ export function selectKeysToEvict(
   const sorted = [...entries].sort((a, b) => a.updatedAt - b.updatedAt);
   const excess = entries.length - safeMax;
   return sorted.slice(0, excess).map((e) => e.key);
+}
+
+export interface CacheEvictionCandidate {
+  key: string;
+  updatedAt: number;
+  byteSize?: number;
+}
+
+export interface ExcessEvictionOptions {
+  maxEntries: number;
+  maxTotalBytes?: number;
+  maxAgeMs?: number;
+  nowMs?: number;
+}
+
+/**
+ * Selects excess or stale cache keys to evict (preserving newest entries within
+ * count, total byte budget, and max age). Supports `maxEntries = 0` to purge all.
+ */
+export function selectExcessRecordsToEvict(
+  entries: ReadonlyArray<CacheEvictionCandidate>,
+  options: ExcessEvictionOptions
+): string[] {
+  if (entries.length === 0) return [];
+  const maxEntries = Math.max(0, Math.floor(options.maxEntries));
+  if (maxEntries === 0) {
+    return entries.map((e) => e.key).filter(Boolean);
+  }
+
+  const nowMs = options.nowMs ?? Date.now();
+  const maxAgeMs =
+    typeof options.maxAgeMs === 'number' && Number.isFinite(options.maxAgeMs)
+      ? Math.max(0, options.maxAgeMs)
+      : null;
+  const maxTotalBytes =
+    typeof options.maxTotalBytes === 'number' && Number.isFinite(options.maxTotalBytes)
+      ? Math.max(0, options.maxTotalBytes)
+      : null;
+
+  const sortedNewestFirst = [...entries].sort((a, b) => b.updatedAt - a.updatedAt);
+  const evictKeys: string[] = [];
+  let keptCount = 0;
+  let keptBytes = 0;
+
+  for (const entry of sortedNewestFirst) {
+    if (!entry.key) continue;
+    const ageMs = nowMs - entry.updatedAt;
+    const isExpired = maxAgeMs !== null && ageMs > maxAgeMs;
+    const entryBytes = Math.max(0, Number(entry.byteSize ?? 0));
+    const exceedsCount = keptCount >= maxEntries;
+    const exceedsBytes = maxTotalBytes !== null && keptBytes + entryBytes > maxTotalBytes;
+
+    if (isExpired || exceedsCount || exceedsBytes) {
+      evictKeys.push(entry.key);
+    } else {
+      keptCount += 1;
+      keptBytes += entryBytes;
+    }
+  }
+
+  return evictKeys;
 }
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
@@ -313,14 +379,202 @@ export async function saveCachedRenderRecord(
   }
 }
 
+function openCacheDbWithFactory(
+  factoryOverride?: IDBFactory | null
+): Promise<IDBDatabase | null> {
+  if (factoryOverride === undefined) return openCacheDb();
+  if (!factoryOverride || typeof factoryOverride.open !== 'function') {
+    return Promise.resolve(null);
+  }
+  return new Promise<IDBDatabase | null>((resolve) => {
+    try {
+      const req = factoryOverride.open(DB_NAME, DB_VERSION);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(STORE_PREPROCESS)) {
+          const preStore = db.createObjectStore(STORE_PREPROCESS, {
+            keyPath: 'imageKey',
+          });
+          preStore.createIndex('updatedAt', 'updatedAt', { unique: false });
+        }
+        if (!db.objectStoreNames.contains(STORE_RENDERS)) {
+          const renderStore = db.createObjectStore(STORE_RENDERS, {
+            keyPath: 'renderKey',
+          });
+          renderStore.createIndex('updatedAt', 'updatedAt', { unique: false });
+          renderStore.createIndex('imageKey', 'imageKey', { unique: false });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+      req.onblocked = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export interface PruneEnhanceCacheOptions {
+  maxPreprocess?: number;
+  maxRenders?: number;
+  maxPreprocessBytes?: number;
+  maxAgeMs?: number;
+  nowMs?: number;
+  idbFactory?: IDBFactory | null;
+}
+
+export interface PruneEnhanceCacheResult {
+  removedPreprocess: number;
+  removedRenders: number;
+  reclaimedBytes: number;
+}
+
+/**
+ * Purges temporary render outputs and prunes excess/expired preprocess blobs
+ * when leaving the Art Studio so IndexedDB disk footprint stays lean.
+ */
+export async function pruneExcessEnhanceCache(
+  options: PruneEnhanceCacheOptions = {}
+): Promise<PruneEnhanceCacheResult> {
+  const maxPreprocess = options.maxPreprocess ?? STUDIO_EXIT_MAX_PREPROCESS_RECORDS;
+  const maxRenders = options.maxRenders ?? STUDIO_EXIT_MAX_RENDER_RECORDS;
+  const maxPreprocessBytes =
+    options.maxPreprocessBytes ?? STUDIO_EXIT_MAX_PREPROCESS_BYTES;
+  const maxAgeMs = options.maxAgeMs ?? STUDIO_EXIT_MAX_CACHE_AGE_MS;
+  const nowMs = options.nowMs ?? Date.now();
+
+  const db = await openCacheDbWithFactory(options.idbFactory);
+  if (!db) {
+    return { removedPreprocess: 0, removedRenders: 0, reclaimedBytes: 0 };
+  }
+
+  let removedPreprocess = 0;
+  let removedRenders = 0;
+  let reclaimedBytes = 0;
+
+  try {
+    const storeNames: string[] = [];
+    if (db.objectStoreNames.contains(STORE_PREPROCESS)) storeNames.push(STORE_PREPROCESS);
+    if (db.objectStoreNames.contains(STORE_RENDERS)) storeNames.push(STORE_RENDERS);
+    if (storeNames.length === 0) {
+      return { removedPreprocess: 0, removedRenders: 0, reclaimedBytes: 0 };
+    }
+
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(storeNames, 'readwrite');
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+
+      if (storeNames.includes(STORE_PREPROCESS)) {
+        const preStore = tx.objectStore(STORE_PREPROCESS);
+        const preReq = preStore.getAll();
+        preReq.onsuccess = () => {
+          const all = Array.isArray(preReq.result)
+            ? (preReq.result as CachedPreprocessRecord[])
+            : [];
+          const candidates: CacheEvictionCandidate[] = all.map((rec) => ({
+            key: String(rec.imageKey ?? ''),
+            updatedAt: Number(rec.updatedAt ?? 0),
+            byteSize: Number(rec.previewBlob?.size ?? 0),
+          }));
+          const toDelete = new Set(
+            selectExcessRecordsToEvict(candidates, {
+              maxEntries: maxPreprocess,
+              maxTotalBytes: maxPreprocessBytes,
+              maxAgeMs,
+              nowMs,
+            })
+          );
+          for (const rec of all) {
+            if (toDelete.has(rec.imageKey)) {
+              preStore.delete(rec.imageKey);
+              removedPreprocess += 1;
+              reclaimedBytes += Number(rec.previewBlob?.size ?? 0);
+            }
+          }
+        };
+      }
+
+      if (storeNames.includes(STORE_RENDERS)) {
+        const renderStore = tx.objectStore(STORE_RENDERS);
+        const renderReq = renderStore.getAll();
+        renderReq.onsuccess = () => {
+          const all = Array.isArray(renderReq.result)
+            ? (renderReq.result as CachedRenderRecord[])
+            : [];
+          const candidates: CacheEvictionCandidate[] = all.map((rec) => ({
+            key: String(rec.renderKey ?? ''),
+            updatedAt: Number(rec.updatedAt ?? 0),
+            byteSize: Number(rec.enhancedBlob?.size ?? 0),
+          }));
+          const toDelete = new Set(
+            selectExcessRecordsToEvict(candidates, {
+              maxEntries: maxRenders,
+              maxAgeMs,
+              nowMs,
+            })
+          );
+          for (const rec of all) {
+            if (toDelete.has(rec.renderKey)) {
+              renderStore.delete(rec.renderKey);
+              removedRenders += 1;
+              reclaimedBytes += Number(rec.enhancedBlob?.size ?? 0);
+            }
+          }
+        };
+      }
+    });
+  } catch {
+    // Non-fatal studio housekeeping failure
+  } finally {
+    try {
+      db.close();
+    } catch {
+      // Ignore close errors
+    }
+    if (options.idbFactory === undefined) {
+      dbPromise = null;
+    }
+  }
+
+  return { removedPreprocess, removedRenders, reclaimedBytes };
+}
+
 export async function clearEnhanceCache(): Promise<void> {
   const db = await openCacheDb();
-  if (!db) return;
-  try {
-    const tx = db.transaction([STORE_PREPROCESS, STORE_RENDERS], 'readwrite');
-    tx.objectStore(STORE_PREPROCESS).clear();
-    tx.objectStore(STORE_RENDERS).clear();
-  } catch {
-    // Non-fatal
+  if (db) {
+    try {
+      await new Promise<void>((resolve) => {
+        const tx = db.transaction([STORE_PREPROCESS, STORE_RENDERS], 'readwrite');
+        tx.objectStore(STORE_PREPROCESS).clear();
+        tx.objectStore(STORE_RENDERS).clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+        tx.onabort = () => resolve();
+      });
+    } catch {
+      // Non-fatal
+    } finally {
+      try {
+        db.close();
+      } catch {
+        // Ignore close errors
+      }
+      dbPromise = null;
+    }
+  }
+
+  if (typeof indexedDB !== 'undefined' && typeof indexedDB.deleteDatabase === 'function') {
+    await new Promise<void>((resolve) => {
+      try {
+        const req = indexedDB.deleteDatabase(DB_NAME);
+        req.onsuccess = () => resolve();
+        req.onerror = () => resolve();
+        req.onblocked = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
   }
 }

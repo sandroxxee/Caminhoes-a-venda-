@@ -21,6 +21,10 @@ import {
   normalizeHexColor,
 } from './src/utils/aiStudioFreeTools';
 import {
+  parseValidatedImageDataUrl,
+  sanitizeImageAspectRatio,
+} from './src/creative/aiImageLabEngine';
+import {
   validateAnimateVideoRequest,
   classifyGeminiVideoError,
   buildDualMotionCinemaPrompt,
@@ -109,9 +113,16 @@ import {
 } from './src/utils/broadcastEngine';
 import {
   buildRobotsTxt,
+  buildSitemapReport,
   buildSitemapXml,
   injectTruckOpenGraphIntoHtml,
 } from './src/utils/seoServerMeta';
+import {
+  DEFAULT_PORTAL_SEO_CONFIG,
+  normalizePortalSeoConfig,
+  validatePortalSeoConfig,
+  type PortalSeoConfig,
+} from './src/utils/seoConfig';
 import { injectRouteSeoIntoHtml } from './src/utils/dynamicSeo';
 import { estimateHeavyVehicleFipe } from './src/utils/fipeLookup';
 import { evaluateProductionReadiness } from './src/utils/runtimeMode';
@@ -147,6 +158,20 @@ import {
   validateUpdateListingPayload,
   type LocalListingsStoreData,
 } from './src/utils/listingsStore';
+import {
+  UserProfileStore,
+  validateAvatarDataUrl,
+} from './src/utils/userProfileStore';
+import {
+  GOOGLE_OAUTH_NONCE_COOKIE,
+  buildGoogleProfileAuthUrl,
+  consumeGoogleOAuthState,
+  createGoogleOAuthState,
+  exchangeGoogleProfileCode,
+  getGoogleProfileCallbackUrl,
+  renderGoogleOAuthCallbackHtml,
+  type GoogleProfileOAuthMode,
+} from './src/utils/googleProfileOAuth';
 import {
   BoundedTtlCache,
   applyHttpConnectionOptimizations,
@@ -578,10 +603,13 @@ const sessionProfilesById = new Map<string, UserProfile>();
 const activeServerSessions = new ActiveSessionRegistry();
 const SESSION_COOKIE_NAME = 'cv_session';
 const adminPersistenceStore = new AdminPersistenceStore(path.resolve(__dirname, 'data'));
+const userProfileStore = new UserProfileStore(path.resolve(__dirname, 'data'));
 void adminPersistenceStore.ensureLoaded();
+void userProfileStore.ensureLoaded();
 
 function rememberSessionProfile(profile: UserProfile): void {
-  const effective = adminPersistenceStore.applyUserOverrideSync(profile);
+  const withStored = userProfileStore.mergeStoredProfile(profile);
+  const effective = adminPersistenceStore.applyUserOverrideSync(withStored);
   if (sessionProfilesById.size >= 500 && !sessionProfilesById.has(effective.id)) {
     const oldestKey = sessionProfilesById.keys().next().value;
     if (oldestKey) sessionProfilesById.delete(oldestKey);
@@ -773,7 +801,7 @@ const requireRoles = (...allowedRoles: UserRole[]): express.RequestHandler => (r
   next();
 };
 const requireAdmin = requireRoles('admin');
-const requireBroadcastUser = requireRoles('admin', 'vendedor', 'revenda');
+const requireBroadcastUser = requireRoles('admin', 'comprador', 'vendedor', 'revenda');
 
 async function persistProfileToSupabase(
   profile: UserProfile
@@ -796,7 +824,12 @@ async function persistProfileToSupabase(
     );
     const targetTable = resolved?.table || cfg.defaultProfilesTable || 'profiles';
 
-    const rowPayload = {
+    const safeAvatarUrl =
+      profile.avatar_url && /^(https?:\/\/|\/api\/media\/)/i.test(profile.avatar_url)
+        ? profile.avatar_url
+        : null;
+
+    const fullRowPayload = {
       id: profile.id,
       email: profile.email,
       nome: profile.nome,
@@ -804,10 +837,17 @@ async function persistProfileToSupabase(
       whatsapp: profile.whatsapp || null,
       facebook_url: profile.facebook_url || null,
       instagram_url: profile.instagram_url || null,
+      youtube_url: profile.youtube_url || null,
+      tiktok_url: profile.tiktok_url || null,
+      linkedin_url: profile.linkedin_url || null,
       empresa_nome: profile.empresa_nome || null,
       empresa_url: profile.empresa_url || null,
+      bio: profile.bio || null,
       cidade: profile.cidade || null,
       estado: profile.estado || null,
+      avatar_url: safeAvatarUrl,
+      google_email: profile.google_email || null,
+      google_linked_at: profile.google_linked_at || null,
       role: profile.role,
       ativo: profile.ativo,
       updated_at: profile.updated_at,
@@ -815,12 +855,41 @@ async function persistProfileToSupabase(
 
     const { error } = await cfg.client
       .from(targetTable)
-      .upsert(rowPayload, { onConflict: 'email' });
+      .upsert(fullRowPayload, { onConflict: 'email' });
 
     if (error) {
+      // If schema hasn't run the new columns migration yet, retry with core columns
+      if (isMissingTableOrColumnError(error)) {
+        const coreRowPayload = {
+          id: profile.id,
+          email: profile.email,
+          nome: profile.nome,
+          telefone: profile.telefone,
+          whatsapp: profile.whatsapp || null,
+          facebook_url: profile.facebook_url || null,
+          instagram_url: profile.instagram_url || null,
+          empresa_nome: profile.empresa_nome || null,
+          empresa_url: profile.empresa_url || null,
+          cidade: profile.cidade || null,
+          estado: profile.estado || null,
+          avatar_url: safeAvatarUrl,
+          role: profile.role,
+          ativo: profile.ativo,
+          updated_at: profile.updated_at,
+        };
+        const { error: fallbackErr } = await cfg.client
+          .from(targetTable)
+          .upsert(coreRowPayload, { onConflict: 'email' });
+        if (!fallbackErr) {
+          return {
+            synced: true,
+            message: `Perfil básico sincronizado no Supabase (${targetTable}). Execute o SQL atualizado em supabase/schema_profiles_rls.sql para sincronizar bio, YouTube, TikTok, LinkedIn e vínculo Google.`,
+          };
+        }
+      }
       return {
         synced: false,
-        message: `Perfil salvo no app, mas o Supabase recusou a escrita (${error.message}). Execute o script SQL + RLS no Supabase.`,
+        message: `Perfil salvo no servidor local, mas o Supabase recusou a escrita (${error.message}). Execute o script SQL + RLS no Supabase.`,
       };
     }
 
@@ -840,6 +909,7 @@ async function startServer() {
   const app = express();
   const PORT = 3000;
 
+  app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.set('etag', 'weak');
 
@@ -2494,8 +2564,8 @@ async function startServer() {
     }
   });
 
-  // Image Generation using Gemini Image Model (gemini-3.1-flash-lite-image) with strict seller/admin access & usage quota
-  app.post('/api/gemini/generate-image', requireRoles('vendedor', 'revenda', 'admin'), async (req, res) => {
+  // Image Generation & Photo Editing using Gemini Image Model (gemini-3.1-flash-lite-image) with strict seller/admin access & usage quota
+  app.post('/api/gemini/generate-image', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
     const auth = verifySessionFromRequest(req);
     const actorKey = auth?.uid || req.ip || 'anon';
     if (
@@ -2509,35 +2579,65 @@ async function startServer() {
       return;
     }
     try {
-      const { prompt, aspectRatio = '16:9', model = 'gemini-3.1-flash-lite-image' } = req.body;
-      if (!prompt) {
+      const {
+        prompt,
+        aspectRatio = '16:9',
+        model = 'gemini-3.1-flash-lite-image',
+        sourceImageDataUrl,
+      } = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+
+      const cleanPrompt = typeof prompt === 'string' ? prompt.trim() : '';
+      if (!cleanPrompt) {
         return res.status(400).json({ error: 'O comando de descrição (prompt) é obrigatório.' });
       }
 
-      const ai = getAiClient();
-      if (!ai) {
-        return res.status(400).json({
-          error: 'Chave GEMINI_API_KEY não configurada. Configure sua chave no painel Settings > Secrets.',
-        });
+      let validatedSourceImage: { mimeType: string; base64Data: string } | null = null;
+      if (typeof sourceImageDataUrl === 'string' && sourceImageDataUrl.trim()) {
+        const imgCheck = parseValidatedImageDataUrl(sourceImageDataUrl);
+        if (!imgCheck.ok) {
+          return res.status(400).json({ error: imgCheck.error });
+        }
+        validatedSourceImage = imgCheck.value;
       }
 
+      const safeAspectRatio = sanitizeImageAspectRatio(aspectRatio, '16:9');
       const selectedModel =
-        model === 'gemini-nano-banana-2.1' || model === 'gemini-3-pro-image'
+        model === 'gemini-nano-banana-3' || model === 'gemini-3-pro-image'
           ? model
           : 'gemini-3.1-flash-lite-image';
 
+      const ai = getAiClient();
+      if (!ai) {
+        const diag = recordGeminiDiagnostic({
+          err: new Error('GEMINI_API_KEY não configurada no servidor.'),
+          route: '/api/gemini/generate-image',
+          model: selectedModel,
+          httpStatus: 400,
+        });
+        return res.status(400).json({
+          error: 'Chave GEMINI_API_KEY não configurada. Configure sua chave no painel Settings > Secrets.',
+          requiresApiKey: true,
+          diagnostic: diag,
+        });
+      }
+
+      const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
+      if (validatedSourceImage) {
+        parts.push({
+          inlineData: {
+            mimeType: validatedSourceImage.mimeType,
+            data: validatedSourceImage.base64Data,
+          },
+        });
+      }
+      parts.push({ text: cleanPrompt });
+
       const response = await ai.models.generateContent({
         model: selectedModel,
-        contents: {
-          parts: [
-            {
-              text: prompt,
-            },
-          ],
-        },
+        contents: { parts },
         config: {
           imageConfig: {
-            aspectRatio: aspectRatio || '16:9',
+            aspectRatio: safeAspectRatio,
           },
         },
       });
@@ -2546,6 +2646,7 @@ async function startServer() {
       let textResponse = '';
 
       for (const part of response.candidates?.[0]?.content?.parts ?? []) {
+        if ((part as { thought?: boolean }).thought) continue;
         if (part.inlineData?.data) {
           const base64EncodeString: string = part.inlineData.data;
           const mime = part.inlineData.mimeType ?? 'image/png';
@@ -2571,16 +2672,18 @@ async function startServer() {
       console.error('Erro ao gerar imagem com Gemini:', error);
       const status = Number(error?.status || error?.statusCode || 500);
       const httpStatus = status >= 400 && status < 600 ? status : 500;
-      recordGeminiDiagnostic({
+      const diag = recordGeminiDiagnostic({
         err: error,
         route: '/api/gemini/generate-image',
         model: String(req.body?.model || 'gemini-3.1-flash-lite-image'),
         httpStatus,
       });
-      return res.status(500).json({
+      return res.status(httpStatus).json({
         error:
+          diag.responseMessage ||
           error?.message ||
           'Erro ao gerar imagem com o modelo Gemini. Verifique sua chave de API em Settings > Secrets.',
+        diagnostic: diag,
       });
     }
   });
@@ -2608,7 +2711,7 @@ async function startServer() {
 
   // Image-to-Video Animation using Gemini Interactions API (gemini-omni-1.2-flash)
   // with strict seller/admin access, per-user usage quota, multi-account rotation & failover
-  app.post('/api/gemini/animate-video', requireRoles('vendedor', 'revenda', 'admin'), async (req, res) => {
+  app.post('/api/gemini/animate-video', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
     const auth = verifySessionFromRequest(req);
     const actorKey = auth?.uid || req.ip || 'anon';
     if (
@@ -2796,17 +2899,17 @@ async function startServer() {
   app.post('/api/gemini/video-accounts/check', requireAdmin, geminiHandlers.handleCheckVideoPool);
   app.post(
     '/api/gemini/analyze-vehicle-image',
-    requireRoles('vendedor', 'revenda', 'admin'),
+    requireRoles('comprador', 'vendedor', 'revenda', 'admin'),
     geminiHandlers.handleAnalyzeVehicleImage
   );
   app.post(
     '/api/gemini/refine-vehicle-art',
-    requireRoles('vendedor', 'revenda', 'admin'),
+    requireRoles('comprador', 'vendedor', 'revenda', 'admin'),
     geminiHandlers.handleRefineVehicleArt
   );
   app.post(
     '/api/gemini/direct-video-4k',
-    requireRoles('vendedor', 'revenda', 'admin'),
+    requireRoles('comprador', 'vendedor', 'revenda', 'admin'),
     geminiHandlers.handleDirectVideo4k
   );
 
@@ -3472,6 +3575,7 @@ async function startServer() {
 
   // Auth: Register new user account with social links & company info (never allows admin self-registration)
   app.post('/api/auth/register', async (req, res) => {
+    await userProfileStore.ensureLoaded();
     const validated = validateRegistrationPayload(req.body || {});
     if (!validated.ok) {
       const status = validated.error.toLowerCase().includes('administrador') ? 403 : 400;
@@ -3479,7 +3583,7 @@ async function startServer() {
     }
 
     const data = validated.value;
-    if (serverAccountsByEmail.has(data.email)) {
+    if (serverAccountsByEmail.has(data.email) || userProfileStore.findByEmailSync(data.email)) {
       return res.status(409).json({
         error: 'Já existe uma conta cadastrada com este e-mail. Faça login para continuar.',
       });
@@ -3530,12 +3634,14 @@ async function startServer() {
       ultimo_acesso: 'Agora',
     };
 
+    const passwordHash = hashPasswordScrypt(data.senha);
     const syncResult = await persistProfileToSupabase(profile);
     profile.supabase_synced = syncResult.synced;
+    await userProfileStore.upsertProfile(profile, { passwordHash });
 
     const record: StoredServerAccount = {
       profile,
-      passwordHash: hashPasswordScrypt(data.senha),
+      passwordHash,
     };
     serverAccountsByEmail.set(profile.email, record);
     serverAccountsById.set(profile.id, record);
@@ -3577,14 +3683,31 @@ async function startServer() {
     }
 
     await adminPersistenceStore.ensureLoaded();
+    await userProfileStore.ensureLoaded();
 
-    // 1. Verify against server-registered accounts first
-    const localAcc = serverAccountsByEmail.get(email);
+    // 1. Verify against in-memory or durable server accounts
+    let localAcc = serverAccountsByEmail.get(email);
+    if (!localAcc) {
+      const storedRecord = userProfileStore.findByEmailSync(email);
+      if (storedRecord?.passwordHash) {
+        const storedProfile = userProfileStore.toUserProfile(storedRecord);
+        localAcc = { profile: storedProfile, passwordHash: storedRecord.passwordHash };
+        serverAccountsByEmail.set(email, localAcc);
+        serverAccountsById.set(storedProfile.id, localAcc);
+      } else if (storedRecord?.google_email && !storedRecord.passwordHash) {
+        return res.status(401).json({
+          error: 'Esta conta utiliza acesso vinculado ao Google. Clique em "Continuar com Google" para entrar.',
+        });
+      }
+    }
+
     if (localAcc) {
       if (!verifyPasswordScrypt(senha, localAcc.passwordHash)) {
         return res.status(401).json({ error: 'E-mail ou senha incorretos.' });
       }
-      const effectiveLocal = adminPersistenceStore.applyUserOverrideSync(localAcc.profile);
+      const effectiveLocal = adminPersistenceStore.applyUserOverrideSync(
+        userProfileStore.mergeStoredProfile(localAcc.profile)
+      );
       if (!effectiveLocal.ativo) {
         return res.status(403).json({ error: 'Esta conta está temporariamente desativada.' });
       }
@@ -3646,6 +3769,9 @@ async function startServer() {
               ultimo_acesso: 'Agora',
             };
           }
+          mapped = adminPersistenceStore.applyUserOverrideSync(
+            userProfileStore.mergeStoredProfile(mapped)
+          );
           if (!mapped.ativo) {
             return res.status(403).json({ error: 'Esta conta está temporariamente desativada.' });
           }
@@ -3673,6 +3799,7 @@ async function startServer() {
   // Auth: Restore authenticated session across browser refreshes via HttpOnly cookie
   app.get('/api/auth/me', async (req, res) => {
     await adminPersistenceStore.ensureLoaded();
+    await userProfileStore.ensureLoaded();
     const rawToken = extractRequestToken(req);
     const auth = verifyRawSessionToken(rawToken);
     if (!auth || !rawToken) {
@@ -3681,15 +3808,19 @@ async function startServer() {
       }
       return res.json({ authenticated: false, user: null });
     }
+    const storedRecord = userProfileStore.getByIdSync(auth.uid);
     const baseProfile =
       serverAccountsById.get(auth.uid)?.profile ||
-      sessionProfilesById.get(auth.uid);
-    const profile = baseProfile ? adminPersistenceStore.applyUserOverrideSync(baseProfile) : null;
+      sessionProfilesById.get(auth.uid) ||
+      (storedRecord ? userProfileStore.toUserProfile(storedRecord) : null);
+    const mergedProfile = baseProfile ? userProfileStore.mergeStoredProfile(baseProfile) : null;
+    const profile = mergedProfile ? adminPersistenceStore.applyUserOverrideSync(mergedProfile) : null;
     if (!profile || !profile.ativo || profile.role !== auth.role) {
       activeServerSessions.revoke(auth.sid);
       clearSessionCookie(res, req);
       return res.json({ authenticated: false, user: null });
     }
+    rememberSessionProfile(profile);
     return res.json({
       authenticated: true,
       user: profile,
@@ -3712,6 +3843,7 @@ async function startServer() {
       return res.status(404).json({ error: 'Endpoint indisponível em produção.' });
     }
     await adminPersistenceStore.ensureLoaded();
+    await userProfileStore.ensureLoaded();
     const requestedRole = typeof req.body?.role === 'string' ? req.body.role.trim().toLowerCase() : '';
     const allowedDevRoles: Record<
       UserRole,
@@ -3753,13 +3885,15 @@ async function startServer() {
     }
 
     const nowIso = new Date().toISOString();
-    const devUser: UserProfile = adminPersistenceStore.applyUserOverrideSync({
-      ...devTemplate,
-      ativo: true,
-      created_at: nowIso,
-      updated_at: nowIso,
-      ultimo_acesso: 'Agora',
-    });
+    const devUser: UserProfile = adminPersistenceStore.applyUserOverrideSync(
+      userProfileStore.mergeStoredProfile({
+        ...devTemplate,
+        ativo: true,
+        created_at: nowIso,
+        updated_at: nowIso,
+        ultimo_acesso: 'Agora',
+      })
+    );
 
     if (!devUser.ativo) {
       return res.status(403).json({ error: 'Esta conta está temporariamente desativada.' });
@@ -3773,12 +3907,75 @@ async function startServer() {
     return res.json({ user: devUser, token, devSession: true });
   });
 
+  function resolveAppOriginForAuth(req: express.Request): string {
+    const configured = (process.env.APP_URL || '').trim();
+    if (configured) {
+      try {
+        return new URL(configured).origin;
+      } catch {
+        // fallback below if APP_URL is malformed
+      }
+    }
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'http')
+      .split(',')[0]
+      .trim();
+    const host = String(req.headers['x-forwarded-host'] || req.get('host') || `localhost:${PORT}`);
+    return `${proto}://${host}`;
+  }
+
+  function verifySameOriginMutation(req: express.Request): boolean {
+    const authHeader = req.headers.authorization;
+    if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+      return true;
+    }
+    const expectedOrigin = resolveAppOriginForAuth(req);
+    const reqOrigin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+    if (reqOrigin) {
+      return reqOrigin === expectedOrigin;
+    }
+    const referer = typeof req.headers.referer === 'string' ? req.headers.referer.trim() : '';
+    if (referer) {
+      try {
+        return new URL(referer).origin === expectedOrigin;
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  function resolveEffectiveProfileForAuth(auth: SessionPayload): UserProfile {
+    const nowIso = new Date().toISOString();
+    const stored = userProfileStore.getByIdSync(auth.uid);
+    const existingAccount = serverAccountsById.get(auth.uid)?.profile;
+    const cached = sessionProfilesById.get(auth.uid);
+    const base: UserProfile = existingAccount ||
+      cached ||
+      (stored ? userProfileStore.toUserProfile(stored) : {
+        id: auth.uid,
+        email: auth.email,
+        nome: auth.email.split('@')[0] || 'Usuário',
+        telefone: '',
+        role: auth.role,
+        ativo: true,
+        created_at: nowIso,
+        updated_at: nowIso,
+      });
+    return adminPersistenceStore.applyUserOverrideSync(userProfileStore.mergeStoredProfile(base));
+  }
+
   // Profile: Authenticated user updates own profile & social links (owner-only, blocks role escalation)
   app.put('/api/profile/me', async (req, res) => {
     const auth = verifySessionFromRequest(req);
     if (!auth) {
       return res.status(401).json({ error: 'Sessão expirada ou não autenticada. Faça login novamente.' });
     }
+    if (!verifySameOriginMutation(req)) {
+      return res.status(403).json({ error: 'Origem da requisição inválida.' });
+    }
+
+    await userProfileStore.ensureLoaded();
+    await adminPersistenceStore.ensureLoaded();
 
     const validated = validateProfileUpdatePayload(req.body || {}, auth.role);
     if (!validated.ok) {
@@ -3788,22 +3985,19 @@ async function startServer() {
 
     const nowIso = new Date().toISOString();
     const existing = serverAccountsById.get(auth.uid);
-    const baseProfile: UserProfile = existing?.profile || {
-      id: auth.uid,
-      email: auth.email,
-      nome: validated.value.nome || auth.email.split('@')[0],
-      telefone: validated.value.telefone || '',
-      role: auth.role,
-      ativo: true,
-      created_at: nowIso,
-      updated_at: nowIso,
-    };
+    const baseProfile = resolveEffectiveProfileForAuth(auth);
 
+    const { unlink_google: unlinkGoogleRequested, ...safeFields } = validated.value;
     const nextProfile: UserProfile = {
       ...baseProfile,
-      ...validated.value,
+      ...safeFields,
       id: auth.uid,
       email: auth.email,
+      // Always preserve server-verified Google binding unless explicitly unlinked
+      google_email: unlinkGoogleRequested ? undefined : baseProfile.google_email,
+      google_sub: unlinkGoogleRequested ? undefined : baseProfile.google_sub,
+      google_avatar_url: unlinkGoogleRequested ? undefined : baseProfile.google_avatar_url,
+      google_linked_at: unlinkGoogleRequested ? undefined : baseProfile.google_linked_at,
       updated_at: nowIso,
     };
 
@@ -3819,6 +4013,7 @@ async function startServer() {
 
     const syncResult = await persistProfileToSupabase(nextProfile);
     nextProfile.supabase_synced = syncResult.synced;
+    await userProfileStore.upsertProfile(nextProfile, { clearGoogle: Boolean(unlinkGoogleRequested) });
 
     if (existing) {
       existing.profile = nextProfile;
@@ -3829,6 +4024,481 @@ async function startServer() {
       setSessionCookie(res, req, token);
     }
     return res.json({
+      user: nextProfile,
+      ...(token ? { token } : {}),
+      supabaseSynced: syncResult.synced,
+      supabaseMessage: syncResult.message,
+    });
+  });
+
+  // Profile Avatar Upload: Saves to Supabase Storage (bucket 'avatars' when configured) or local file storage
+  app.post('/api/profile/avatar', async (req, res) => {
+    const auth = verifySessionFromRequest(req);
+    if (!auth) {
+      return res.status(401).json({ error: 'Sessão expirada ou não autenticada. Faça login novamente.' });
+    }
+    if (!verifySameOriginMutation(req)) {
+      return res.status(403).json({ error: 'Origem da requisição inválida.' });
+    }
+
+    await userProfileStore.ensureLoaded();
+    await adminPersistenceStore.ensureLoaded();
+
+    const baseProfile = resolveEffectiveProfileForAuth(auth);
+    const nowIso = new Date().toISOString();
+    const removeRequested = req.body?.remove === true;
+    const useGoogleAvatar = req.body?.useGoogleAvatar === true;
+
+    let nextAvatarUrl: string | undefined;
+    let storageOrigin: 'supabase' | 'server-local' | 'google' | 'removed' = 'server-local';
+
+    if (removeRequested) {
+      nextAvatarUrl = undefined;
+      storageOrigin = 'removed';
+    } else if (useGoogleAvatar) {
+      if (!baseProfile.google_avatar_url) {
+        return res.status(400).json({ error: 'Nenhuma foto da conta Google está disponível neste perfil.' });
+      }
+      nextAvatarUrl = baseProfile.google_avatar_url;
+      storageOrigin = 'google';
+    } else {
+      const validated = validateAvatarDataUrl(req.body?.imageDataUrl);
+      if (!validated.ok) {
+        return res.status(400).json({ error: validated.error });
+      }
+
+      const cfg = getServerSupabaseConfig();
+      const avatarBucket =
+        (process.env.SUPABASE_STORAGE_BUCKET || '').trim() || 'avatars';
+      if (cfg.configured && cfg.client) {
+        const storagePath = `${auth.uid}/avatar-${Date.now()}.${validated.ext}`;
+        try {
+          const { error: uploadError } = await cfg.client.storage
+            .from(avatarBucket)
+            .upload(storagePath, validated.buffer, {
+              contentType: validated.mimeType,
+              upsert: true,
+              cacheControl: '31536000',
+            });
+          if (!uploadError) {
+            const { data: pubData } = cfg.client.storage
+              .from(avatarBucket)
+              .getPublicUrl(storagePath);
+            if (pubData?.publicUrl) {
+              nextAvatarUrl = pubData.publicUrl;
+              storageOrigin = 'supabase';
+            }
+          }
+        } catch {
+          // Fallback cleanly to local server file persistence
+        }
+      }
+
+      if (!nextAvatarUrl) {
+        const localSaved = await userProfileStore.saveLocalAvatarFile(
+          auth.uid,
+          req.body?.imageDataUrl
+        );
+        if (!localSaved.ok) {
+          return res.status(400).json({ error: localSaved.error });
+        }
+        nextAvatarUrl = localSaved.avatarUrl;
+        storageOrigin = 'server-local';
+      }
+    }
+
+    const nextProfile: UserProfile = {
+      ...baseProfile,
+      avatar_url: nextAvatarUrl,
+      updated_at: nowIso,
+    };
+
+    const syncResult = await persistProfileToSupabase(nextProfile);
+    nextProfile.supabase_synced = syncResult.synced;
+    await userProfileStore.upsertProfile(nextProfile);
+
+    const existing = serverAccountsById.get(auth.uid);
+    if (existing) {
+      existing.profile = nextProfile;
+    }
+
+    const token = issueSessionToken(nextProfile);
+    if (token) {
+      setSessionCookie(res, req, token);
+    }
+
+    return res.json({
+      ok: true,
+      avatarUrl: nextAvatarUrl || null,
+      storage: storageOrigin,
+      user: nextProfile,
+      ...(token ? { token } : {}),
+      supabaseSynced: syncResult.synced,
+      supabaseMessage: syncResult.message,
+    });
+  });
+
+  // Serve locally persisted avatar images with strict path confinement & safe headers
+  app.get('/api/media/avatars/:filename', async (req, res) => {
+    const filePath = userProfileStore.resolveAvatarFilePath(req.params.filename);
+    if (!filePath) {
+      return res.status(404).end();
+    }
+    try {
+      const buf = await fs.readFile(filePath);
+      const ext = path.extname(filePath).toLowerCase();
+      const contentType =
+        ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      return res.send(buf);
+    } catch {
+      return res.status(404).end();
+    }
+  });
+
+  // Google Account OAuth 2.0 (Link existing profile OR Login/Register with Google)
+  app.get('/api/profile/google/status', async (req, res) => {
+    await userProfileStore.ensureLoaded();
+    const auth = verifySessionFromRequest(req);
+    const appOrigin = resolveAppOriginForAuth(req);
+    const callbackUrl = getGoogleProfileCallbackUrl(appOrigin);
+    const clientId = (process.env.GOOGLE_OAUTH_CLIENT_ID || '').trim();
+    const clientSecret = (process.env.GOOGLE_OAUTH_CLIENT_SECRET || '').trim();
+    const profile = auth ? resolveEffectiveProfileForAuth(auth) : null;
+
+    return res.json({
+      configured: Boolean(clientId && clientSecret),
+      callbackUrl,
+      linkedEmail: profile?.google_email || null,
+      linkedAt: profile?.google_linked_at || null,
+      hasGoogleAvatar: Boolean(profile?.google_avatar_url),
+      googleAvatarUrl: profile?.google_avatar_url || null,
+    });
+  });
+
+  app.get('/api/profile/google/oauth/url', (req, res) => {
+    const mode: GoogleProfileOAuthMode = req.query.mode === 'login' ? 'login' : 'link';
+    const auth = verifySessionFromRequest(req);
+    if (mode === 'link' && !auth) {
+      return res.status(401).json({
+        error: 'Faça login antes de vincular sua conta Google ao perfil.',
+      });
+    }
+
+    const appOrigin = resolveAppOriginForAuth(req);
+    const callbackUrl = getGoogleProfileCallbackUrl(appOrigin);
+    const clientId = (process.env.GOOGLE_OAUTH_CLIENT_ID || '').trim();
+    const clientSecret = (process.env.GOOGLE_OAUTH_CLIENT_SECRET || '').trim();
+
+    if (!clientId || !clientSecret) {
+      return res.status(503).json({
+        error:
+          'Google OAuth não configurado no servidor. Adicione GOOGLE_OAUTH_CLIENT_ID e GOOGLE_OAUTH_CLIENT_SECRET em Settings > Secrets.',
+        needsSetup: true,
+        callbackUrl,
+        requiredSecrets: ['GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET'],
+      });
+    }
+
+    const { state, nonce, maxAgeSec } = createGoogleOAuthState({
+      mode,
+      userId: auth?.uid,
+      appOrigin,
+    });
+
+    const cookieAttrs = [
+      `${GOOGLE_OAUTH_NONCE_COOKIE}=${encodeURIComponent(nonce)}`,
+      'Path=/auth/profile-google/callback',
+      'HttpOnly',
+      'SameSite=None',
+      `Max-Age=${maxAgeSec}`,
+    ];
+    if (isSecureCookieRequest(req)) {
+      cookieAttrs.push('Secure');
+    }
+    res.setHeader('Set-Cookie', cookieAttrs.join('; '));
+
+    return res.json({
+      url: buildGoogleProfileAuthUrl({
+        clientId,
+        callbackUrl,
+        state,
+        loginHint: auth?.email,
+      }),
+      callbackUrl,
+    });
+  });
+
+  app.get(['/auth/profile-google/callback', '/auth/profile-google/callback/'], async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const clearNonceAttrs = [
+      `${GOOGLE_OAUTH_NONCE_COOKIE}=`,
+      'Path=/auth/profile-google/callback',
+      'HttpOnly',
+      'SameSite=None',
+      'Max-Age=0',
+    ];
+    if (isSecureCookieRequest(req)) {
+      clearNonceAttrs.push('Secure');
+    }
+
+    const sendHtmlResult = (
+      status: number,
+      ok: boolean,
+      mode: GoogleProfileOAuthMode,
+      message: string,
+      extraCookies: string[] = []
+    ) => {
+      res.setHeader('Set-Cookie', [clearNonceAttrs.join('; '), ...extraCookies]);
+      return res.status(status).type('html').send(
+        renderGoogleOAuthCallbackHtml({ ok, mode, message })
+      );
+    };
+
+    const rawError = typeof req.query.error === 'string' ? req.query.error.trim() : '';
+    const code = typeof req.query.code === 'string' ? req.query.code.trim() : '';
+    const state = typeof req.query.state === 'string' ? req.query.state.trim() : '';
+    const nonce = parseCookieValue(req.headers.cookie, GOOGLE_OAUTH_NONCE_COOKIE);
+
+    if (rawError) {
+      consumeGoogleOAuthState(state, nonce);
+      const msg =
+        rawError === 'access_denied'
+          ? 'Autorização cancelada na tela do Google.'
+          : `O Google recusou a autorização (${rawError}).`;
+      return sendHtmlResult(200, false, 'link', msg);
+    }
+
+    if (!code || !state) {
+      return sendHtmlResult(400, false, 'link', 'Parâmetros de autorização inválidos ou ausentes.');
+    }
+
+    const entry = consumeGoogleOAuthState(state, nonce);
+    if (!entry) {
+      return sendHtmlResult(
+        400,
+        false,
+        'link',
+        'Sessão de autenticação expirada ou inválida. Tente conectar novamente pelo painel.'
+      );
+    }
+
+    const clientId = (process.env.GOOGLE_OAUTH_CLIENT_ID || '').trim();
+    const clientSecret = (process.env.GOOGLE_OAUTH_CLIENT_SECRET || '').trim();
+    if (!clientId || !clientSecret) {
+      return sendHtmlResult(
+        200,
+        false,
+        entry.mode,
+        'Credenciais GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET não configuradas no servidor.'
+      );
+    }
+
+    const callbackUrl = getGoogleProfileCallbackUrl(entry.appOrigin);
+    const exchanged = await exchangeGoogleProfileCode({
+      code,
+      clientId,
+      clientSecret,
+      callbackUrl,
+    });
+    if (!exchanged.ok) {
+      return sendHtmlResult(200, false, entry.mode, exchanged.error);
+    }
+
+    await userProfileStore.ensureLoaded();
+    await adminPersistenceStore.ensureLoaded();
+
+    const { userInfo } = exchanged;
+    const nowIso = new Date().toISOString();
+
+    if (entry.mode === 'link') {
+      if (!entry.userId) {
+        return sendHtmlResult(401, false, 'link', 'Sessão do usuário não identificada para vínculo.');
+      }
+
+      const conflictBySub = userProfileStore.findByGoogleSubSync(userInfo.sub);
+      if (conflictBySub && conflictBySub.id !== entry.userId) {
+        return sendHtmlResult(
+          200,
+          false,
+          'link',
+          'Esta conta Google já está vinculada a outro cadastro no portal.'
+        );
+      }
+
+      const existingAcc = serverAccountsById.get(entry.userId)?.profile;
+      const cachedProfile = sessionProfilesById.get(entry.userId);
+      const storedRecord = userProfileStore.getByIdSync(entry.userId);
+      const baseProfile: UserProfile | null =
+        existingAcc ||
+        cachedProfile ||
+        (storedRecord ? userProfileStore.toUserProfile(storedRecord) : null);
+
+      if (!baseProfile) {
+        return sendHtmlResult(401, false, 'link', 'Perfil não encontrado. Faça login novamente.');
+      }
+
+      const effectiveBase = adminPersistenceStore.applyUserOverrideSync(
+        userProfileStore.mergeStoredProfile(baseProfile)
+      );
+
+      const updatedProfile: UserProfile = {
+        ...effectiveBase,
+        google_email: userInfo.email,
+        google_sub: userInfo.sub,
+        google_avatar_url: userInfo.picture || effectiveBase.google_avatar_url,
+        google_linked_at: nowIso,
+        avatar_url: effectiveBase.avatar_url || userInfo.picture,
+        updated_at: nowIso,
+      };
+
+      const syncResult = await persistProfileToSupabase(updatedProfile);
+      updatedProfile.supabase_synced = syncResult.synced;
+      await userProfileStore.upsertProfile(updatedProfile);
+
+      const inMemAcc = serverAccountsById.get(entry.userId);
+      if (inMemAcc) {
+        inMemAcc.profile = updatedProfile;
+      }
+      rememberSessionProfile(updatedProfile);
+
+      const freshToken = issueSessionToken(updatedProfile);
+      const extraCookies: string[] = [];
+      if (freshToken) {
+        const attrs = [
+          `${SESSION_COOKIE_NAME}=${encodeURIComponent(freshToken)}`,
+          'Path=/',
+          'HttpOnly',
+          'SameSite=Lax',
+          `Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`,
+        ];
+        if (isSecureCookieRequest(req)) attrs.push('Secure');
+        extraCookies.push(attrs.join('; '));
+      }
+
+      return sendHtmlResult(
+        200,
+        true,
+        'link',
+        `Conta Google (${userInfo.email}) vinculada com sucesso ao seu perfil!`,
+        extraCookies
+      );
+    }
+
+    // mode === 'login': find existing account by google_sub, google_email, or primary email; else create one
+    let matchedRecord =
+      userProfileStore.findByGoogleSubSync(userInfo.sub) ||
+      userProfileStore.findByGoogleEmailSync(userInfo.email) ||
+      userProfileStore.findByEmailSync(userInfo.email);
+
+    let targetProfile: UserProfile | null = matchedRecord
+      ? userProfileStore.toUserProfile(matchedRecord)
+      : serverAccountsByEmail.get(userInfo.email)?.profile || null;
+
+    if (!targetProfile) {
+      const newId = crypto.randomUUID();
+      targetProfile = {
+        id: newId,
+        email: userInfo.email,
+        nome: userInfo.name || userInfo.email.split('@')[0] || 'Usuário Google',
+        telefone: '',
+        avatar_url: userInfo.picture,
+        google_email: userInfo.email,
+        google_sub: userInfo.sub,
+        google_avatar_url: userInfo.picture,
+        google_linked_at: nowIso,
+        role: 'vendedor',
+        ativo: true,
+        created_at: nowIso,
+        updated_at: nowIso,
+        ultimo_acesso: 'Agora',
+      };
+    } else {
+      targetProfile = {
+        ...targetProfile,
+        google_email: userInfo.email,
+        google_sub: userInfo.sub,
+        google_avatar_url: userInfo.picture || targetProfile.google_avatar_url,
+        google_linked_at: targetProfile.google_linked_at || nowIso,
+        avatar_url: targetProfile.avatar_url || userInfo.picture,
+        ultimo_acesso: 'Agora',
+        updated_at: nowIso,
+      };
+    }
+
+    targetProfile = adminPersistenceStore.applyUserOverrideSync(targetProfile);
+    if (!targetProfile.ativo) {
+      return sendHtmlResult(200, false, 'login', 'Esta conta está temporariamente desativada.');
+    }
+
+    const syncResult = await persistProfileToSupabase(targetProfile);
+    targetProfile.supabase_synced = syncResult.synced;
+    await userProfileStore.upsertProfile(targetProfile);
+    rememberSessionProfile(targetProfile);
+
+    const loginToken = issueSessionToken(targetProfile);
+    const extraCookies: string[] = [];
+    if (loginToken) {
+      const attrs = [
+        `${SESSION_COOKIE_NAME}=${encodeURIComponent(loginToken)}`,
+        'Path=/',
+        'HttpOnly',
+        'SameSite=Lax',
+        `Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`,
+      ];
+      if (isSecureCookieRequest(req)) attrs.push('Secure');
+      extraCookies.push(attrs.join('; '));
+    }
+
+    return sendHtmlResult(
+      200,
+      true,
+      'login',
+      `Bem-vindo, ${targetProfile.nome}! Acesso autenticado com Google.`,
+      extraCookies
+    );
+  });
+
+  app.post('/api/profile/google/unlink', async (req, res) => {
+    const auth = verifySessionFromRequest(req);
+    if (!auth) {
+      return res.status(401).json({ error: 'Sessão expirada ou não autenticada. Faça login novamente.' });
+    }
+    if (!verifySameOriginMutation(req)) {
+      return res.status(403).json({ error: 'Origem da requisição inválida.' });
+    }
+
+    await userProfileStore.ensureLoaded();
+    await adminPersistenceStore.ensureLoaded();
+
+    const baseProfile = resolveEffectiveProfileForAuth(auth);
+    const nextProfile: UserProfile = {
+      ...baseProfile,
+      google_email: undefined,
+      google_sub: undefined,
+      google_avatar_url: undefined,
+      google_linked_at: undefined,
+      updated_at: new Date().toISOString(),
+    };
+
+    const syncResult = await persistProfileToSupabase(nextProfile);
+    nextProfile.supabase_synced = syncResult.synced;
+    await userProfileStore.upsertProfile(nextProfile, { clearGoogle: true });
+
+    const existing = serverAccountsById.get(auth.uid);
+    if (existing) {
+      existing.profile = nextProfile;
+    }
+
+    const token = issueSessionToken(nextProfile);
+    if (token) {
+      setSessionCookie(res, req, token);
+    }
+
+    return res.json({
+      ok: true,
       user: nextProfile,
       ...(token ? { token } : {}),
       supabaseSynced: syncResult.synced,
@@ -4109,14 +4779,198 @@ async function startServer() {
     return `${proto}://${host}`;
   }
 
-  app.get('/robots.txt', (req, res) => {
-    res.type('text/plain; charset=utf-8').send(buildRobotsTxt(resolveRequestOrigin(req)));
+  const SEO_CONFIG_FILE = path.resolve(LISTINGS_DATA_DIR, 'seo-config.json');
+  const isSeoConfigPathSafe =
+    SEO_CONFIG_FILE.startsWith(LISTINGS_DATA_DIR + path.sep) &&
+    path.dirname(SEO_CONFIG_FILE) === LISTINGS_DATA_DIR;
+  let cachedSeoConfig: { value: PortalSeoConfig; expiresAt: number } | null = null;
+
+  async function readPersistedSeoConfig(options?: { forceRefresh?: boolean }): Promise<PortalSeoConfig> {
+    const now = Date.now();
+    if (!options?.forceRefresh && cachedSeoConfig && cachedSeoConfig.expiresAt > now) {
+      return cachedSeoConfig.value;
+    }
+
+    let resolved: PortalSeoConfig = { ...DEFAULT_PORTAL_SEO_CONFIG };
+    let loadedFromLocal = false;
+
+    if (isSeoConfigPathSafe) {
+      try {
+        const raw = await fs.readFile(SEO_CONFIG_FILE, 'utf8');
+        const parsed = JSON.parse(raw) as Partial<PortalSeoConfig>;
+        resolved = normalizePortalSeoConfig(parsed);
+        loadedFromLocal = true;
+      } catch {
+        // File does not exist yet — use defaults or check Supabase
+      }
+    }
+
+    if (!loadedFromLocal) {
+      const cfg = getServerSupabaseConfig();
+      if (cfg.configured && cfg.client) {
+        try {
+          const tables = await discoverSupabasePublicTables(cfg);
+          const cfgTable = tables.find((t) => t.name === 'portal_config');
+          if (cfgTable) {
+            const { data, error } = await cfg.client
+              .from(cfgTable.name)
+              .select('value, updated_at')
+              .eq('key', 'seo_config')
+              .maybeSingle();
+            if (!error && data && data.value && typeof data.value === 'object') {
+              resolved = normalizePortalSeoConfig({
+                ...(data.value as Partial<PortalSeoConfig>),
+                updatedAt:
+                  typeof (data as { updated_at?: unknown }).updated_at === 'string'
+                    ? String((data as { updated_at?: unknown }).updated_at)
+                    : undefined,
+              });
+            }
+          }
+        } catch {
+          // Non-fatal fallback to defaults
+        }
+      }
+    }
+
+    cachedSeoConfig = { value: resolved, expiresAt: now + 30_000 };
+    return resolved;
+  }
+
+  async function writePersistedSeoConfig(config: PortalSeoConfig): Promise<{
+    config: PortalSeoConfig;
+    syncedToSupabase: boolean;
+    warning?: string;
+  }> {
+    const stamped: PortalSeoConfig = {
+      ...normalizePortalSeoConfig(config),
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (isSeoConfigPathSafe) {
+      await fs.mkdir(LISTINGS_DATA_DIR, { recursive: true });
+      const tmpFile = `${SEO_CONFIG_FILE}.${process.pid}.${Date.now()}.tmp`;
+      await fs.writeFile(tmpFile, JSON.stringify(stamped, null, 2), 'utf8');
+      await fs.rename(tmpFile, SEO_CONFIG_FILE);
+    }
+
+    cachedSeoConfig = { value: stamped, expiresAt: Date.now() + 30_000 };
+
+    let syncedToSupabase = false;
+    let warning: string | undefined;
+    const cfg = getServerSupabaseConfig();
+    if (cfg.configured && cfg.client) {
+      try {
+        const tables = await discoverSupabasePublicTables(cfg);
+        const cfgTable = tables.find((t) => t.name === 'portal_config');
+        if (cfgTable) {
+          const { error } = await cfg.client
+            .from(cfgTable.name)
+            .upsert(
+              {
+                key: 'seo_config',
+                value: stamped,
+                updated_at: stamped.updatedAt,
+              },
+              { onConflict: 'key' }
+            );
+          if (!error) {
+            syncedToSupabase = true;
+          } else {
+            warning = `Salvo localmente no servidor; Supabase portal_config retornou: ${error.message}`;
+          }
+        }
+      } catch (err: any) {
+        warning = err?.message
+          ? `Salvo localmente no servidor; falha ao sincronizar no Supabase: ${err.message}`
+          : undefined;
+      }
+    }
+
+    return { config: stamped, syncedToSupabase, warning };
+  }
+
+  // Public read-only SEO config for client SPA hydration (no secrets)
+  app.get('/api/seo/config', async (_req, res) => {
+    try {
+      const config = await readPersistedSeoConfig();
+      res.setHeader('Cache-Control', 'public, max-age=60');
+      return res.json({ ok: true, config });
+    } catch {
+      return res.json({ ok: true, config: DEFAULT_PORTAL_SEO_CONFIG });
+    }
+  });
+
+  // Server-authoritative Admin SEO & OpenGraph configuration update
+  app.put('/api/admin/seo/config', requireAdmin, async (req, res) => {
+    try {
+      const payload =
+        req.body && typeof req.body === 'object'
+          ? (req.body as Partial<PortalSeoConfig>)
+          : {};
+      const validation = validatePortalSeoConfig(payload);
+      if (!validation.ok) {
+        return res.status(400).json({ error: validation.error });
+      }
+      const saved = await writePersistedSeoConfig(validation.normalized);
+      return res.json({
+        ok: true,
+        config: saved.config,
+        syncedToSupabase: saved.syncedToSupabase,
+        warning: saved.warning,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        error: err?.message || 'Erro ao salvar configurações de SEO e OpenGraph.',
+      });
+    }
+  });
+
+  // Protected live preview of sitemap.xml, URL counts, and robots.txt for the Admin SEO panel
+  app.get('/api/admin/seo/sitemap-preview', requireAdmin, async (req, res) => {
+    try {
+      const [config, catalog] = await Promise.all([
+        readPersistedSeoConfig({ forceRefresh: true }),
+        loadPublicCatalogForServer(),
+      ]);
+      const origin = resolveRequestOrigin(req);
+      const report = buildSitemapReport(origin, catalog, new Date().toISOString(), config);
+      const robotsTxt = buildRobotsTxt(origin, config);
+      return res.json({
+        ok: true,
+        config,
+        report,
+        robotsTxt,
+        catalogCount: catalog.length,
+        approvedActiveCount: catalog.filter(
+          (t) => t.status_publicacao === 'aprovado' && !t.vendido
+        ).length,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        error: err?.message || 'Erro ao gerar prévia do sitemap.xml dinâmico.',
+      });
+    }
+  });
+
+  app.get('/robots.txt', async (req, res) => {
+    try {
+      const seoConfig = await readPersistedSeoConfig();
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.type('text/plain; charset=utf-8').send(buildRobotsTxt(resolveRequestOrigin(req), seoConfig));
+    } catch {
+      res.type('text/plain; charset=utf-8').send(buildRobotsTxt(resolveRequestOrigin(req)));
+    }
   });
 
   app.get('/sitemap.xml', async (req, res) => {
     try {
-      const catalog = await loadPublicCatalogForServer();
-      const xml = buildSitemapXml(resolveRequestOrigin(req), catalog);
+      const [seoConfig, catalog] = await Promise.all([
+        readPersistedSeoConfig(),
+        loadPublicCatalogForServer(),
+      ]);
+      const xml = buildSitemapXml(resolveRequestOrigin(req), catalog, new Date().toISOString(), seoConfig);
+      res.setHeader('Cache-Control', 'public, max-age=300');
       res.type('application/xml; charset=utf-8').send(xml);
     } catch {
       res.type('application/xml; charset=utf-8').send(buildSitemapXml(resolveRequestOrigin(req), INITIAL_TRUCKS));
@@ -4464,7 +5318,7 @@ async function startServer() {
   }
 
   // POST /api/listings — Create listing (Supabase primary DB + local server store fallback)
-  app.post('/api/listings', requireRoles('vendedor', 'revenda', 'admin'), async (req, res) => {
+  app.post('/api/listings', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
     const auth = verifySessionFromRequest(req);
     if (!auth) {
       return res.status(401).json({ ok: false, error: 'Sessão inválida ou expirada.' });
@@ -4570,7 +5424,7 @@ async function startServer() {
   });
 
   // PATCH /api/listings/:id — Update listing with strict server-side ownership & privilege checks
-  app.patch('/api/listings/:id', requireRoles('vendedor', 'revenda', 'admin'), async (req, res) => {
+  app.patch('/api/listings/:id', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
     const auth = verifySessionFromRequest(req);
     if (!auth) {
       return res.status(401).json({ ok: false, error: 'Sessão inválida ou expirada.' });
@@ -4719,7 +5573,7 @@ async function startServer() {
   });
 
   // DELETE /api/listings/:id — Permanently delete listing (Supabase primary DB + local tombstone)
-  app.delete('/api/listings/:id', requireRoles('vendedor', 'revenda', 'admin'), async (req, res) => {
+  app.delete('/api/listings/:id', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
     const auth = verifySessionFromRequest(req);
     if (!auth) {
       return res.status(401).json({ ok: false, error: 'Sessão inválida ou expirada.' });
@@ -4836,7 +5690,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/listings/sync', requireRoles('vendedor', 'revenda', 'admin'), async (req, res) => {
+  app.post('/api/listings/sync', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
     const rawTruck = req.body?.truck as Partial<TruckItem> | undefined;
     if (!rawTruck || !rawTruck.id || !isValidListingId(rawTruck.id) || !rawTruck.titulo) {
       return res.status(400).json({ error: 'Dados do anúncio inválidos para sincronização.' });
@@ -6300,7 +7154,10 @@ async function startServer() {
       const indexFile = path.join(distPath, 'index.html');
       try {
         const origin = resolveRequestOrigin(req);
-        const rawHtml = await fs.readFile(indexFile, 'utf8');
+        const [rawHtml, seoConfig] = await Promise.all([
+          fs.readFile(indexFile, 'utf8'),
+          readPersistedSeoConfig(),
+        ]);
         res.setHeader('Cache-Control', 'no-cache');
         if (req.path.startsWith('/caminhoes/')) {
           const truckId = decodeURIComponent(req.path.split('/')[2] || '').trim();
@@ -6309,15 +7166,26 @@ async function startServer() {
           if (matched) {
             return res
               .type('text/html; charset=utf-8')
-              .send(injectTruckOpenGraphIntoHtml(rawHtml, matched, origin));
+              .send(injectTruckOpenGraphIntoHtml(rawHtml, matched, origin, seoConfig));
           }
           return res
             .type('text/html; charset=utf-8')
-            .send(injectRouteSeoIntoHtml(rawHtml, req.originalUrl || req.path, { origin, trucks: catalog }));
+            .send(
+              injectRouteSeoIntoHtml(rawHtml, req.originalUrl || req.path, {
+                origin,
+                trucks: catalog,
+                seoConfig,
+              })
+            );
         }
         return res
           .type('text/html; charset=utf-8')
-          .send(injectRouteSeoIntoHtml(rawHtml, req.originalUrl || req.path, { origin }));
+          .send(
+            injectRouteSeoIntoHtml(rawHtml, req.originalUrl || req.path, {
+              origin,
+              seoConfig,
+            })
+          );
       } catch {
         return res.sendFile(indexFile);
       }

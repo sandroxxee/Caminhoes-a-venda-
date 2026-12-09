@@ -17,11 +17,9 @@ import {
   Handshake,
   ClipboardCheck,
   LayoutTemplate,
-  Award,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { TruckDatasheetModal } from '../components/TruckDatasheetModal';
-import { TruckExecutiveProposalModal } from '../components/TruckExecutiveProposalModal';
 import type { DatasheetLayoutStyle } from '../utils/truckDatasheet';
 import type { DatasheetExportFormat } from '../utils/truckDatasheetImage';
 import { SalesReceiptModal } from '../components/SalesReceiptModal';
@@ -39,7 +37,6 @@ type CatalogScope = 'published' | 'featured' | 'all';
 
 interface PdfGeneratorEntry {
   id:
-    | 'proposta-executiva-veiculo'
     | 'anuncio-visual-universal'
     | 'ficha-tecnica'
     | 'laudo-inspecao-comercial'
@@ -63,19 +60,6 @@ interface PdfGeneratorEntry {
 }
 
 const PDF_ENTRIES: readonly PdfGeneratorEntry[] = [
-  {
-    id: 'proposta-executiva-veiculo',
-    title: 'Proposta Executiva de Caminhão (Novo Modelo)',
-    category: 'veiculos',
-    categoryLabel: 'Veículos',
-    formatLabel: 'A4 Executivo · Tabelas Limpas & Paginação Inteligente',
-    engineLabel: 'Motor Executivo jsPDF',
-    description:
-      'Proposta comercial formal padrão concessionária com cabeçalho navy/dourado, foto + painel de preço e FIPE, tabela técnica 4 colunas, simulação À Vista/CDC/FINAME, troca opcional e QR Code WhatsApp.',
-    requiresTruck: true,
-    icon: Award,
-    primaryLabel: 'Montar Proposta Executiva',
-  },
   {
     id: 'anuncio-visual-universal',
     title: 'Anúncio Visual Universal (PDF & Imagem)',
@@ -238,7 +222,6 @@ export const AdminPdfsPage: React.FC = () => {
   const [catalogScope, setCatalogScope] = useState<CatalogScope>('published');
   const [isGeneratingCatalog, setIsGeneratingCatalog] = useState(false);
 
-  const [executiveProposalModalOpen, setExecutiveProposalModalOpen] = useState(false);
   const [datasheetModalOpen, setDatasheetModalOpen] = useState(false);
   const [datasheetInitialStyle, setDatasheetInitialStyle] = useState<DatasheetLayoutStyle>('vitrine');
   const [datasheetInitialFormat, setDatasheetInitialFormat] = useState<DatasheetExportFormat>('pdf_a4');
@@ -359,14 +342,6 @@ export const AdminPdfsPage: React.FC = () => {
 
   const handlePrimaryAction = (entryId: PdfGeneratorEntry['id']) => {
     switch (entryId) {
-      case 'proposta-executiva-veiculo':
-        if (!selectedTruck) {
-          showToast('Cadastre ou importe ao menos um veículo para montar a proposta executiva.', 'error');
-          return;
-        }
-        setExecutiveProposalModalOpen(true);
-        return;
-
       case 'anuncio-visual-universal':
         if (!selectedTruck) {
           showToast('Cadastre ou importe ao menos um veículo para gerar o anúncio visual.', 'error');
@@ -779,28 +754,6 @@ export const AdminPdfsPage: React.FC = () => {
       )}
 
       {/* Direct Modals for Vehicle PDFs */}
-      {executiveProposalModalOpen && selectedTruck && (
-        <TruckExecutiveProposalModal
-          truck={selectedTruck}
-          availableTrucks={trucks}
-          onSelectTruck={(id) => setSelectedTruckId(id)}
-          siteSettings={{ phone: siteSettings.phone, email: siteSettings.email }}
-          partnerStore={
-            selectedTruck.revenda_id
-              ? partners.find((p) => p.id === selectedTruck.revenda_id) || null
-              : null
-          }
-          defaultSellerName={currentUser?.nome}
-          onClose={() => setExecutiveProposalModalOpen(false)}
-          onSuccess={(filename) => {
-            showToast(`Proposta Executiva gerada com sucesso (${filename}).`, 'success');
-          }}
-          onError={(msg) => {
-            showToast(msg || 'Erro ao gerar Proposta Executiva PDF.', 'error');
-          }}
-        />
-      )}
-
       {datasheetModalOpen && selectedTruck && (
         <TruckDatasheetModal
           truck={selectedTruck}

@@ -29,14 +29,14 @@ export interface RolePermissions {
 }
 
 /**
- * Granular permission check for the Ads Management Panel (/painel/anuncios).
- * Strictly requires an authenticated active user with the 'revenda' profile.
+ * Permission check for the Ads Management Panel (/painel/anuncios).
+ * Available to any authenticated active account (admin or standard user).
  */
 export function canAccessAdsManagementPanel(
   currentUser: UserProfile | null,
-  userRole: UserRole
+  _userRole?: UserRole
 ): boolean {
-  return Boolean(currentUser && currentUser.ativo && userRole === 'revenda' && currentUser.role === 'revenda');
+  return Boolean(currentUser && currentUser.ativo);
 }
 
 /**
@@ -57,7 +57,7 @@ export function sanitizeInternalRedirect(raw: unknown): string | null {
 
 export function buildLoginRedirectUrl(
   targetPath: string,
-  reason: 'unauthenticated' | 'revenda_required'
+  reason: 'unauthenticated' | 'revenda_required' = 'unauthenticated'
 ): string {
   const safeTarget = sanitizeInternalRedirect(targetPath) || '/painel/anuncios';
   const params = new URLSearchParams({
@@ -111,71 +111,15 @@ export function getRolePermissions(currentUser: UserProfile | null, userRole: Us
     };
   }
 
-  if (mode === 'comprador') {
+  if (mode === 'admin') {
     return {
-      mode: 'comprador',
+      mode: 'admin',
       isAuthenticated: true,
-      label: 'Comprador',
-      shortLabel: 'Comprador',
-      panelTitle: 'Painel do Comprador',
-      panelSubtitle: 'Acompanhe seus veículos favoritos, converse com vendedores, vincule seu WhatsApp e simule financiamento.',
-      badgeClass: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/15 dark:text-[#38bdf8] dark:border-sky-400/40',
-      canAccessPanel: true,
-      canUseFavorites: true,
-      canUseChat: true,
-      canPublishListings: false,
-      canManageOwnListings: false,
-      canManageAdsPanel: false,
-      canUseVideoStudio: false,
-      canIssueSalesDocuments: false,
-      canDownloadPdfReports: true,
-      canUseMarketingTools: false,
-      canSimulateFinancing: true,
-      canManageCompanyStorefront: false,
-      canAccessAdmin: false,
-      canUseSupabaseAdminTools: false,
-      headerCtaLabel: 'Quero Anunciar',
-      headerCtaRoute: '/anunciar',
-    };
-  }
-
-  if (mode === 'vendedor') {
-    return {
-      mode: 'vendedor',
-      isAuthenticated: true,
-      label: 'Vendedor',
-      shortLabel: 'Vendedor',
-      panelTitle: 'Painel do Vendedor',
-      panelSubtitle: 'Gerencie seus anúncios, gere recibos e contratos em PDF, anime vídeos com IA e compartilhe suas redes.',
-      badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-[#4ade80] dark:border-emerald-400/40',
-      canAccessPanel: true,
-      canUseFavorites: true,
-      canUseChat: true,
-      canPublishListings: true,
-      canManageOwnListings: true,
-      canManageAdsPanel: false,
-      canUseVideoStudio: true,
-      canIssueSalesDocuments: true,
-      canDownloadPdfReports: true,
-      canUseMarketingTools: true,
-      canSimulateFinancing: true,
-      canManageCompanyStorefront: false,
-      canAccessAdmin: false,
-      canUseSupabaseAdminTools: false,
-      headerCtaLabel: 'Anunciar Grátis',
-      headerCtaRoute: '/anunciar',
-    };
-  }
-
-  if (mode === 'revenda') {
-    return {
-      mode: 'revenda',
-      isAuthenticated: true,
-      label: 'Revenda / Loja',
-      shortLabel: 'Revenda',
-      panelTitle: 'Painel da Revenda / Loja',
-      panelSubtitle: 'Controle seu estoque completo, vitrine da empresa, redes sociais vinculadas, vídeos IA e documentos em PDF.',
-      badgeClass: 'bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:border-violet-400/40',
+      label: 'Administrador',
+      shortLabel: 'Admin',
+      panelTitle: 'Painel do Administrador',
+      panelSubtitle: 'Acesso total ao portal: gestão de anúncios, documentos PDF, integração Supabase e moderação administrativa.',
+      badgeClass: 'bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-500/15 dark:text-[#fde047] dark:border-amber-400/45',
       canAccessPanel: true,
       canUseFavorites: true,
       canUseChat: true,
@@ -188,37 +132,37 @@ export function getRolePermissions(currentUser: UserProfile | null, userRole: Us
       canUseMarketingTools: true,
       canSimulateFinancing: true,
       canManageCompanyStorefront: true,
-      canAccessAdmin: false,
-      canUseSupabaseAdminTools: false,
-      headerCtaLabel: 'Anunciar Estoque',
+      canAccessAdmin: true,
+      canUseSupabaseAdminTools: true,
+      headerCtaLabel: 'Anunciar',
       headerCtaRoute: '/anunciar',
     };
   }
 
-  // admin
+  // Unified authenticated user account (no comprador / vendedor / revenda separation)
   return {
-    mode: 'admin',
+    mode,
     isAuthenticated: true,
-    label: 'Administrador',
-    shortLabel: 'Admin',
-    panelTitle: 'Painel do Administrador',
-    panelSubtitle: 'Acesso total ao portal: gestão de anúncios, documentos PDF, integração Supabase e moderação administrativa.',
-    badgeClass: 'bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-500/15 dark:text-[#fde047] dark:border-amber-400/45',
+    label: 'Minha Conta',
+    shortLabel: 'Conta',
+    panelTitle: 'Meu Painel',
+    panelSubtitle: 'Gerencie seus anúncios, favoritos, mensagens, documentos e dados da loja em uma única conta.',
+    badgeClass: 'bg-blue-50 text-[#1d4ed8] border-blue-200 dark:bg-blue-500/15 dark:text-[#38bdf8] dark:border-blue-400/40',
     canAccessPanel: true,
     canUseFavorites: true,
     canUseChat: true,
     canPublishListings: true,
     canManageOwnListings: true,
-    canManageAdsPanel: false,
+    canManageAdsPanel: canAccessAdsManagementPanel(currentUser, userRole),
     canUseVideoStudio: true,
     canIssueSalesDocuments: true,
     canDownloadPdfReports: true,
     canUseMarketingTools: true,
     canSimulateFinancing: true,
     canManageCompanyStorefront: true,
-    canAccessAdmin: true,
-    canUseSupabaseAdminTools: true,
-    headerCtaLabel: 'Anunciar Grátis',
+    canAccessAdmin: false,
+    canUseSupabaseAdminTools: false,
+    headerCtaLabel: 'Anunciar',
     headerCtaRoute: '/anunciar',
   };
 }
@@ -243,31 +187,17 @@ export function checkRouteAccess(
   const cleanPath = pathname.split('?')[0];
   const perms = getRolePermissions(currentUser, userRole);
 
-  // Granular check for the Ads Management Panel: requires authenticated 'revenda' profile,
-  // otherwise triggers automatic redirect to /login with reason & return path.
   if (cleanPath === '/painel/anuncios') {
-    if (!perms.isAuthenticated) {
+    if (!perms.isAuthenticated || !canAccessAdsManagementPanel(currentUser, userRole)) {
       return {
         allowed: false,
         reason: 'unauthenticated',
-        title: 'Login Necessário para Gerenciar Anúncios',
+        title: 'Faça Login para Gerenciar seus Anúncios',
         description:
-          'Redirecionando para o login. Entre com uma conta de perfil Revenda para acessar o painel de gerenciamento de anúncios.',
-        requiredRolesLabel: 'Revenda',
+          'Entre na sua conta para visualizar, editar e acompanhar seus veículos anunciados.',
+        requiredRolesLabel: 'Conta Logada',
         redirectTo: buildLoginRedirectUrl('/painel/anuncios', 'unauthenticated'),
         redirectReason: 'unauthenticated',
-      };
-    }
-    if (!canAccessAdsManagementPanel(currentUser, userRole)) {
-      return {
-        allowed: false,
-        reason: 'forbidden_role',
-        title: 'Acesso Exclusivo ao Perfil Revenda',
-        description:
-          'Redirecionando para o login. O painel de gerenciamento de anúncios exige uma conta autenticada com perfil Revenda.',
-        requiredRolesLabel: 'Revenda',
-        redirectTo: buildLoginRedirectUrl('/painel/anuncios', 'revenda_required'),
-        redirectReason: 'revenda_required',
       };
     }
     return { allowed: true };
@@ -288,7 +218,7 @@ export function checkRouteAccess(
         allowed: false,
         reason: 'forbidden_role',
         title: 'Área Exclusiva da Administração',
-        description: `Seu perfil atual (${perms.label}) não possui permissão para acessar o painel administrativo.`,
+        description: 'Esta conta não possui permissão para acessar o painel administrativo.',
         requiredRolesLabel: 'Administrador',
       };
     }
@@ -310,17 +240,8 @@ export function checkRouteAccess(
         allowed: false,
         reason: 'unauthenticated',
         title: 'Entre ou Crie sua Conta para Anunciar',
-        description: 'Para publicar caminhões, criar artes, vídeos ou gerenciar estoque, entre na sua conta ou cadastre-se gratuitamente.',
-        requiredRolesLabel: 'Vendedor, Revenda ou Administrador',
-      };
-    }
-    if (!perms.canPublishListings) {
-      return {
-        allowed: false,
-        reason: 'forbidden_role',
-        title: 'Recurso Exclusivo para Anunciantes',
-        description: 'As ferramentas de criação de arte e vídeo são exclusivas para contas que publicam anúncios (Vendedor, Revenda ou Administrador).',
-        requiredRolesLabel: 'Vendedor, Revenda ou Administrador',
+        description: 'Para publicar caminhões, criar artes, vídeos ou gerenciar anúncios, entre na sua conta ou cadastre-se gratuitamente.',
+        requiredRolesLabel: 'Conta Logada',
       };
     }
     return { allowed: true };
@@ -332,8 +253,8 @@ export function checkRouteAccess(
         allowed: false,
         reason: 'unauthenticated',
         title: 'Faça Login para Acessar seu Painel',
-        description: 'Seu painel pessoal reúne favoritos, conversas no chat, redes sociais vinculadas e ferramentas conforme o seu tipo de conta.',
-        requiredRolesLabel: 'Usuário Logado',
+        description: 'Seu painel reúne anúncios, favoritos, mensagens, alertas de preço e dados da sua conta.',
+        requiredRolesLabel: 'Conta Logada',
       };
     }
     return { allowed: true };
@@ -371,9 +292,17 @@ export function buildWhatsappLink(raw: unknown, presetMessage?: string): string 
  * Supports @handles for Instagram and bare domains (adds https://),
  * while strictly blocking javascript:, data:, vbscript:, file:, etc.
  */
+export type SocialPlatform =
+  | 'facebook'
+  | 'instagram'
+  | 'youtube'
+  | 'tiktok'
+  | 'linkedin'
+  | 'empresa';
+
 export function sanitizeSocialUrl(
   raw: unknown,
-  platform: 'facebook' | 'instagram' | 'empresa' = 'empresa'
+  platform: SocialPlatform = 'empresa'
 ): { ok: true; url?: string } | { ok: false; error: string } {
   if (raw === undefined || raw === null) return { ok: true, url: undefined };
   if (typeof raw !== 'string') {
@@ -400,18 +329,33 @@ export function sanitizeSocialUrl(
 
   let candidate = trimmed;
 
-  // Support convenient handle shortcuts for Instagram & Facebook
+  // Support convenient handle shortcuts for Instagram, Facebook, YouTube, TikTok & LinkedIn
   if (platform === 'instagram' && /^@?[a-zA-Z0-9._]{2,40}$/.test(trimmed)) {
     const handle = trimmed.replace(/^@/, '');
     candidate = `https://instagram.com/${handle}`;
   } else if (platform === 'facebook' && /^@?[a-zA-Z0-9.]{3,60}$/.test(trimmed) && !trimmed.includes(' ')) {
     const handle = trimmed.replace(/^@/, '');
     candidate = `https://facebook.com/${handle}`;
+  } else if (platform === 'tiktok' && /^@?[a-zA-Z0-9._]{2,40}$/.test(trimmed)) {
+    const handle = trimmed.replace(/^@/, '');
+    candidate = `https://tiktok.com/@${handle}`;
+  } else if (platform === 'youtube' && /^@[a-zA-Z0-9._-]{2,50}$/.test(trimmed)) {
+    candidate = `https://youtube.com/${trimmed}`;
+  } else if (platform === 'linkedin' && /^[a-zA-Z0-9-]{3,80}$/.test(trimmed)) {
+    candidate = `https://linkedin.com/in/${trimmed}`;
   } else if (!/^https?:\/\//i.test(trimmed)) {
     if (trimmed.includes(' ') || !trimmed.includes('.')) {
+      const exampleByPlatform: Record<SocialPlatform, string> = {
+        facebook: 'facebook.com/suaempresa',
+        instagram: 'instagram.com/suaempresa',
+        youtube: 'youtube.com/@seucanal',
+        tiktok: 'tiktok.com/@suaempresa',
+        linkedin: 'linkedin.com/in/seuperfil',
+        empresa: 'suaempresa.com.br',
+      };
       return {
         ok: false,
-        error: `Informe um endereço válido (ex.: https://${platform === 'facebook' ? 'facebook.com/suaempresa' : platform === 'instagram' ? 'instagram.com/suaempresa' : 'suaempresa.com.br'}).`,
+        error: `Informe um endereço válido (ex.: https://${exampleByPlatform[platform]}).`,
       };
     }
     candidate = `https://${trimmed}`;
@@ -431,6 +375,61 @@ export function sanitizeSocialUrl(
   const host = parsed.hostname.toLowerCase();
   if (!host || !host.includes('.') || host === 'localhost' || /^127\.|^10\.|^192\.168\.|^169\.254\./.test(host)) {
     return { ok: false, error: 'Informe um domínio público válido.' };
+  }
+
+  return { ok: true, url: parsed.toString() };
+}
+
+export function sanitizeAvatarUrl(
+  raw: unknown
+): { ok: true; url?: string } | { ok: false; error: string } {
+  if (raw === undefined || raw === null) return { ok: true, url: undefined };
+  if (typeof raw !== 'string') {
+    return { ok: false, error: 'Formato de foto de perfil inválido.' };
+  }
+
+  const trimmed = raw.trim();
+  if (!trimmed) return { ok: true, url: undefined };
+
+  if (trimmed.startsWith('/api/media/avatars/') || trimmed.startsWith('/assets/')) {
+    if (trimmed.includes('..') || trimmed.length > 260) {
+      return { ok: false, error: 'Caminho de avatar inválido.' };
+    }
+    return { ok: true, url: trimmed };
+  }
+
+  if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    if (trimmed.length > 800_000) {
+      return { ok: false, error: 'Foto muito grande. Escolha uma imagem menor (até 500 KB).' };
+    }
+    return { ok: true, url: trimmed };
+  }
+
+  const lower = trimmed.toLowerCase();
+  if (
+    lower.startsWith('javascript:') ||
+    lower.startsWith('data:') ||
+    lower.startsWith('vbscript:') ||
+    lower.startsWith('file:') ||
+    lower.startsWith('blob:')
+  ) {
+    return { ok: false, error: 'URL da foto não permitida por segurança.' };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
+  } catch {
+    return { ok: false, error: 'Informe uma URL válida para a foto de perfil.' };
+  }
+
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return { ok: false, error: 'Use um link HTTPS válido para a foto de perfil.' };
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (!host || !host.includes('.') || host === 'localhost' || /^127\.|^10\.|^192\.168\.|^169\.254\./.test(host)) {
+    return { ok: false, error: 'URL da foto deve apontar para um endereço público válido.' };
   }
 
   return { ok: true, url: parsed.toString() };
@@ -483,25 +482,21 @@ export function validateRegistrationPayload(
     return { ok: false, error: 'Informe um endereço de e-mail válido.' };
   }
 
-  const requestedRole = typeof input.role === 'string' ? input.role.trim().toLowerCase() : 'comprador';
+  const requestedRole = typeof input.role === 'string' ? input.role.trim().toLowerCase() : 'vendedor';
   if (requestedRole === 'admin') {
     return {
       ok: false,
       error: 'Contas de administrador não podem ser criadas pelo cadastro público.',
     };
   }
-  if (!isAllowedPublicRole(requestedRole)) {
-    return { ok: false, error: 'Selecione um tipo de conta válido: Comprador, Vendedor ou Revenda.' };
-  }
+  const normalizedRole: 'comprador' | 'vendedor' | 'revenda' = isAllowedPublicRole(requestedRole)
+    ? requestedRole
+    : 'vendedor';
 
   const telefone = typeof input.telefone === 'string' ? input.telefone.trim().slice(0, 30) : '';
   const phoneDigits = telefone.replace(/\D/g, '');
-  if (requestedRole === 'comprador') {
-    if (telefone.length > 0 && phoneDigits.length < 10) {
-      return { ok: false, error: 'Se informar telefone, inclua DDD (mínimo 10 dígitos).' };
-    }
-  } else if (phoneDigits.length < 10) {
-    return { ok: false, error: 'Informe um telefone/WhatsApp válido com DDD (mínimo 10 dígitos).' };
+  if (telefone.length > 0 && phoneDigits.length < 10) {
+    return { ok: false, error: 'Se informar telefone, inclua DDD (mínimo 10 dígitos).' };
   }
 
   const senha = typeof input.senha === 'string' ? input.senha : '';
@@ -533,10 +528,6 @@ export function validateRegistrationPayload(
       ? input.empresa_nome.trim().slice(0, 120)
       : undefined;
 
-  if (requestedRole === 'revenda' && !empresaNome) {
-    return { ok: false, error: 'Para contas do tipo Revenda / Loja, informe o Nome da Empresa.' };
-  }
-
   const cidade =
     typeof input.cidade === 'string' && input.cidade.trim()
       ? input.cidade.trim().slice(0, 80)
@@ -552,7 +543,7 @@ export function validateRegistrationPayload(
       email,
       telefone,
       senha,
-      role: requestedRole,
+      role: empresaNome ? 'revenda' : normalizedRole,
       whatsapp,
       facebook_url: fbCheck.url,
       instagram_url: igCheck.url,
@@ -570,11 +561,17 @@ export interface ProfileSocialUpdateInput {
   whatsapp?: unknown;
   facebook_url?: unknown;
   instagram_url?: unknown;
+  youtube_url?: unknown;
+  tiktok_url?: unknown;
+  linkedin_url?: unknown;
   empresa_nome?: unknown;
   empresa_url?: unknown;
+  bio?: unknown;
+  avatar_url?: unknown;
   cidade?: unknown;
   estado?: unknown;
   role?: unknown;
+  unlink_google?: unknown;
 }
 
 export interface ValidatedProfileUpdate {
@@ -583,11 +580,17 @@ export interface ValidatedProfileUpdate {
   whatsapp?: string;
   facebook_url?: string;
   instagram_url?: string;
+  youtube_url?: string;
+  tiktok_url?: string;
+  linkedin_url?: string;
   empresa_nome?: string;
   empresa_url?: string;
+  bio?: string;
+  avatar_url?: string;
   cidade?: string;
   estado?: string;
   role?: 'comprador' | 'vendedor' | 'revenda';
+  unlink_google?: boolean;
 }
 
 export function validateProfileUpdatePayload(
@@ -612,8 +615,6 @@ export function validateProfileUpdatePayload(
     }
   }
 
-  const effectiveRole = result.role ?? currentRole;
-
   if (input.nome !== undefined) {
     const nome = typeof input.nome === 'string' ? input.nome.trim() : '';
     if (nome.length < 3 || nome.length > 120) {
@@ -625,17 +626,10 @@ export function validateProfileUpdatePayload(
   if (input.telefone !== undefined) {
     const telefone = typeof input.telefone === 'string' ? input.telefone.trim().slice(0, 30) : '';
     const digits = telefone.replace(/\D/g, '');
-    if (effectiveRole === 'comprador') {
-      if (telefone.length > 0 && digits.length < 10) {
-        return { ok: false, error: 'Informe um telefone válido com DDD.' };
-      }
-      result.telefone = telefone;
-    } else {
-      if (digits.length < 10) {
-        return { ok: false, error: 'Informe um telefone válido com DDD.' };
-      }
-      result.telefone = telefone;
+    if (telefone.length > 0 && digits.length < 10) {
+      return { ok: false, error: 'Informe um telefone válido com DDD.' };
     }
+    result.telefone = telefone;
   }
 
   if (input.whatsapp !== undefined) {
@@ -663,6 +657,24 @@ export function validateProfileUpdatePayload(
     result.instagram_url = check.url;
   }
 
+  if (input.youtube_url !== undefined) {
+    const check = sanitizeSocialUrl(input.youtube_url, 'youtube');
+    if (!check.ok) return { ok: false, error: `YouTube: ${check.error}` };
+    result.youtube_url = check.url;
+  }
+
+  if (input.tiktok_url !== undefined) {
+    const check = sanitizeSocialUrl(input.tiktok_url, 'tiktok');
+    if (!check.ok) return { ok: false, error: `TikTok: ${check.error}` };
+    result.tiktok_url = check.url;
+  }
+
+  if (input.linkedin_url !== undefined) {
+    const check = sanitizeSocialUrl(input.linkedin_url, 'linkedin');
+    if (!check.ok) return { ok: false, error: `LinkedIn: ${check.error}` };
+    result.linkedin_url = check.url;
+  }
+
   if (input.empresa_url !== undefined) {
     const check = sanitizeSocialUrl(input.empresa_url, 'empresa');
     if (!check.ok) return { ok: false, error: `Página da Empresa: ${check.error}` };
@@ -674,6 +686,19 @@ export function validateProfileUpdatePayload(
       typeof input.empresa_nome === 'string' && input.empresa_nome.trim()
         ? input.empresa_nome.trim().slice(0, 120)
         : undefined;
+  }
+
+  if (input.bio !== undefined) {
+    result.bio =
+      typeof input.bio === 'string' && input.bio.trim()
+        ? input.bio.trim().slice(0, 280)
+        : undefined;
+  }
+
+  if (input.avatar_url !== undefined) {
+    const avatarCheck = sanitizeAvatarUrl(input.avatar_url);
+    if (!avatarCheck.ok) return { ok: false, error: avatarCheck.error };
+    result.avatar_url = avatarCheck.url;
   }
 
   if (input.cidade !== undefined) {
@@ -688,20 +713,18 @@ export function validateProfileUpdatePayload(
     result.estado = (BRAZILIAN_UFS as readonly string[]).includes(uf) ? uf : undefined;
   }
 
+  if (input.unlink_google === true) {
+    result.unlink_google = true;
+  }
+
   return { ok: true, value: result };
 }
 
 export function needsSellerOnboarding(user: UserProfile | null): boolean {
-  if (!user) return true;
-  if (user.role === 'admin') return false;
-  if (user.role === 'comprador') return true;
-  const phoneDigits = (user.whatsapp || user.telefone || '').replace(/\D/g, '');
-  if (phoneDigits.length < 10) return true;
-  if (user.role === 'revenda' && !(user.empresa_nome || '').trim()) return true;
-  return false;
+  return !user;
 }
 
-export function validateSellerActivationRequirements(profile: {
+export function validateSellerActivationRequirements(_profile: {
   role: UserRole;
   telefone?: string;
   whatsapp?: string;
@@ -709,28 +732,6 @@ export function validateSellerActivationRequirements(profile: {
   estado?: string;
   empresa_nome?: string;
 }): { ok: true } | { ok: false; error: string } {
-  if (profile.role !== 'vendedor' && profile.role !== 'revenda') {
-    return { ok: true };
-  }
-  const phoneDigits = (profile.whatsapp || profile.telefone || '').replace(/\D/g, '');
-  if (phoneDigits.length < 10) {
-    return {
-      ok: false,
-      error: 'Informe seu telefone ou WhatsApp com DDD para ativar o perfil de anunciante.',
-    };
-  }
-  if (!(profile.cidade || '').trim() || !(profile.estado || '').trim()) {
-    return {
-      ok: false,
-      error: 'Informe sua cidade e estado (UF) para ativar o perfil de anunciante.',
-    };
-  }
-  if (profile.role === 'revenda' && !(profile.empresa_nome || '').trim()) {
-    return {
-      ok: false,
-      error: 'Para contas Loja / Revenda, informe o nome da empresa.',
-    };
-  }
   return { ok: true };
 }
 
@@ -746,9 +747,11 @@ export function buildPartnerSlug(name: string, fallbackId: string): string {
 
 export function resolvePartnerStoreIdForUser(
   partners: readonly PartnerStore[],
-  user: Pick<UserProfile, 'id' | 'role'> | null
+  user: Pick<UserProfile, 'id' | 'role' | 'empresa_nome'> | null
 ): string | undefined {
-  if (!user || user.role !== 'revenda') return undefined;
+  if (!user) return undefined;
+  const hasStore = Boolean((user.empresa_nome || '').trim()) || user.role === 'revenda';
+  if (!hasStore) return undefined;
   const matched = partners.find((p) => p.owner_user_id === user.id);
   if (matched) return matched.id;
   if (user.id === 'user-revenda-1') return 'rev-1';
@@ -765,7 +768,8 @@ export function syncPartnerStoreForUser(
     (p) => p.owner_user_id === user.id || (user.id === 'user-revenda-1' && p.id === 'rev-1')
   );
 
-  if (user.role !== 'revenda' || !user.ativo) {
+  const hasStorefront = Boolean((user.empresa_nome || '').trim()) || user.role === 'revenda';
+  if (!hasStorefront || !user.ativo) {
     if (existingIdx === -1) return partners as PartnerStore[];
     return partners.map((p, idx) => (idx === existingIdx ? { ...p, ativo: false } : p));
   }
@@ -784,6 +788,7 @@ export function syncPartnerStoreForUser(
       estado: user.estado || existing.estado || 'PR',
       telefone: user.telefone || existing.telefone || '',
       whatsapp: normalizedWhatsapp || existing.whatsapp || '',
+      logo: user.avatar_url || existing.logo || '/src/assets/images/truck_actros_white_1794670547112.jpg',
       ativo: true,
     };
     return partners.map((p, idx) => (idx === existingIdx ? updated : p));

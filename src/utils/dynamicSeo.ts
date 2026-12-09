@@ -1,5 +1,11 @@
 import type { TruckItem } from '../types';
 import { buildTruckOpenGraphMeta, OG_CARD_HEIGHT, OG_CARD_WIDTH } from './openGraphCard';
+import {
+  normalizePortalSeoConfig,
+  renderVehicleSeoTemplate,
+  type PortalSeoConfig,
+  type SeoTwitterCardType,
+} from './seoConfig';
 import { escapeHtmlAttr, normalizeBaseUrl } from './seoServerMeta';
 import { findTruckBySlugOrId } from './smartShare';
 
@@ -13,9 +19,13 @@ export interface RouteSeoMetadata {
   siteName: string;
   locale: string;
   imageUrl: string;
+  imageAlt?: string;
   imageWidth: number;
   imageHeight: number;
-  twitterCard: 'summary_large_image';
+  twitterCard: SeoTwitterCardType;
+  twitterSite?: string;
+  googleSiteVerification?: string;
+  bingSiteVerification?: string;
   jsonLd: Record<string, unknown>;
 }
 
@@ -28,6 +38,7 @@ export interface ResolveRouteSeoOptions {
     heroSubtitle?: string;
     tagline?: string;
   };
+  seoConfig?: Partial<PortalSeoConfig> | null;
 }
 
 const DEFAULT_SITE_NAME = 'Caminhões à Venda';
@@ -148,9 +159,30 @@ export function resolveRouteSeoMeta(
   rawRoute: string,
   options: ResolveRouteSeoOptions = {}
 ): RouteSeoMetadata {
-  const origin = normalizeBaseUrl(options.origin || 'https://caminhoesavenda.com');
-  const siteName = (options.siteName || DEFAULT_SITE_NAME).trim() || DEFAULT_SITE_NAME;
-  const defaultImage = buildAbsoluteImageUrl(DEFAULT_OG_IMAGE_PATH, origin);
+  const hasCustomSeo = Boolean(options.seoConfig);
+  const cfg = normalizePortalSeoConfig(options.seoConfig);
+  const origin = normalizeBaseUrl(
+    cfg.canonicalBaseUrl || options.origin || 'https://caminhoesavenda.com'
+  );
+  const siteName =
+    (options.siteName || (hasCustomSeo ? cfg.siteName : DEFAULT_SITE_NAME)).trim() ||
+    DEFAULT_SITE_NAME;
+  const defaultImage = buildAbsoluteImageUrl(
+    hasCustomSeo ? cfg.defaultOgImage : DEFAULT_OG_IMAGE_PATH,
+    origin
+  );
+  const publicRobots: 'index, follow' | 'noindex, nofollow' = cfg.robotsIndexEnabled
+    ? 'index, follow'
+    : 'noindex, nofollow';
+  const sharedMeta = {
+    siteName,
+    locale: hasCustomSeo ? cfg.ogLocale : 'pt_BR',
+    imageAlt: hasCustomSeo ? cfg.ogImageAlt : undefined,
+    twitterCard: hasCustomSeo ? cfg.twitterCard : ('summary_large_image' as SeoTwitterCardType),
+    twitterSite: hasCustomSeo && cfg.twitterSite ? cfg.twitterSite : undefined,
+    googleSiteVerification: cfg.googleSiteVerification || undefined,
+    bingSiteVerification: cfg.bingSiteVerification || undefined,
+  };
 
   const normalizedInput = String(rawRoute || '/').trim() || '/';
   const [rawPathname, rawSearch = ''] = normalizedInput.split('?');
@@ -172,20 +204,35 @@ export function resolveRouteSeoMeta(
         baseUrl: origin,
         siteName,
       });
+      const vehicleTitle = hasCustomSeo
+        ? renderVehicleSeoTemplate(cfg.vehicleTitleTemplate, matchedTruck, cfg, 110)
+        : og.title;
+      const vehicleDesc = hasCustomSeo
+        ? renderVehicleSeoTemplate(cfg.vehicleDescriptionTemplate, matchedTruck, cfg, 160)
+        : clampSeoText(og.description, 160);
+      const vehicleJsonLd =
+        !hasCustomSeo || cfg.includeVehicleJsonLd
+          ? og.jsonLd
+          : {
+              '@context': 'https://schema.org',
+              '@type': 'WebPage',
+              name: vehicleTitle,
+              description: vehicleDesc,
+              url: og.url,
+            };
       return {
         path: pathname,
-        title: og.title,
-        description: clampSeoText(og.description, 160),
+        title: vehicleTitle,
+        description: vehicleDesc,
         canonicalUrl: og.url,
-        robots: 'index, follow',
-        ogType: 'product',
-        siteName,
-        locale: 'pt_BR',
+        robots: publicRobots,
+        ogType: hasCustomSeo ? cfg.vehicleOgType : 'product',
+        ...sharedMeta,
         imageUrl: buildAbsoluteImageUrl(og.imageUrl, origin),
+        imageAlt: `${matchedTruck.titulo} — ${matchedTruck.cidade}/${matchedTruck.estado} | ${siteName}`,
         imageWidth: og.imageWidth,
         imageHeight: og.imageHeight,
-        twitterCard: 'summary_large_image',
-        jsonLd: og.jsonLd,
+        jsonLd: vehicleJsonLd,
       };
     }
 
@@ -248,14 +295,12 @@ export function resolveRouteSeoMeta(
       title: dynamicTitle,
       description: dynamicDescription,
       canonicalUrl,
-      robots: 'index, follow',
+      robots: publicRobots,
       ogType: 'website',
-      siteName,
-      locale: 'pt_BR',
+      ...sharedMeta,
       imageUrl: defaultImage,
       imageWidth: OG_CARD_WIDTH,
       imageHeight: OG_CARD_HEIGHT,
-      twitterCard: 'summary_large_image',
       jsonLd: {
         '@context': 'https://schema.org',
         '@type': 'CollectionPage',
@@ -560,6 +605,10 @@ export function resolveRouteSeoMeta(
       title: 'Gestão de Revendas Parceiras',
       description: 'Gerencie revendas parceiras e lojas cadastradas no diretório do portal.',
     },
+    '/admin/seo': {
+      title: 'SEO, OpenGraph & Sitemap Dinâmico',
+      description: 'Configure meta tags OpenGraph, templates de anúncios para o Google, Schema.org e sitemap.xml dinâmico do portal.',
+    },
   };
 
   const privateEntry = PRIVATE_ROUTE_TITLES[pathname];
@@ -593,12 +642,16 @@ export function resolveRouteSeoMeta(
   // 10. Home / Fallback (/)
   const subtitle =
     options.siteSettings?.brandSubtitle?.trim() || 'Portal de Anúncios de Veículos Pesados';
-  const homeTitle = clampSeoText(`${siteName} | ${subtitle}`, 70);
-  const homeDesc = clampSeoText(
-    options.siteSettings?.heroSubtitle?.trim() ||
-      'Portal de anúncios de caminhões, carretas, implementos, máquinas pesadas e peças publicados por terceiros e parceiros em todo o Brasil.',
-    160
-  );
+  const homeTitle = hasCustomSeo
+    ? clampSeoText(cfg.homeTitle, 70)
+    : clampSeoText(`${siteName} | ${subtitle}`, 70);
+  const homeDesc = hasCustomSeo
+    ? clampSeoText(cfg.homeDescription, 160)
+    : clampSeoText(
+        options.siteSettings?.heroSubtitle?.trim() ||
+          'Portal de anúncios de caminhões, carretas, implementos, máquinas pesadas e peças publicados por terceiros e parceiros em todo o Brasil.',
+        160
+      );
   const homeCanonical = `${origin}/`;
 
   return {
@@ -606,14 +659,12 @@ export function resolveRouteSeoMeta(
     title: homeTitle,
     description: homeDesc,
     canonicalUrl: homeCanonical,
-    robots: 'index, follow',
+    robots: publicRobots,
     ogType: 'website',
-    siteName,
-    locale: 'pt_BR',
+    ...sharedMeta,
     imageUrl: defaultImage,
     imageWidth: OG_CARD_WIDTH,
     imageHeight: OG_CARD_HEIGHT,
-    twitterCard: 'summary_large_image',
     jsonLd: {
       '@context': 'https://schema.org',
       '@type': 'WebSite',
@@ -658,12 +709,24 @@ export function applyDynamicSeoMeta(meta: RouteSeoMetadata): void {
   upsertMeta('property', 'og:description', meta.description);
   upsertMeta('property', 'og:url', meta.canonicalUrl);
   upsertMeta('property', 'og:image', meta.imageUrl);
+  if (meta.imageAlt) {
+    upsertMeta('property', 'og:image:alt', meta.imageAlt);
+  }
   upsertMeta('property', 'og:image:width', String(meta.imageWidth));
   upsertMeta('property', 'og:image:height', String(meta.imageHeight));
   upsertMeta('name', 'twitter:card', meta.twitterCard);
+  if (meta.twitterSite) {
+    upsertMeta('name', 'twitter:site', meta.twitterSite);
+  }
   upsertMeta('name', 'twitter:title', meta.title);
   upsertMeta('name', 'twitter:description', meta.description);
   upsertMeta('name', 'twitter:image', meta.imageUrl);
+  if (meta.googleSiteVerification) {
+    upsertMeta('name', 'google-site-verification', meta.googleSiteVerification);
+  }
+  if (meta.bingSiteVerification) {
+    upsertMeta('name', 'msvalidate.01', meta.bingSiteVerification);
+  }
 
   let canonicalEl = document.head.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
   if (!canonicalEl) {
@@ -752,10 +815,22 @@ export function injectRouteSeoIntoHtml(
   next = replaceOrInsertHeadMeta(next, 'property', 'og:description', meta.description);
   next = replaceOrInsertHeadMeta(next, 'property', 'og:url', meta.canonicalUrl);
   next = replaceOrInsertHeadMeta(next, 'property', 'og:image', meta.imageUrl);
+  if (meta.imageAlt) {
+    next = replaceOrInsertHeadMeta(next, 'property', 'og:image:alt', meta.imageAlt);
+  }
   next = replaceOrInsertHeadMeta(next, 'name', 'twitter:card', meta.twitterCard);
+  if (meta.twitterSite) {
+    next = replaceOrInsertHeadMeta(next, 'name', 'twitter:site', meta.twitterSite);
+  }
   next = replaceOrInsertHeadMeta(next, 'name', 'twitter:title', meta.title);
   next = replaceOrInsertHeadMeta(next, 'name', 'twitter:description', meta.description);
   next = replaceOrInsertHeadMeta(next, 'name', 'twitter:image', meta.imageUrl);
+  if (meta.googleSiteVerification) {
+    next = replaceOrInsertHeadMeta(next, 'name', 'google-site-verification', meta.googleSiteVerification);
+  }
+  if (meta.bingSiteVerification) {
+    next = replaceOrInsertHeadMeta(next, 'name', 'msvalidate.01', meta.bingSiteVerification);
+  }
   next = replaceOrInsertCanonical(next, meta.canonicalUrl);
   next = replaceOrInsertJsonLd(next, meta.jsonLd);
 

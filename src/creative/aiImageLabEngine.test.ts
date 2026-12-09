@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildCleanStudioPhotoPrompt,
   buildDefaultArtProposal,
   ensureDistinctProposals,
   parseValidatedImageDataUrl,
   sanitizeArtProposal,
+  sanitizeImageAspectRatio,
   sanitizePhotoDiagnosis,
   sanitizeVehicleContext,
 } from './aiImageLabEngine';
@@ -130,4 +132,30 @@ test('buildToneLut produces valid 256-byte LUT and computeSmartCropRect respects
   const defaultProp = buildDefaultArtProposal({ titulo: 'Volvo FH 540' }, 'swiss_dossier');
   assert.equal(defaultProp.archetype, 'swiss_dossier');
   assert.equal(resolveRoutePrefetchKey('/painel/estudio-ia'), 'panel-estudio-ia');
+});
+
+test('buildCleanStudioPhotoPrompt includes plate/logo removal and scene instructions safely', () => {
+  const ctx = sanitizeVehicleContext({
+    titulo: 'Scania R450 6x2',
+    marca: 'Scania',
+    modelo: 'R450',
+    ano: '2021',
+    tracao: '6x2',
+  });
+  const prompt = buildCleanStudioPhotoPrompt({
+    vehicle: ctx,
+    presetId: 'neutral_yard',
+    removePlates: true,
+    removeLogos: true,
+    customInstruction: 'Manter faróis acesos',
+  });
+
+  assert.match(prompt, /Scania R450/);
+  assert.match(prompt, /placa de identificação veicular/i);
+  assert.match(prompt, /logomarcas de terceiros/i);
+  assert.match(prompt, /pátio externo neutro/i);
+  assert.match(prompt, /Manter faróis acesos/);
+
+  assert.equal(sanitizeImageAspectRatio('4:5'), '4:5');
+  assert.equal(sanitizeImageAspectRatio('invalid-ratio', '16:9'), '16:9');
 });
