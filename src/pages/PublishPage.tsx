@@ -17,12 +17,13 @@ import {
 } from 'lucide-react';
 import {
   Icon3DCaminhoes,
+  Icon3DCarretas,
   Icon3DImplementos,
   Icon3DMaquinas,
+  Icon3DAgricola,
   Icon3DOnibus,
   Icon3DPecas,
   Icon3DUtilitarios,
-  Icon3DAcessorios,
 } from '../components/Icons3D';
 import { CategoriaVeiculo } from '../types';
 import {
@@ -53,6 +54,7 @@ import {
 import { FacebookAdExtractor } from '../components/FacebookAdExtractor';
 import type { ExtractedFacebookAd } from '../utils/facebookAdExtractor';
 import { estimateHeavyVehicleFipe, isBelowFipeDeal } from '../utils/fipeLookup';
+import { resolvePartnerStoreIdForUser } from '../utils/accessControl';
 
 const PhotoBlurEditor = lazy(() =>
   import('../components/PhotoBlurEditor').then((m) => ({ default: m.PhotoBlurEditor }))
@@ -66,10 +68,8 @@ interface AdPhotoDraft {
   principal: boolean;
 }
 
-const DEFAULT_SAMPLE_PHOTO = '/src/assets/images/truck_actros_white_1794670547112.jpg';
-
 export const PublishPage: React.FC = () => {
-  const { currentUser, addTruck, showToast, navigate } = useApp();
+  const { currentUser, partners, addTruck, showToast, navigate } = useApp();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [perfil, setPerfil] = useState<CategoriaVeiculo>('caminhoes');
@@ -323,16 +323,8 @@ export const PublishPage: React.FC = () => {
       ? 'border-emerald-500 ring-1 ring-emerald-500/25 dark:border-emerald-400/75 dark:ring-emerald-400/25'
       : 'border-slate-300 dark:border-blue-500/30';
 
-  // Real photos & privacy blur state (no AI photo generation)
-  const [photos, setPhotos] = useState<AdPhotoDraft[]>([
-    {
-      id: 'photo-1',
-      originalUrl: DEFAULT_SAMPLE_PHOTO,
-      displayUrl: DEFAULT_SAMPLE_PHOTO,
-      regions: [],
-      principal: true,
-    },
-  ]);
+  // Real photos & privacy blur state (requires user-uploaded photos; never submits demo stock photo)
+  const [photos, setPhotos] = useState<AdPhotoDraft[]>([]);
   const [editingPhotoId, setEditingPhotoId] = useState<string | null>(null);
 
   const editingPhoto = photos.find((p) => p.id === editingPhotoId) || null;
@@ -343,7 +335,7 @@ export const PublishPage: React.FC = () => {
 
     const maxAllowed = 8;
     const availableSlots = Math.max(0, maxAllowed - photos.length);
-    const filesToRead = Array.from(files).slice(0, availableSlots || maxAllowed);
+    const filesToRead = Array.from(files).slice(0, availableSlots);
 
     if (filesToRead.length === 0) {
       showToast('Limite máximo de 8 fotos por anúncio atingido.', 'warning');
@@ -370,10 +362,7 @@ export const PublishPage: React.FC = () => {
       }
 
       setPhotos((prev) => {
-        // Replace initial sample photo when user uploads their first real photo(s)
-        const onlySample = prev.length === 1 && prev[0].originalUrl === DEFAULT_SAMPLE_PHOTO && prev[0].regions.length === 0;
-        const base = onlySample ? [] : prev;
-        const combined = [...base, ...valid].slice(0, maxAllowed);
+        const combined = [...prev, ...valid].slice(0, maxAllowed);
         if (!combined.some((p) => p.principal) && combined.length > 0) {
           combined[0] = { ...combined[0], principal: true };
         }
@@ -391,10 +380,6 @@ export const PublishPage: React.FC = () => {
 
   const handleRemovePhoto = (id: string) => {
     setPhotos((prev) => {
-      if (prev.length <= 1) {
-        showToast('Mantenha ao menos 1 foto no anúncio.', 'warning');
-        return prev;
-      }
       const next = prev.filter((p) => p.id !== id);
       if (!next.some((p) => p.principal) && next.length > 0) {
         next[0] = { ...next[0], principal: true };
@@ -459,7 +444,13 @@ export const PublishPage: React.FC = () => {
       return;
     }
     setIsGeneratingAI(true);
-    const prompt = `${marca} ${modelo}, ano ${anoFabricacao}, ${quilometragem} km, preço R$ ${preco}, tração ${tracao}, câmbio ${cambio}`;
+    const usageHint =
+      perfil === 'maquinas' || perfil === 'agricola'
+        ? `${quilometragem} horas trabalhadas`
+        : perfil === 'pecas'
+          ? 'peça/componente'
+          : `${quilometragem} km`;
+    const prompt = `${marca} ${modelo}, ano ${anoFabricacao}, ${usageHint}, preço R$ ${preco}, tração ${tracao}, câmbio ${cambio}`;
     const result = await generateTruckDescription(prompt);
     setDescricao(result);
     setIsGeneratingAI(false);
@@ -468,12 +459,16 @@ export const PublishPage: React.FC = () => {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!marca || !modelo || !whatsapp || !cidade) {
+    if (!marca.trim() || !modelo.trim() || !whatsapp.trim() || !cidade.trim()) {
       showToast('Preencha todos os campos obrigatórios.', 'error');
       return;
     }
+    if (!Number.isFinite(Number(preco)) || Number(preco) <= 0) {
+      showToast('Informe um preço válido maior que zero.', 'error');
+      return;
+    }
     if (photos.length === 0) {
-      showToast('Adicione pelo menos uma foto real do veículo.', 'error');
+      showToast('Envie pelo menos 1 foto real do veículo ou equipamento.', 'error');
       return;
     }
 
@@ -483,9 +478,11 @@ export const PublishPage: React.FC = () => {
     ];
 
     const numericFipe = Number(precoFipe) || undefined;
+    const revendaId = resolvePartnerStoreIdForUser(partners, currentUser);
     const titulo = `${marca} ${modelo} ${carroceria} ${anoFabricacao}`;
     addTruck({
       user_id: currentUser?.id || 'user-vendedor-1',
+      ...(revendaId ? { revenda_id: revendaId } : {}),
       titulo,
       marca,
       modelo,
@@ -649,12 +646,12 @@ export const PublishPage: React.FC = () => {
               {(
                 [
                   { id: 'caminhoes', label: 'Caminhões', icon: Icon3DCaminhoes },
-                  { id: 'carretas', label: 'Carretas', icon: Icon3DImplementos },
-                  { id: 'implementos', label: 'Implementos', icon: Icon3DAcessorios },
+                  { id: 'carretas', label: 'Carretas', icon: Icon3DCarretas },
+                  { id: 'implementos', label: 'Implementos', icon: Icon3DImplementos },
                   { id: 'onibus', label: 'Ônibus', icon: Icon3DOnibus },
                   { id: 'utilitarios', label: 'Utilitários / Vans', icon: Icon3DUtilitarios },
                   { id: 'maquinas', label: 'Máquinas Pesadas', icon: Icon3DMaquinas },
-                  { id: 'agricola', label: 'Agrícola / Tratores', icon: Icon3DMaquinas },
+                  { id: 'agricola', label: 'Agrícola / Tratores', icon: Icon3DAgricola },
                   { id: 'pecas', label: 'Peças / Acessórios', icon: Icon3DPecas },
                 ] as const
               ).map((item) => {
@@ -877,7 +874,11 @@ export const PublishPage: React.FC = () => {
             </div>
             <div className="space-y-1.5">
               <label htmlFor="pub-km" className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                Quilometragem (km)
+                {perfil === 'maquinas' || perfil === 'agricola'
+                  ? 'Horímetro (horas trabalhadas)'
+                  : perfil === 'pecas'
+                    ? 'Uso / Horas (opcional)'
+                    : 'Quilometragem (km)'}
               </label>
               <input
                 id="pub-km"
@@ -1150,6 +1151,23 @@ export const PublishPage: React.FC = () => {
               </div>
             </div>
 
+            {photos.length === 0 ? (
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="w-full rounded-2xl border-2 border-dashed border-slate-300 dark:border-blue-500/35 bg-white/70 dark:bg-[#0b162f]/70 hover:border-[#1877f2] dark:hover:border-[#38bdf8] p-8 flex flex-col items-center justify-center text-center gap-2 transition cursor-pointer"
+              >
+                <div className="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-500/15 text-[#1877f2] dark:text-[#38bdf8] flex items-center justify-center">
+                  <Upload className="w-6 h-6" />
+                </div>
+                <div className="text-sm font-extrabold text-slate-900 dark:text-white">
+                  Clique aqui para enviar fotos reais (obrigatório)
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md">
+                  Envie de 1 a 8 fotos em JPG, PNG ou WebP. Você poderá escolher a foto de capa e desfocar placas antes de enviar.
+                </p>
+              </button>
+            ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {photos.map((photo, index) => (
                 <div
@@ -1219,22 +1237,21 @@ export const PublishPage: React.FC = () => {
                         </button>
                       )}
 
-                      {photos.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => handleRemovePhoto(photo.id)}
-                          aria-label={`Remover foto ${index + 1}`}
-                          title="Remover foto"
-                          className="p-2 rounded-xl bg-red-50 dark:bg-red-500/15 hover:bg-red-100 dark:hover:bg-red-500/25 border border-red-200 dark:border-red-500/30 text-red-600 dark:text-red-400 cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleRemovePhoto(photo.id)}
+                        aria-label={`Remover foto ${index + 1}`}
+                        title="Remover foto"
+                        className="p-2 rounded-xl bg-red-50 dark:bg-red-500/15 hover:bg-red-100 dark:hover:bg-red-500/25 border border-red-200 dark:border-red-500/30 text-red-600 dark:text-red-400 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     </div>
                   </div>
                 </div>
               ))}
             </div>
+            )}
           </div>
 
           {/* Descrição */}

@@ -544,6 +544,10 @@ export function resolveRouteSeoMeta(
       title: 'Carta de Avaliação para Bancos',
       description: 'Gere minutas comerciais de avaliação em PDF para uso de referência pelo avaliador responsável.',
     },
+    '/admin/pdfs': {
+      title: 'Central de Documentos PDF',
+      description: 'Todos os geradores de PDF do portal em um só lugar: fichas técnicas, catálogo, carta bancária, recibo, contrato, proposta B2B e IA.',
+    },
     '/admin/guia-video': {
       title: 'Guia Técnico de Vídeo Vertical',
       description: 'Boas práticas de gravação e enquadramento para vídeos automotivos no portal.',

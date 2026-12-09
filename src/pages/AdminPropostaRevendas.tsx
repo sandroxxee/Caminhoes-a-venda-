@@ -1,7 +1,4 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import html2canvas from 'html2canvas';
-import { jsPDF } from 'jspdf';
-import QRCode from 'qrcode';
 import { useApp } from '../context/AppContext';
 import {
   ArrowLeft,
@@ -34,6 +31,7 @@ import {
 import { type BillingCycle } from '../utils/pixCheckout';
 import { formatCurrencyBRL, formatDateBR } from '../utils/bankValuation';
 import { generateDealerCommercialProposalPdf } from '../utils/dealerCommercialProposalPdf';
+import { generateDynamicDealerProposalPdf } from '../utils/dealerDynamicProposalPdf';
 import {
   buildDealerProposalWhatsAppUrl,
   buildProposalWhatsAppPitch,
@@ -128,6 +126,7 @@ export const AdminPropostaRevendas: React.FC = () => {
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string>('');
   const [generatingCanvasPdf, setGeneratingCanvasPdf] = useState(false);
   const [generatingDossierPdf, setGeneratingDossierPdf] = useState(false);
+  const [generatingDynamicPdf, setGeneratingDynamicPdf] = useState(false);
   const [copiedPitch, setCopiedPitch] = useState(false);
 
   // Generate QR code pointing either to the consultant's WhatsApp (if filled) or the portal's plans page
@@ -141,11 +140,14 @@ export const AdminPropostaRevendas: React.FC = () => {
       : `${typeof window !== 'undefined' ? window.location.origin : 'https://caminhoesavenda.com.br'}/planos`;
 
     let cancelled = false;
-    QRCode.toDataURL(qrTargetUrl, {
-      width: 220,
-      margin: 1,
-      color: { dark: '#040a18', light: '#ffffff' },
-    })
+    void import('qrcode')
+      .then(({ default: QRCode }) =>
+        QRCode.toDataURL(qrTargetUrl, {
+          width: 220,
+          margin: 1,
+          color: { dark: '#040a18', light: '#ffffff' },
+        })
+      )
       .then((url) => {
         if (!cancelled) setQrCodeDataUrl(url);
       })
@@ -429,6 +431,11 @@ export const AdminPropostaRevendas: React.FC = () => {
       );
       const targets = pageElements.length > 0 ? pageElements : [element];
 
+      const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
+        import('html2canvas'),
+        import('jspdf'),
+      ]);
+
       const pdf = new jsPDF({
         orientation: 'portrait',
         unit: 'mm',
@@ -509,6 +516,59 @@ export const AdminPropostaRevendas: React.FC = () => {
       showToast('Não foi possível gerar o dossiê de 3 páginas.', 'error');
     } finally {
       setGeneratingDossierPdf(false);
+    }
+  };
+
+  const handleDownloadDynamicProposalPdf = async () => {
+    setGeneratingDynamicPdf(true);
+    try {
+      const { filename, data } = await generateDynamicDealerProposalPdf(
+        {
+          protocolo: form.protocolo,
+          dataEmissao: form.dataEmissao,
+          validadeDias: form.validadeDias,
+          revendaNome: form.revendaNome,
+          revendaCnpj: form.revendaCnpj,
+          responsavelNome: form.responsavelNome,
+          cidadeUf: form.cidadeUf,
+          revendaWhatsapp: form.revendaWhatsapp,
+          revendaLogoUrl: form.revendaLogoUrl,
+          estoqueEstimado: form.estoqueEstimado,
+          planoRecomendadoId: form.planoRecomendadoId,
+          billingCycle: form.billingCycle,
+          extraDiscountPct: form.extraDiscountPct,
+          trialDays: form.trialDays,
+          condicaoEspecial: form.condicaoEspecial,
+          observacaoCotas: form.observacaoCotas,
+          consultorNome: form.consultorNome,
+          consultorWhatsapp: form.consultorWhatsapp,
+          consultorEmail: form.consultorEmail,
+          modules: {
+            destaqueVitrineBlindada: form.destaqueVitrineBlindada,
+            destaqueEstoqueFipeIa: form.destaqueEstoqueFipeIa,
+            destaqueEstudioIa: form.destaqueEstudioIa,
+            destaqueFeiraoVip: form.destaqueFeiraoVip,
+            destaqueCentralMulticanal: form.destaqueCentralMulticanal,
+            destaqueLaudoXml: form.destaqueLaudoXml,
+            destaqueChatOpenGraph: form.destaqueChatOpenGraph,
+            destaqueAnalytics: form.destaqueAnalytics,
+          },
+          siteContact: {
+            phone: siteSettings.phone,
+            email: siteSettings.email,
+          },
+        },
+        planos
+      );
+      showToast(
+        `PDF Dinâmico (${filename}) gerado para ${data.revendaNome} — ${data.selectedPlan.nome}!`,
+        'success'
+      );
+    } catch (err) {
+      console.error('Erro ao gerar PDF dinâmico da revenda:', err);
+      showToast('Não foi possível gerar o PDF dinâmico. Tente novamente.', 'error');
+    } finally {
+      setGeneratingDynamicPdf(false);
     }
   };
 
@@ -1098,6 +1158,25 @@ export const AdminPropostaRevendas: React.FC = () => {
 
             <button
               type="button"
+              data-testid="download-dynamic-proposal-pdf-btn"
+              onClick={handleDownloadDynamicProposalPdf}
+              disabled={generatingDynamicPdf}
+              className="w-full py-3 px-4 rounded-2xl bg-[#1877f2] hover:bg-[#1d4ed8] disabled:opacity-60 text-white text-xs font-black shadow-md flex items-center justify-center gap-2 transition cursor-pointer"
+            >
+              {generatingDynamicPdf ? (
+                <RefreshCw className="w-4 h-4 animate-spin" />
+              ) : (
+                <Sparkles className="w-4 h-4" />
+              )}
+              <span>
+                {generatingDynamicPdf
+                  ? 'Gerando PDF Dinâmico...'
+                  : 'Exportar PDF Dinâmico (Revenda + Plano)'}
+              </span>
+            </button>
+
+            <button
+              type="button"
               data-testid="download-vector-3page-proposal-btn"
               onClick={handleDownloadFull3PageDossier}
               disabled={generatingDossierPdf}
@@ -1263,16 +1342,16 @@ export const AdminPropostaRevendas: React.FC = () => {
                           : 'REVENDAS & CONCESSIONÁRIAS DE PESADOS'}
                       </div>
                       <div className="text-[13.5px] font-black text-white leading-snug">
-                        Vitrine Blindada + Estúdio IA + Central Multicanal + Mesa Bancária para Pátios de até{' '}
+                        Vitrine Blindada + Estúdio de Artes + Central Multicanal + Mesa Bancária para Pátios de até{' '}
                         {recommendedPlan?.limite_anuncios || 50} Veículos
                       </div>
                       <p className="text-[10px] text-slate-300 leading-snug">
-                        Enquanto classificados tradicionais exibem anúncios de concorrentes dentro da página do seu caminhão, o portal blinda o estoque da sua loja, gera criativos 2x Retina e vídeos MP4 30fps, distribui em 23 canais, capta leads LGPD (crédito, seguro e laudo) e emite documentos A4 em PDF.
+                        Enquanto classificados tradicionais exibem anúncios de concorrentes dentro da página do seu caminhão, o portal blinda o estoque da sua loja, gera criativos prontos (Feed/Stories), distribui em 23 canais, capta leads LGPD (crédito, seguro e laudo) e emite documentos A4 em PDF.
                       </p>
                     </div>
                     <div className="bg-white/10 border border-amber-400/50 rounded-xl px-3.5 py-2 text-center shrink-0 min-w-[156px]">
                       <div className="text-[8.5px] font-extrabold uppercase text-amber-300">
-                        CUSTO POR VAGA ({recommendedPlan?.activePricing.effectiveSlotCount || form.estoqueEstimado} UN.)
+                        CUSTO / VEÍCULO ({recommendedPlan?.activePricing.effectiveSlotCount || form.estoqueEstimado} NO PÁTIO)
                       </div>
                       <div className="text-lg font-black text-[#4ade80] tabular-nums">
                         {costPerTruckSlot > 0 ? `${formatCurrencyBRL(costPerTruckSlot)}/mês` : 'Gratuito'}
@@ -1298,9 +1377,9 @@ export const AdminPropostaRevendas: React.FC = () => {
                       <div className="text-[8.5px] text-slate-600">Vitrine blindada + fila de leads</div>
                     </div>
                     <div className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
-                      <div className="text-[8px] font-black uppercase text-slate-500">DISTRIBUIÇÃO &amp; IA</div>
-                      <div className="text-xs font-black text-[#040a18] mt-0.5">23 Canais + MP4</div>
-                      <div className="text-[8.5px] text-slate-600">Artes 2x Retina, Feirão 2×2 e Vídeo</div>
+                      <div className="text-[8px] font-black uppercase text-slate-500">DISTRIBUIÇÃO &amp; ARTES</div>
+                      <div className="text-xs font-black text-[#040a18] mt-0.5">23 Canais + Kits</div>
+                      <div className="text-[8.5px] text-slate-600">Artes Feed/Stories e Feirão 2×2</div>
                     </div>
                     <div className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
                       <div className="text-[8px] font-black uppercase text-slate-500">MESA DE FECHAMENTO</div>

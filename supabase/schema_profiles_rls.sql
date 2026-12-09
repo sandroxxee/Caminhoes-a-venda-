@@ -112,30 +112,35 @@ where ativo = true
 
 grant select on public.public_seller_profiles to anon, authenticated;
 
--- 5. Tabela completa de Anúncios de Veículos Pesados (pronta para ligar no Go-Live)
+-- 5. Tabela completa de Anúncios de Veículos Pesados (alinhada a schema_anuncios.sql)
+-- Nota: se já tiver executado schema_anuncios.sql (user_id TEXT), o CREATE IF NOT EXISTS mantém a tabela existente
+-- e os ALTER TABLE abaixo garantem que todas as colunas e restrições permaneçam compatíveis.
 create table if not exists public.anuncios (
   id text primary key,
   user_id uuid not null references public.profiles(id) on delete cascade,
   revenda_id text,
   titulo text not null check (char_length(titulo) between 3 and 180),
   perfil text not null default 'caminhoes',
-  marca text not null,
-  modelo text not null,
+  categoria text default 'caminhoes',
+  marca text not null default '',
+  modelo text not null default '',
   ano_fabricacao integer not null check (ano_fabricacao between 1950 and 2035),
   ano_modelo integer not null check (ano_modelo between 1950 and 2035),
   preco numeric(14,2) not null check (preco >= 0),
   preco_fipe numeric(14,2),
   quilometragem integer not null default 0 check (quilometragem >= 0),
-  combustivel text default 'Diesel S10',
-  cambio text default 'Automático',
-  tracao text default '6x2',
+  combustivel text,
+  cambio text,
+  tracao text,
+  motor text,
   carroceria text,
   cor text,
-  cidade text not null,
-  estado char(2) not null,
+  cidade text not null default '',
+  estado char(2) not null default 'SP',
   descricao text not null default '',
-  whatsapp text not null,
-  status_publicacao text not null default 'pendente' check (status_publicacao in ('pendente', 'aprovado', 'reprovado')),
+  whatsapp text not null default '',
+  status text not null default 'pendente',
+  status_publicacao text not null default 'pendente' check (status_publicacao in ('rascunho', 'pendente', 'aprovado', 'reprovado', 'arquivado')),
   motivo_reprovacao text,
   status_negociacao text not null default 'disponivel' check (status_negociacao in ('disponivel', 'reservado', 'em_negociacao', 'vendido')),
   vendido boolean not null default false,
@@ -143,11 +148,27 @@ create table if not exists public.anuncios (
   destaque boolean not null default false,
   verificado boolean not null default false,
   abaixo_fipe boolean not null default false,
+  imagem_principal text,
+  galeria_imagens jsonb not null default '[]'::jsonb,
   views integer not null default 0,
   cliques_whatsapp integer not null default 0,
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  published_at timestamptz
 );
+
+alter table public.anuncios add column if not exists categoria text default 'caminhoes';
+alter table public.anuncios add column if not exists motor text;
+alter table public.anuncios add column if not exists status text not null default 'pendente';
+alter table public.anuncios add column if not exists imagem_principal text;
+alter table public.anuncios add column if not exists galeria_imagens jsonb not null default '[]'::jsonb;
+alter table public.anuncios add column if not exists published_at timestamptz;
+alter table public.anuncios drop constraint if exists anuncios_status_publicacao_check;
+alter table public.anuncios add constraint anuncios_status_publicacao_check
+  check (status_publicacao in ('rascunho', 'pendente', 'aprovado', 'reprovado', 'arquivado'));
+alter table public.anuncios drop constraint if exists anuncios_status_negociacao_check;
+alter table public.anuncios add constraint anuncios_status_negociacao_check
+  check (status_negociacao in ('disponivel', 'reservado', 'em_negociacao', 'vendido'));
 
 create index if not exists idx_anuncios_public_busca
   on public.anuncios (status_publicacao, vendido, perfil, estado, preco);

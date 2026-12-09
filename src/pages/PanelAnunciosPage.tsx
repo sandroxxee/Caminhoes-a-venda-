@@ -6,6 +6,7 @@ import { SalesContractModal } from '../components/SalesContractModal';
 import { FinancingSimulatorModal } from '../components/FinancingSimulatorModal';
 import { EditTruckModal } from '../components/EditTruckModal';
 import { TruckDatasheetModal } from '../components/TruckDatasheetModal';
+import { CommercialInspectionModal } from '../components/CommercialInspectionModal';
 import {
   canAccessAdsManagementPanel,
   buildLoginRedirectUrl,
@@ -27,6 +28,7 @@ import {
   Edit3,
   BookmarkCheck,
   Sparkles,
+  ClipboardCheck,
 } from 'lucide-react';
 
 export const PanelAnunciosPage: React.FC = () => {
@@ -34,6 +36,7 @@ export const PanelAnunciosPage: React.FC = () => {
     currentUser,
     userRole,
     trucks,
+    partners,
     siteSettings,
     showToast,
     updateTruck,
@@ -48,6 +51,7 @@ export const PanelAnunciosPage: React.FC = () => {
   const [financingTruck, setFinancingTruck] = useState<TruckItem | null>(null);
   const [editingTruck, setEditingTruck] = useState<TruckItem | null>(null);
   const [datasheetTruck, setDatasheetTruck] = useState<TruckItem | null>(null);
+  const [inspectionTruck, setInspectionTruck] = useState<TruckItem | null>(null);
 
   const hasRevendaAccess = canAccessAdsManagementPanel(currentUser, userRole);
 
@@ -134,20 +138,26 @@ export const PanelAnunciosPage: React.FC = () => {
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4">
-          {filtered.map((truck) => {
+          {filtered.map((truck, idx) => {
             const img =
               truck.imagens?.[0]?.image_url ||
               '/src/assets/images/truck_actros_white_1794670547112.jpg';
+            const isTopRow = idx < 3;
             return (
               <div
                 key={truck.id}
-                className="truck-row-perf bg-white dark:bg-[#0b162f] p-5 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm flex flex-col lg:flex-row items-start lg:items-center justify-between gap-5"
+                className={`${
+                  isTopRow ? 'card-perf' : 'cv-auto cv-auto-row truck-row-perf'
+                } bg-white dark:bg-[#0b162f] p-5 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm flex flex-col lg:flex-row items-start lg:items-center justify-between gap-5`}
               >
                 <div className="flex items-center gap-4 w-full lg:w-auto">
                   <OptimizedImage
                     src={img}
                     alt={truck.titulo}
                     variant="thumb"
+                    priority={isTopRow}
+                    nativeLazy
+                    useCvAuto={!isTopRow}
                     wrapperClassName="w-24 h-20 rounded-2xl shrink-0"
                     className="w-full h-full object-cover"
                   />
@@ -231,6 +241,18 @@ export const PanelAnunciosPage: React.FC = () => {
                     <FileText className="w-3.5 h-3.5" />
                     <span>Ficha PDF</span>
                   </button>
+
+                  {canIssueSalesDocuments && (
+                    <button
+                      type="button"
+                      data-testid={`panel-anuncio-laudo-inspecao-${truck.id}`}
+                      onClick={() => setInspectionTruck(truck)}
+                      className="px-3 py-2 rounded-xl text-xs font-extrabold bg-teal-50 dark:bg-teal-500/20 hover:bg-teal-100 dark:hover:bg-teal-500/30 border border-teal-200 dark:border-teal-400/40 text-teal-800 dark:text-teal-200 inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                    >
+                      <ClipboardCheck className="w-3.5 h-3.5" />
+                      <span>Dossiê Visual</span>
+                    </button>
+                  )}
 
                   {canIssueSalesDocuments && (
                     <>
@@ -385,13 +407,29 @@ export const PanelAnunciosPage: React.FC = () => {
         <TruckDatasheetModal
           truck={datasheetTruck}
           siteSettings={siteSettings}
-          defaultSellerName={currentUser?.empresa_nome || currentUser?.nome}
-          defaultSellerPhone={currentUser?.whatsapp || currentUser?.telefone}
+          partnerStore={
+            datasheetTruck.revenda_id
+              ? partners.find((p) => p.id === datasheetTruck.revenda_id) || null
+              : null
+          }
+          sellerProfile={currentUser}
           onClose={() => setDatasheetTruck(null)}
           onSuccess={(filename) => {
             showToast(`Ficha Técnica (${filename}) baixada em PDF!`, 'success');
           }}
           onError={(msg) => showToast(msg, 'error')}
+        />
+      )}
+
+      {canIssueSalesDocuments && inspectionTruck && (
+        <CommercialInspectionModal
+          truck={inspectionTruck}
+          currentUser={currentUser}
+          userRole={userRole}
+          sellerProfile={currentUser}
+          isVipPro={userRole === 'revenda'}
+          onClose={() => setInspectionTruck(null)}
+          onNotify={(msg, type = 'info') => showToast(msg, type)}
         />
       )}
     </div>

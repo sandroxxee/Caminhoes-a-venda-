@@ -10,11 +10,11 @@ import {
 } from './geminiPoolConnectivity';
 import { loadGeminiAccountsFromEnv, VideoAccountPool } from './videoAccountPool';
 
-test('GEMINI_POOL_ENDPOINTS covers every /api/gemini/* endpoint configured in server.ts', () => {
+test('GEMINI_POOL_ENDPOINTS covers every /api/gemini/* endpoint configured in server.ts and vice versa', () => {
   const serverSource = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
   const declaredRoutes = extractDeclaredGeminiEndpointsFromServerSource(serverSource);
 
-  assert.ok(declaredRoutes.length >= 12, 'Expected server.ts to declare at least 12 Gemini endpoints');
+  assert.ok(declaredRoutes.length >= 18, 'Expected server.ts to declare at least 18 Gemini endpoints');
 
   for (const route of declaredRoutes) {
     const registered = GEMINI_POOL_ENDPOINTS.find(
@@ -23,6 +23,16 @@ test('GEMINI_POOL_ENDPOINTS covers every /api/gemini/* endpoint configured in se
     assert.ok(
       registered,
       `Missing endpoint in GEMINI_POOL_ENDPOINTS: ${route.method} ${route.path}`
+    );
+  }
+
+  for (const ep of GEMINI_POOL_ENDPOINTS) {
+    const declared = declaredRoutes.find(
+      (route) => route.method === ep.method && route.path === ep.path
+    );
+    assert.ok(
+      declared,
+      `Missing endpoint in server.ts for GEMINI_POOL_ENDPOINTS entry: ${ep.method} ${ep.path}`
     );
   }
 });

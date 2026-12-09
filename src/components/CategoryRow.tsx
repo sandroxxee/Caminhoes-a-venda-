@@ -2,24 +2,24 @@ import React, { memo } from 'react';
 import { useNavigateActions } from '../context/AppContext';
 import {
   Icon3DCaminhoes,
+  Icon3DCarretas,
   Icon3DImplementos,
-  Icon3DPecas,
-  Icon3DServicos,
-  Icon3DAcessorios,
-  Icon3DMaquinas,
   Icon3DOnibus,
   Icon3DUtilitarios,
+  Icon3DMaquinas,
+  Icon3DAgricola,
+  Icon3DPecas,
 } from './Icons3D';
 
 const CATEGORY_ITEMS = [
   { label: 'Caminhões', path: '/caminhoes?categoria=caminhoes', icon: Icon3DCaminhoes },
+  { label: 'Carretas', path: '/caminhoes?categoria=carretas', icon: Icon3DCarretas },
   { label: 'Implementos', path: '/caminhoes?categoria=implementos', icon: Icon3DImplementos },
-  { label: 'Peças', path: '/caminhoes?categoria=pecas', icon: Icon3DPecas },
-  { label: 'Serviços', path: '/parcerias/revendas', icon: Icon3DServicos },
-  { label: 'Acessórios', path: '/caminhoes?categoria=pecas', icon: Icon3DAcessorios },
-  { label: 'Máquinas Pesadas', path: '/caminhoes?categoria=maquinas', icon: Icon3DMaquinas },
   { label: 'Ônibus', path: '/caminhoes?categoria=onibus', icon: Icon3DOnibus },
   { label: 'Utilitários', path: '/caminhoes?categoria=utilitarios', icon: Icon3DUtilitarios },
+  { label: 'Máquinas Pesadas', path: '/caminhoes?categoria=maquinas', icon: Icon3DMaquinas },
+  { label: 'Agrícola', path: '/caminhoes?categoria=agricola', icon: Icon3DAgricola },
+  { label: 'Peças', path: '/caminhoes?categoria=pecas', icon: Icon3DPecas },
 ] as const;
 
 export const CategoryRow: React.FC = memo(() => {

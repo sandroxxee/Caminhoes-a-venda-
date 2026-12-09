@@ -35,6 +35,11 @@ import {
   generateTruckListingPdf,
 } from '../utils/pdfDocuments';
 import { Icon3DAdminShield } from '../components/Icons3D';
+import { applyFillDataToBankValuation } from '../utils/documentFillRequest';
+import {
+  finalizeDocumentFillRequestApi,
+  listDocumentFillRequestsApi,
+} from '../services/documentFillService';
 
 export const AdminCartaAvaliacao: React.FC = () => {
   const {
@@ -51,10 +56,14 @@ export const AdminCartaAvaliacao: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'carta' | 'anuncios_pdf'>('carta');
   const [generatingPdf, setGeneratingPdf] = useState(false);
 
-  // Extract optional ?truckId=... from URL
-  const initialTruckId = useMemo(() => {
+  // Extract optional ?truckId=... and ?fillRequestId=... from URL
+  const { initialTruckId, initialFillRequestId } = useMemo(() => {
     const query = activeRoute.split('?')[1] || '';
-    return new URLSearchParams(query).get('truckId') || '';
+    const params = new URLSearchParams(query);
+    return {
+      initialTruckId: params.get('truckId') || '',
+      initialFillRequestId: params.get('fillRequestId') || '',
+    };
   }, [activeRoute]);
 
   const [form, setForm] = useState<Omit<BankValuationLetter, 'id' | 'created_at'>>(() => {
@@ -71,11 +80,34 @@ export const AdminCartaAvaliacao: React.FC = () => {
     }
   }, [initialTruckId]);
 
+  useEffect(() => {
+    if (!initialFillRequestId) return;
+    let active = true;
+    void listDocumentFillRequestsApi({ documentType: 'carta_bancaria' }).then((res) => {
+      if (!active || !res.ok) return;
+      const found = res.requests.find((r) => r.id === initialFillRequestId);
+      if (found?.submittedData) {
+        setForm((prev) => applyFillDataToBankValuation(prev, found.submittedData!));
+        setActiveTab('carta');
+        showToast(
+          `Dados recebidos via WhatsApp de ${found.submittedData.nomeCompleto} carregados na Carta Bancária.`,
+          'success'
+        );
+        if (found.status === 'preenchido') {
+          void finalizeDocumentFillRequestApi(found.id);
+        }
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [initialFillRequestId]);
+
   // Tab 2 state: multi-select trucks for PDF Catalog / Individual Listing PDF
   const [selectedPdfIds, setSelectedPdfIds] = useState<string[]>(() =>
     trucks.slice(0, 4).map((t) => t.id)
   );
-  const [catalogTitle, setCatalogTitle] = useState('Catálogo Comercial de Veículos Pesados — Estoque Atualizado');
+  const [catalogTitle, setCatalogTitle] = useState('Vitrine de Veículos Disponíveis');
   const [pdfBusyId, setPdfBusyId] = useState<string | null>(null);
   const [receiptTruck, setReceiptTruck] = useState<TruckItem | null>(null);
   const [contractTruck, setContractTruck] = useState<TruckItem | null>(null);
@@ -184,15 +216,15 @@ export const AdminCartaAvaliacao: React.FC = () => {
   const handleDownloadCatalogPdf = async () => {
     const selected = trucks.filter((t) => selectedPdfIds.includes(t.id));
     if (selected.length === 0) {
-      showToast('Selecione ao menos 1 anúncio para gerar o catálogo PDF.', 'warning');
+      showToast('Selecione ao menos 1 anúncio para gerar a vitrine em PDF.', 'warning');
       return;
     }
     setPdfBusyId('catalog');
     try {
       await generateCatalogListingsPdf(selected, siteSettings, catalogTitle);
-      showToast(`Catálogo PDF com ${selected.length} anúncio(s) baixado!`, 'success');
+      showToast(`Vitrine PDF com ${selected.length} anúncio(s) baixada!`, 'success');
     } catch {
-      showToast('Não foi possível gerar o catálogo PDF.', 'error');
+      showToast('Não foi possível gerar a vitrine em PDF.', 'error');
     } finally {
       setPdfBusyId(null);
     }
@@ -1036,13 +1068,13 @@ export const AdminCartaAvaliacao: React.FC = () => {
          ===================================================================== */}
       {activeTab === 'anuncios_pdf' && (
         <section
-          aria-label="Gerador de PDF de anúncios e catálogo"
+          aria-label="Gerador de PDF de anúncios e vitrine de estoque"
           className="bg-white dark:bg-[#0b162f] rounded-3xl border border-slate-200 dark:border-blue-500/25 p-6 space-y-5 shadow-sm dark:shadow-none"
         >
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-4 border-b border-slate-200 dark:border-blue-900/60">
             <div className="space-y-1.5 flex-1 max-w-xl">
               <label htmlFor="catalog-pdf-title" className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                Título do Catálogo em PDF (para envio a clientes, revendas ou bancos)
+                Título da Vitrine em PDF (para envio a clientes, revendas ou bancos)
               </label>
               <input
                 id="catalog-pdf-title"
@@ -1072,7 +1104,7 @@ export const AdminCartaAvaliacao: React.FC = () => {
                 ) : (
                   <BookOpen className="w-4 h-4" />
                 )}
-                <span>Gerar Catálogo PDF ({selectedPdfIds.length} selecionados)</span>
+                <span>Gerar Vitrine PDF ({selectedPdfIds.length} selecionados)</span>
               </button>
             </div>
           </div>

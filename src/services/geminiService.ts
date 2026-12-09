@@ -27,6 +27,16 @@ import type {
   SoundtrackId,
 } from '../utils/localVideoEngines';
 import type { VideoMotionPreset } from '../utils/videoAnimation';
+import type {
+  AiPdfBlueprint,
+  AiPdfLayoutFormat,
+  AssistantAttachment,
+  AssistantSpecialistMode,
+  AssistantThinkingDepth,
+  GeneratedSvgIconItem,
+  GroundingSource,
+  SvgIconStyle,
+} from '../utils/aiStudioFreeTools';
 
 export interface GenerateImageOptions {
   prompt: string;
@@ -639,5 +649,141 @@ export async function refineVehicleArtWithAi(payload: {
     };
   }
 }
+
+export interface GeminiStrategistResult {
+  ok: boolean;
+  text?: string;
+  model?: string;
+  thinkingLevel?: string;
+  usedWebSearch?: boolean;
+  usedAttachment?: boolean;
+  sources?: GroundingSource[];
+  requiresApiKey?: boolean;
+  error?: string;
+}
+
+export async function askGeminiStrategist(payload: {
+  question: string;
+  mode: AssistantSpecialistMode;
+  thinkingLevel: AssistantThinkingDepth;
+  useWebSearch?: boolean;
+  history?: Array<{ role: 'user' | 'model'; text: string }>;
+  attachment?: AssistantAttachment | null;
+}): Promise<GeminiStrategistResult> {
+  try {
+    const response = await fetch('/api/gemini/assistant', {
+      method: 'POST',
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      return {
+        ok: false,
+        requiresApiKey: Boolean(data?.requiresApiKey),
+        error: data?.error || `Erro HTTP ${response.status} ao consultar a Central de Inteligência.`,
+      };
+    }
+    return {
+      ok: true,
+      text: typeof data?.text === 'string' ? data.text : '',
+      model: data?.model,
+      thinkingLevel: data?.thinkingLevel,
+      usedWebSearch: Boolean(data?.usedWebSearch),
+      usedAttachment: Boolean(data?.usedAttachment),
+      sources: Array.isArray(data?.sources) ? data.sources : [],
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      error: err?.message || 'Erro de conexão ao consultar a Central de Inteligência.',
+    };
+  }
+}
+
+export interface GeminiPdfBlueprintResult {
+  ok: boolean;
+  blueprint?: AiPdfBlueprint;
+  model?: string;
+  requiresApiKey?: boolean;
+  error?: string;
+}
+
+export async function generateAiPdfBlueprint(payload: {
+  topic: string;
+  audience?: string;
+  format: AiPdfLayoutFormat;
+  accentColor?: string;
+  deepReasoning?: boolean;
+  attachment?: AssistantAttachment | null;
+}): Promise<GeminiPdfBlueprintResult> {
+  try {
+    const response = await fetch('/api/gemini/pdf-blueprint', {
+      method: 'POST',
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data?.blueprint) {
+      return {
+        ok: false,
+        requiresApiKey: Boolean(data?.requiresApiKey),
+        error: data?.error || `Erro HTTP ${response.status} ao estruturar o PDF.`,
+      };
+    }
+    return {
+      ok: true,
+      blueprint: data.blueprint as AiPdfBlueprint,
+      model: data.model,
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      error: err?.message || 'Erro de conexão ao estruturar o PDF com IA.',
+    };
+  }
+}
+
+export interface GeminiSvgIconsResult {
+  ok: boolean;
+  icons?: GeneratedSvgIconItem[];
+  model?: string;
+  requiresApiKey?: boolean;
+  error?: string;
+}
+
+export async function generateAiSvgIcons(payload: {
+  concept: string;
+  style: SvgIconStyle;
+  primaryColor: string;
+  secondaryColor: string;
+}): Promise<GeminiSvgIconsResult> {
+  try {
+    const response = await fetch('/api/gemini/svg-icons', {
+      method: 'POST',
+      headers: { ...getServerAuthHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !Array.isArray(data?.icons)) {
+      return {
+        ok: false,
+        requiresApiKey: Boolean(data?.requiresApiKey),
+        error: data?.error || `Erro HTTP ${response.status} ao gerar ícones vetoriais.`,
+      };
+    }
+    return {
+      ok: true,
+      icons: data.icons as GeneratedSvgIconItem[],
+      model: data.model,
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      error: err?.message || 'Erro de conexão ao gerar ícones vetoriais.',
+    };
+  }
+}
+
 
 

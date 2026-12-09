@@ -1,0 +1,47 @@
+{
+  "upserted": {
+    "sb-fb5042da-fdce-44ba-bc41-ec83c9c95d68": {
+      "id": "sb-fb5042da-fdce-44ba-bc41-ec83c9c95d68",
+      "user_id": "ab7e0322-f125-49bb-8dee-efb01000ea9c",
+      "titulo": "Ford CARGO 1119 4x2 - Ano 2014",
+      "marca": "Ford",
+      "modelo": "CARGO 1119",
+      "ano_fabricacao": 2014,
+      "ano_modelo": 2014,
+      "preco": 210000,
+      "quilometragem": 197000,
+      "cidade": "São Paulo",
+      "estado": "SC",
+      "perfil": "caminhoes",
+      "carroceria": "Outra",
+      "tracao": "4x2",
+      "combustivel": "Diesel",
+      "descricao": "Ford CARGO 1119 ano 2014 à venda.\r\n\r\nFord Cargo 1119. 2014/2015\r\n197.000km originais \r\nPneus semi novos \r\nInterna ok",
+      "whatsapp": "49999362681",
+      "status": "Reservado",
+      "status_publicacao": "aprovado",
+      "status_negociacao": "reservado",
+      "vendido": false,
+      "reservado": true,
+      "destaque": false,
+      "verificado": true,
+      "abaixo_fipe": false,
+      "views": 0,
+      "visualizacoes": 0,
+      "cliques_whatsapp": 0,
+      "created_at": "2026-11-25T23:30:49.09854+00:00",
+      "updated_at": "2026-12-04T11:51:52.074Z",
+      "published_at": "2026-11-25T23:30:49.09854+00:00",
+      "imagens": [
+        {
+          "id": "sb-fb5042da-fdce-44ba-bc41-ec83c9c95d68-img-1",
+          "image_url": "/src/assets/images/truck_actros_white_1794670547112.jpg",
+          "principal": true,
+          "ordem": 1
+        }
+      ]
+    }
+  },
+  "deletedIds": [],
+  "updatedAt": "2026-12-04T11:51:52.541Z"
+}

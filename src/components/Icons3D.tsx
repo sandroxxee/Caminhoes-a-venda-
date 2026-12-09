@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useId, memo } from 'react';
+import React, { useState, useEffect, memo } from 'react';
 import {
   Home,
   Megaphone,
@@ -22,6 +22,14 @@ import {
   Terminal,
   Lock,
   MessageCircle,
+  FileText,
+  ClipboardCheck,
+  BriefcaseBusiness,
+  BadgeDollarSign,
+  MapPin,
+  Clapperboard,
+  Bell,
+  Wheat,
 } from 'lucide-react';
 import { useIconPackSettings } from '../context/IconPackContext';
 import {
@@ -30,6 +38,8 @@ import {
   type SiteIconKey,
   type SiteSettings,
 } from '../utils/siteAppearance';
+import { resolveCategoryIconKey, resolveRouteIconKey } from '../utils/siteIconEngine';
+import { Studio3DVectorIcon } from './Studio3DVectorIcons';
 
 interface IconProps {
   className?: string;
@@ -61,6 +71,14 @@ const LUCIDE_ICON_MAP: Record<
   Terminal,
   Lock,
   MessageCircle,
+  FileText,
+  ClipboardCheck,
+  BriefcaseBusiness,
+  BadgeDollarSign,
+  MapPin,
+  Clapperboard,
+  Bell,
+  Wheat,
 };
 
 interface DynamicSiteIconProps {
@@ -83,7 +101,8 @@ export const DynamicSiteIcon: React.FC<DynamicSiteIconProps> = memo(
     const settings = settingsOverride || contextSettings;
     const spec = resolveIconRenderSpec(iconKey, settings);
 
-    const primarySrc = spec.kind === 'lucide' ? '' : spec.src;
+    const primarySrc =
+      spec.kind === 'lucide' || spec.kind === '3d-studio-svg' ? '' : spec.src;
     const [failedPrimary, setFailedPrimary] = useState(false);
     const [failedFallback, setFailedFallback] = useState(false);
 
@@ -97,21 +116,33 @@ export const DynamicSiteIcon: React.FC<DynamicSiteIconProps> = memo(
       return (
         <LucideComp
           aria-hidden="true"
-          strokeWidth={2.1}
+          strokeWidth={2.05}
           style={{ color: spec.colorHex }}
           className={`shrink-0 select-none pointer-events-none ${className}`}
         />
       );
     }
 
+    if (spec.kind === '3d-studio-svg') {
+      return <Studio3DVectorIcon iconKey={spec.studio3dVectorKey} className={className} />;
+    }
+
     const useFallback = failedPrimary && spec.kind !== '3d-local';
+
+    // If a custom upload or Iconify SVG fails and this slot has a studio 3D vector, fall back cleanly to it
+    if (useFallback && 'studio3dVectorKey' in spec && spec.studio3dVectorKey) {
+      return <Studio3DVectorIcon iconKey={spec.studio3dVectorKey} className={className} />;
+    }
+
     const currentSrc = useFallback ? spec.fallbackSrc : spec.src;
 
     if (failedFallback || (failedPrimary && spec.kind === '3d-local')) {
+      const FallbackLucide = LUCIDE_ICON_MAP[spec.lucideName] || Truck;
       return (
-        <span
+        <FallbackLucide
           aria-hidden="true"
-          className={`inline-block rounded-full bg-gradient-to-br from-[#38bdf8] to-[#1d4ed8] ${className}`}
+          strokeWidth={2}
+          className={`shrink-0 select-none pointer-events-none text-[#1d4ed8] dark:text-[#38bdf8] ${className}`}
         />
       );
     }
@@ -141,6 +172,32 @@ export const DynamicSiteIcon: React.FC<DynamicSiteIconProps> = memo(
 );
 
 DynamicSiteIcon.displayName = 'DynamicSiteIcon';
+
+/**
+ * Smart automatic icon renderer for any vehicle category, body type, or label.
+ */
+export const SmartCategoryIcon: React.FC<{
+  category?: string | null;
+  className?: string;
+  settingsOverride?: SiteSettings;
+}> = memo(({ category, className = 'w-12 h-10', settingsOverride }) => {
+  const iconKey = resolveCategoryIconKey(category);
+  return <DynamicSiteIcon iconKey={iconKey} className={className} settingsOverride={settingsOverride} />;
+});
+SmartCategoryIcon.displayName = 'SmartCategoryIcon';
+
+/**
+ * Smart automatic icon renderer for any portal route.
+ */
+export const SmartRouteIcon: React.FC<{
+  route?: string | null;
+  className?: string;
+  settingsOverride?: SiteSettings;
+}> = memo(({ route, className = 'w-12 h-12', settingsOverride }) => {
+  const iconKey = resolveRouteIconKey(route);
+  return <DynamicSiteIcon iconKey={iconKey} className={className} settingsOverride={settingsOverride} />;
+});
+SmartRouteIcon.displayName = 'SmartRouteIcon';
 
 /* ============================================================================
    MAIN HEADER & ACTION MENU ICONS (Dynamic Pack + Borderless 3D Fallback)
@@ -177,125 +234,33 @@ export const Icon3DMegaphone: React.FC<IconProps> = ({ className = 'w-8 h-8' }) 
 );
 
 /**
- * Custom glossy 3D metallic Cinema / Video Studio icon for "Animar Foto em Vídeo".
+ * Dynamic icon for "Animar Foto em Vídeo" — respects active icon pack and custom uploads.
  */
-export const Icon3DVideoStudio: React.FC<IconProps> = memo(({ className = 'w-8 h-8' }) => {
-  const uid = useId().replace(/:/g, '');
-  const bodyId = `vidBody-${uid}`;
-  const topId = `vidTop-${uid}`;
-  const playId = `vidPlay-${uid}`;
-
-  return (
-    <svg
-      viewBox="0 0 64 64"
-      fill="none"
-      aria-hidden="true"
-      className={`icon-3d-img select-none pointer-events-none transform-gpu ${className}`}
-    >
-      <defs>
-        <linearGradient id={bodyId} x1="8" y1="20" x2="56" y2="58" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#38BDF8" />
-          <stop offset="52%" stopColor="#2563EB" />
-          <stop offset="100%" stopColor="#1E3A8A" />
-        </linearGradient>
-        <linearGradient id={topId} x1="8" y1="8" x2="56" y2="24" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FDE047" />
-          <stop offset="55%" stopColor="#F59E0B" />
-          <stop offset="100%" stopColor="#D97706" />
-        </linearGradient>
-        <linearGradient id={playId} x1="25" y1="30" x2="43" y2="48" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FFFFFF" />
-          <stop offset="100%" stopColor="#BAE6FD" />
-        </linearGradient>
-      </defs>
-      {/* Ground shadow */}
-      <ellipse cx="32" cy="58" rx="20" ry="3.5" fill="rgba(2,6,23,0.55)" />
-      {/* Clapperboard main body */}
-      <rect
-        x="9"
-        y="22"
-        width="46"
-        height="32"
-        rx="9"
-        fill={`url(#${bodyId})`}
-        stroke="#93C5FD"
-        strokeWidth="1.8"
-      />
-      {/* Glossy top sheen */}
-      <path d="M16 24H48C51 24 53 26 53 29V31H11V29C11 26 13 24 16 24Z" fill="rgba(255,255,255,0.22)" />
-      {/* Tilted golden clapper bar */}
-      <g transform="rotate(-8 12 22)">
-        <rect
-          x="9"
-          y="10"
-          width="46"
-          height="11"
-          rx="4"
-          fill={`url(#${topId})`}
-          stroke="#FEF08A"
-          strokeWidth="1.4"
-        />
-        <path d="M18 10L24 21H18L12 10H18Z" fill="#0F172A" fillOpacity="0.45" />
-        <path d="M31 10L37 21H31L25 10H31Z" fill="#0F172A" fillOpacity="0.45" />
-        <path d="M44 10L50 21H44L38 10H44Z" fill="#0F172A" fillOpacity="0.45" />
-      </g>
-      {/* Recessed play circle */}
-      <circle cx="32" cy="39" r="11" fill="#0B162F" fillOpacity="0.52" stroke="#7DD3FC" strokeWidth="1.4" />
-      <path d="M29 33.8L39 39L29 44.2V33.8Z" fill={`url(#${playId})`} />
-    </svg>
-  );
-});
-
-Icon3DVideoStudio.displayName = 'Icon3DVideoStudio';
+export const Icon3DVideoStudio: React.FC<IconProps> = ({ className = 'w-8 h-8' }) => (
+  <DynamicSiteIcon iconKey="video" className={className} />
+);
 
 /**
- * Custom glossy 3D metallic Map Pin icon for regional stock map navigation.
+ * Dynamic icon for regional stock map navigation — respects active icon pack and custom uploads.
  */
-export const Icon3DMap: React.FC<IconProps> = memo(({ className = 'w-8 h-8' }) => {
-  const uid = useId().replace(/:/g, '');
-  const pinId = `mapPin-${uid}`;
-  const baseId = `mapBase-${uid}`;
+export const Icon3DMap: React.FC<IconProps> = ({ className = 'w-8 h-8' }) => (
+  <DynamicSiteIcon iconKey="mapa" className={className} />
+);
 
-  return (
-    <svg
-      viewBox="0 0 64 64"
-      fill="none"
-      aria-hidden="true"
-      className={`icon-3d-img select-none pointer-events-none transform-gpu ${className}`}
-    >
-      <defs>
-        <linearGradient id={pinId} x1="16" y1="6" x2="48" y2="52" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FB7185" />
-          <stop offset="50%" stopColor="#EF4444" />
-          <stop offset="100%" stopColor="#991B1B" />
-        </linearGradient>
-        <linearGradient id={baseId} x1="12" y1="46" x2="52" y2="58" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#38BDF8" />
-          <stop offset="100%" stopColor="#1D4ED8" />
-        </linearGradient>
-      </defs>
-      <ellipse cx="32" cy="53" rx="20" ry="6" fill={`url(#${baseId})`} stroke="#93C5FD" strokeWidth="1.5" />
-      <ellipse cx="32" cy="53" rx="11" ry="3" fill="#08142C" fillOpacity="0.5" />
-      <path
-        d="M32 6C21.5 6 13 14.5 13 25C13 38.5 32 52 32 52C32 52 51 38.5 51 25C51 14.5 42.5 6 32 6Z"
-        fill={`url(#${pinId})`}
-        stroke="#FECACA"
-        strokeWidth="1.6"
-      />
-      <circle cx="32" cy="24" r="8" fill="#FFF1F2" stroke="#F87171" strokeWidth="1.5" />
-      <circle cx="32" cy="24" r="3.5" fill="#DC2626" />
-    </svg>
-  );
-});
-
-Icon3DMap.displayName = 'Icon3DMap';
+export const Icon3DNotificacoes: React.FC<IconProps> = ({ className = 'w-8 h-8' }) => (
+  <DynamicSiteIcon iconKey="notificacoes" className={className} />
+);
 
 /* ============================================================================
-   8 CATEGORY MENU ICONS (Dynamic Pack + 3D Fallback)
+   CATEGORY MENU ICONS (Dynamic Pack + Studio 3D Fallback)
    ============================================================================ */
 
 export const Icon3DCaminhoes: React.FC<IconProps> = ({ className = 'w-15 h-11' }) => (
   <DynamicSiteIcon iconKey="caminhoes" className={className} />
+);
+
+export const Icon3DCarretas: React.FC<IconProps> = ({ className = 'w-15 h-11' }) => (
+  <DynamicSiteIcon iconKey="carretas" className={className} />
 );
 
 export const Icon3DImplementos: React.FC<IconProps> = ({ className = 'w-15 h-11' }) => (
@@ -316,6 +281,10 @@ export const Icon3DAcessorios: React.FC<IconProps> = ({ className = 'w-14 h-11' 
 
 export const Icon3DMaquinas: React.FC<IconProps> = ({ className = 'w-16 h-11' }) => (
   <DynamicSiteIcon iconKey="maquinas" className={className} />
+);
+
+export const Icon3DAgricola: React.FC<IconProps> = ({ className = 'w-16 h-11' }) => (
+  <DynamicSiteIcon iconKey="agricola" className={className} />
 );
 
 export const Icon3DOnibus: React.FC<IconProps> = ({ className = 'w-16 h-11' }) => (
@@ -368,6 +337,22 @@ export const Icon3DLock: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => 
 
 export const Icon3DChat: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
   <DynamicSiteIcon iconKey="chat" className={className} />
+);
+
+export const Icon3DPdfs: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
+  <DynamicSiteIcon iconKey="pdfs" className={className} />
+);
+
+export const Icon3DAvaliacao: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
+  <DynamicSiteIcon iconKey="avaliacao" className={className} />
+);
+
+export const Icon3DProposta: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
+  <DynamicSiteIcon iconKey="proposta" className={className} />
+);
+
+export const Icon3DPublicidade: React.FC<IconProps> = ({ className = 'w-12 h-12' }) => (
+  <DynamicSiteIcon iconKey="publicidade" className={className} />
 );
 
 /* ============================================================================

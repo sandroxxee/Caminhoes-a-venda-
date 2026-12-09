@@ -1,5 +1,5 @@
 import QRCode from 'qrcode';
-import type { TruckItem } from '../types';
+import type { PartnerStore, TruckItem, UserProfile } from '../types';
 import { formatCurrencyBRL } from './bankValuation';
 import { getEffectiveNegotiationStatus } from './truckEdit';
 
@@ -7,9 +7,19 @@ export type DatasheetFontFamily = 'site' | 'helvetica' | 'times' | 'courier';
 export type DatasheetFontScale = 'compacta' | 'padrao' | 'grande';
 export type DatasheetTitleCase = 'normal' | 'maiusculas';
 export type DatasheetThemeMode = 'claro' | 'escuro';
+export type DatasheetLayoutStyle = 'oferta' | 'classico' | 'vitrine';
 
 export type DatasheetIconName =
   | 'truck'
+  | 'truckFront'
+  | 'engine'
+  | 'axle'
+  | 'clipboardCheck'
+  | 'steeringWheel'
+  | 'suspension'
+  | 'info'
+  | 'handshake'
+  | 'whatsapp'
   | 'calendar'
   | 'gauge'
   | 'box'
@@ -27,7 +37,12 @@ export type DatasheetIconName =
   | 'user'
   | 'check'
   | 'camera'
-  | 'trendingDown';
+  | 'trendingDown'
+  | 'building'
+  | 'scale'
+  | 'creditCard'
+  | 'award'
+  | 'mail';
 
 export interface DatasheetSpecItem {
   icon: DatasheetIconName;
@@ -125,6 +140,10 @@ export interface TruckDatasheetOptions {
   fontScale?: DatasheetFontScale;
   titleCase?: DatasheetTitleCase;
   themeMode?: DatasheetThemeMode;
+  layoutStyle?: DatasheetLayoutStyle;
+  /** Optional 2-line hero highlight ribbon (e.g. "Excelente estado" / "Pronto para trabalhar!"). */
+  customHeroHighlightTop?: string;
+  customHeroHighlightBottom?: string;
 }
 
 export interface TruckDatasheetModel {
@@ -146,12 +165,16 @@ export interface TruckDatasheetModel {
   fipeSavingsAmount: number | null;
   specRows: [string, string, string, string][];
   specItems: DatasheetSpecItem[];
+  ofertaSpecItems: DatasheetSpecItem[];
+  universalSpecItems: DatasheetSpecItem[];
+  brandMonogram: string;
   quickHighlights: DatasheetSpecItem[];
   sellerDisplayName: string;
   sellerDisplayPhone: string;
   sellerDisplayLocation: string;
   whatsappContactUrl: string | null;
   typography: DatasheetTypographyConfig;
+  layoutStyle: DatasheetLayoutStyle;
 }
 
 const DEFAULT_PUBLIC_ORIGIN = 'https://caminhoesavenda.com';
@@ -383,8 +406,8 @@ export function buildTruckDatasheetModel(
   const badges = badgeItems.map((b) => b.label);
 
   const categoryLabel = CATEGORY_LABELS[truck.perfil] || truck.perfil.toUpperCase();
-  const kmDisplay =
-    truck.quilometragem > 0 ? `${truck.quilometragem.toLocaleString('pt-BR')} km` : 'Zero km / Novo';
+  const hasKm = Number.isFinite(truck.quilometragem) && truck.quilometragem > 0;
+  const kmDisplay = hasKm ? `${truck.quilometragem.toLocaleString('pt-BR')} km` : '';
 
   const specRows: [string, string, string, string][] = [
     ['Marca', truck.marca || 'Não informada', 'Modelo', truck.modelo || 'Não informado'],
@@ -410,9 +433,146 @@ export function buildTruckDatasheetModel(
     { icon: 'shieldCheck', label: 'Situação', value: statusMeta.label },
   ];
 
+  // Smart commercial specs for the Oferta HD 3x4 grid (exact 12-card arrangement)
+  const descLower = `${truck.titulo || ''} ${vehicleDescription || ''}`
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  const arCondicionadoVal = /(sem ar|nao possui ar|nao tem ar)/.test(descLower)
+    ? 'Não possui'
+    : /(ar condicionado|ar-condicionado|ar digital|ar gelando|climatizador|completo)/.test(descLower)
+      ? 'Sim (Equipado)'
+      : 'Consulte';
+
+  const direcaoVal = /(direcao eletrica|eletro-hidraulica|eletrohidraulica)/.test(descLower)
+    ? 'Eletro-hidráulica'
+    : /(direcao mecanica)/.test(descLower)
+      ? 'Mecânica'
+      : 'Hidráulica';
+
+  const suspensaoVal = /(suspensao a ar|suspensao pneumatica|bolsa de ar|pneumatica)/.test(descLower)
+    ? 'Pneumática (Ar)'
+    : /(suspensao mista)/.test(descLower)
+      ? 'Mista (Mola/Ar)'
+      : /(feixe de mola|molas|metalica)/.test(descLower)
+        ? 'Metálica (Molas)'
+        : 'Consulte';
+
+  const ofertaSpecItems: DatasheetSpecItem[] = [
+    { icon: 'truck', label: 'MARCA / MODELO', value: `${truck.marca || ''} ${truck.modelo || ''}`.trim() || 'Não informado' },
+    { icon: 'calendar', label: 'ANO FAB. / MOD.', value: `${truck.ano_fabricacao} / ${truck.ano_modelo}` },
+    { icon: 'engine', label: 'MOTOR / POTÊNCIA', value: truck.motor || 'Consulte' },
+    { icon: 'truckFront', label: 'CATEGORIA', value: categoryLabel },
+    { icon: 'axle', label: 'TRAÇÃO', value: truck.tracao || 'Consulte' },
+    { icon: 'clipboardCheck', label: 'AR-CONDICIONADO', value: arCondicionadoVal },
+    { icon: 'fileText', label: 'CÂMBIO', value: truck.cambio || 'Consulte' },
+    { icon: 'cog', label: 'CARROCERIA', value: truck.carroceria || 'Consulte' },
+    { icon: 'steeringWheel', label: 'DIREÇÃO', value: direcaoVal },
+    { icon: 'fuel', label: 'COMBUSTÍVEL', value: truck.combustivel || 'Diesel' },
+    { icon: 'gauge', label: 'QUILOMETRAGEM', value: kmDisplay },
+    { icon: 'suspension', label: 'SUSPENSÃO', value: suspensaoVal },
+  ];
+
+  const layoutStyle: DatasheetLayoutStyle =
+    options.layoutStyle === 'classico'
+      ? 'classico'
+      : options.layoutStyle === 'vitrine'
+        ? 'vitrine'
+        : 'oferta';
+
+  // Neutral brand monogram (works cleanly for any brand without hardcoding manufacturer logos)
+  const rawBrand = (truck.marca || '').trim();
+  const brandMonogram = (() => {
+    if (!rawBrand) return 'CV';
+    const clean = rawBrand
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9\s-]/g, '')
+      .trim();
+    const parts = clean.split(/[\s-]+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+    }
+    return clean.slice(0, 2).toUpperCase() || 'CV';
+  })();
+
+  // Adaptive 9-spec universal grid (3x3) that fits ANY heavy vehicle configuration cleanly:
+  // trucks, tractors (cavalo mecânico), trailers/carretas, implements, or heavy machinery.
+  const isTrailerOrImplement =
+    truck.perfil === 'carretas' || truck.perfil === 'implementos' || truck.perfil === 'pecas';
+  const brandModelVal = `${truck.marca || ''} ${truck.modelo || ''}`.trim() || 'Consultar';
+  const yearPairVal =
+    truck.ano_fabricacao && truck.ano_modelo
+      ? `${truck.ano_fabricacao} / ${truck.ano_modelo}`
+      : String(truck.ano_modelo || truck.ano_fabricacao || 'Consultar');
+  const cityUfVal = options.sellerCityUf?.trim() || `${truck.cidade}/${truck.estado}`;
+
+  const universalSpecItems: DatasheetSpecItem[] = isTrailerOrImplement
+    ? [
+        // Col 1
+        { icon: 'truck', label: 'Marca / Modelo', value: brandModelVal },
+        { icon: 'calendar', label: 'Ano Fab. / Mod.', value: yearPairVal },
+        { icon: 'tag', label: 'Categoria', value: categoryLabel },
+        // Col 2
+        { icon: 'box', label: 'Implemento / Tipo', value: truck.carroceria || 'Consultar' },
+        { icon: 'axle', label: 'Configuração / Eixos', value: truck.tracao || 'Consultar' },
+        { icon: 'suspension', label: 'Suspensão', value: suspensaoVal },
+        // Col 3
+        { icon: 'palette', label: 'Cor', value: truck.cor || 'Consultar' },
+        { icon: 'mapPin', label: 'Localização', value: cityUfVal },
+        { icon: 'shieldCheck', label: 'Situação', value: statusMeta.label },
+      ]
+    : [
+        // Col 1
+        { icon: 'truck', label: 'Marca / Modelo', value: brandModelVal },
+        { icon: 'calendar', label: 'Ano Fab. / Mod.', value: yearPairVal },
+        {
+          icon: 'box',
+          label: truck.carroceria && truck.carroceria !== 'Outra' ? 'Carroceria' : 'Categoria',
+          value:
+            truck.carroceria && truck.carroceria !== 'Outra' ? truck.carroceria : categoryLabel,
+        },
+        // Col 2
+        { icon: 'fuel', label: 'Combustível', value: truck.combustivel || 'Diesel' },
+        {
+          icon: truck.tracao ? 'axle' : 'steeringWheel',
+          label: truck.tracao ? 'Tração / Config.' : 'Direção',
+          value: truck.tracao || direcaoVal,
+        },
+        { icon: 'cog', label: 'Transmissão', value: truck.cambio || 'Consultar' },
+        // Col 3
+        ...(hasKm
+          ? [
+              { icon: 'gauge' as const, label: 'Quilometragem', value: kmDisplay },
+              { icon: 'engine' as const, label: 'Motor / Potência', value: truck.motor || 'Consultar' },
+              {
+                icon: (suspensaoVal !== 'Consulte' ? 'suspension' : 'mapPin') as DatasheetIconName,
+                label: suspensaoVal !== 'Consulte' ? 'Suspensão' : 'Localização',
+                value: suspensaoVal !== 'Consulte' ? suspensaoVal : cityUfVal,
+              },
+            ]
+          : [
+              { icon: 'engine' as const, label: 'Motor / Potência', value: truck.motor || 'Consultar' },
+              ...(suspensaoVal !== 'Consulte'
+                ? [
+                    { icon: 'suspension' as const, label: 'Suspensão', value: suspensaoVal },
+                    { icon: 'mapPin' as const, label: 'Localização', value: cityUfVal },
+                  ]
+                : [
+                    { icon: 'mapPin' as const, label: 'Localização', value: cityUfVal },
+                    truck.cor?.trim()
+                      ? { icon: 'palette' as const, label: 'Cor', value: truck.cor.trim() }
+                      : { icon: 'shieldCheck' as const, label: 'Situação', value: statusMeta.label },
+                  ]),
+            ]),
+      ];
+
   const quickHighlights: DatasheetSpecItem[] = [
     { icon: 'calendar', label: 'Ano', value: `${truck.ano_fabricacao}/${truck.ano_modelo}` },
-    { icon: 'gauge', label: 'Quilometragem', value: kmDisplay },
+    hasKm
+      ? { icon: 'gauge', label: 'Quilometragem', value: kmDisplay }
+      : { icon: 'fuel', label: 'Combustível', value: truck.combustivel || 'Diesel' },
     { icon: 'zap', label: 'Motor', value: truck.motor || 'Consulte' },
     { icon: 'mapPin', label: 'Localização', value: `${truck.cidade}/${truck.estado}` },
   ];
@@ -444,12 +604,139 @@ export function buildTruckDatasheetModel(
     fipeSavingsAmount,
     specRows,
     specItems,
+    ofertaSpecItems,
+    universalSpecItems,
+    brandMonogram,
     quickHighlights,
     sellerDisplayName,
     sellerDisplayPhone,
     sellerDisplayLocation,
     whatsappContactUrl,
     typography,
+    layoutStyle,
+  };
+}
+
+export interface ResolveTruckDatasheetContactInput {
+  truck: Pick<TruckItem, 'whatsapp' | 'telefone' | 'revenda_id'>;
+  partnerStore?: Pick<PartnerStore, 'nome' | 'whatsapp' | 'telefone'> | null;
+  sellerProfile?: Pick<UserProfile, 'id' | 'role' | 'nome' | 'empresa_nome' | 'whatsapp' | 'telefone'> | null;
+  siteSettings?: { phone?: string | null };
+  defaultSellerName?: string | null;
+  defaultSellerPhone?: string | null;
+}
+
+export interface ResolvedDatasheetContact {
+  sellerName: string;
+  sellerPhone: string;
+  source: 'truck' | 'partner' | 'seller' | 'site' | 'empty';
+}
+
+function normalizeComparePhoneDigits(raw?: string | null): string {
+  const digits = (raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  return digits.startsWith('55') && digits.length >= 12 ? digits.slice(2) : digits;
+}
+
+function isFacebookFallbackPlaceholderPhone(raw?: string | null): boolean {
+  const digits = normalizeComparePhoneDigits(raw);
+  return digits === '11999990000';
+}
+
+function isPortalAdminIdentity(
+  profile?: Pick<UserProfile, 'id' | 'role' | 'nome' | 'empresa_nome'> | null,
+  fallbackName?: string | null
+): boolean {
+  if (profile) {
+    if (profile.role === 'admin' || profile.id === 'user-admin-1') return true;
+    const emp = (profile.empresa_nome || '').trim().toLowerCase();
+    if (emp === 'caminhões à venda oficial' || emp === 'caminhoes a venda oficial') return true;
+  }
+  const nameLower = (fallbackName || '').trim().toLowerCase();
+  return (
+    nameLower === 'caminhões à venda oficial' ||
+    nameLower === 'caminhoes a venda oficial' ||
+    nameLower === 'carlos administrador'
+  );
+}
+
+/**
+ * Resolves the authoritative advertiser WhatsApp & display name for a listing's
+ * visual datasheet / PDF:
+ *   1. Listing's own `truck.whatsapp` / `truck.telefone`
+ *   2. Linked dealership `partnerStore.whatsapp` / `partnerStore.telefone`
+ *   3. Non-admin `sellerProfile` / `defaultSellerPhone`
+ *   4. Portal `siteSettings.phone` as last resort
+ * Prevents a logged-in admin or generic portal seed profile (`(11) 99999-0001` /
+ * "Caminhões à Venda Oficial") from shadowing the ad's actual WhatsApp.
+ */
+export function resolveTruckDatasheetContact(
+  input: ResolveTruckDatasheetContactInput
+): ResolvedDatasheetContact {
+  const { truck, partnerStore, sellerProfile, siteSettings, defaultSellerName, defaultSellerPhone } =
+    input;
+
+  const truckRawPhone = (truck.whatsapp || '').trim() || (truck.telefone || '').trim();
+  const partnerRawPhone =
+    (partnerStore?.whatsapp || '').trim() || (partnerStore?.telefone || '').trim();
+  const profileRawPhone =
+    (sellerProfile?.whatsapp || '').trim() || (sellerProfile?.telefone || '').trim();
+  const fallbackDefaultPhone = (defaultSellerPhone || '').trim();
+  const siteRawPhone = (siteSettings?.phone || '').trim();
+
+  let pickedRaw = '';
+  let source: ResolvedDatasheetContact['source'] = 'empty';
+
+  if (truckRawPhone && !(isFacebookFallbackPlaceholderPhone(truckRawPhone) && partnerRawPhone)) {
+    pickedRaw = truckRawPhone;
+    source = 'truck';
+  } else if (partnerRawPhone) {
+    pickedRaw = partnerRawPhone;
+    source = 'partner';
+  } else if (profileRawPhone) {
+    pickedRaw = profileRawPhone;
+    source = 'seller';
+  } else if (fallbackDefaultPhone) {
+    pickedRaw = fallbackDefaultPhone;
+    source = 'seller';
+  } else if (siteRawPhone) {
+    pickedRaw = siteRawPhone;
+    source = 'site';
+  }
+
+  const sellerPhone = pickedRaw
+    ? pickedRaw.replace(/\D/g, '').length >= 10
+      ? formatWhatsappDisplay(pickedRaw)
+      : pickedRaw
+    : '';
+
+  const pickedDigits = normalizeComparePhoneDigits(pickedRaw);
+  const adminDigits = normalizeComparePhoneDigits(profileRawPhone || fallbackDefaultPhone);
+  const phoneDiffersFromAdmin =
+    Boolean(pickedDigits) && Boolean(adminDigits) && pickedDigits !== adminDigits;
+
+  let sellerName = '';
+  if (partnerStore?.nome?.trim()) {
+    sellerName = partnerStore.nome.trim();
+  } else {
+    const candidateName =
+      sellerProfile?.empresa_nome?.trim() ||
+      sellerProfile?.nome?.trim() ||
+      defaultSellerName?.trim() ||
+      '';
+
+    const suppressAdminBrand =
+      isPortalAdminIdentity(sellerProfile, candidateName) &&
+      (source === 'truck' || source === 'partner') &&
+      (phoneDiffersFromAdmin || !adminDigits);
+
+    sellerName = suppressAdminBrand ? '' : candidateName;
+  }
+
+  return {
+    sellerName,
+    sellerPhone,
+    source,
   };
 }
 

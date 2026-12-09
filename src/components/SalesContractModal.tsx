@@ -29,9 +29,19 @@ import {
   validateSalesContract,
 } from '../utils/salesContract';
 import { generateSalesContractPdf } from '../utils/pdfDocuments';
+import {
+  applyFillDataToSalesContract,
+  type DocumentFillRequest,
+} from '../utils/documentFillRequest';
+import { finalizeDocumentFillRequestApi } from '../services/documentFillService';
+import { DocumentWhatsappFillPanel } from './DocumentWhatsappFillPanel';
 
 interface SalesContractModalProps {
   truck: TruckItem;
+  availableTrucks?: TruckItem[];
+  onSelectTruck?: (truckId: string) => void;
+  initialFillRequest?: DocumentFillRequest | null;
+  onFillRequestFinalized?: (requestId: string) => void;
   siteSettings?: { phone: string; email: string };
   defaultSellerName?: string;
   onClose: () => void;
@@ -42,6 +52,10 @@ interface SalesContractModalProps {
 
 export const SalesContractModal: React.FC<SalesContractModalProps> = ({
   truck,
+  availableTrucks,
+  onSelectTruck,
+  initialFillRequest,
+  onFillRequestFinalized,
   siteSettings,
   defaultSellerName,
   onClose,
@@ -53,12 +67,21 @@ export const SalesContractModal: React.FC<SalesContractModalProps> = ({
     loadSavedContracts()
   );
   const [activeTab, setActiveTab] = useState<'editor' | 'saved'>('editor');
-  const [form, setForm] = useState<SalesContractData>(() =>
-    createDefaultSalesContractFromTruck(truck, {
+  const [activeFillRequestId, setActiveFillRequestId] = useState<string | null>(
+    initialFillRequest?.id || null
+  );
+  const [appliedClientLabel, setAppliedClientLabel] = useState<string | null>(
+    initialFillRequest?.submittedData?.nomeCompleto || null
+  );
+  const [form, setForm] = useState<SalesContractData>(() => {
+    const base = createDefaultSalesContractFromTruck(truck, {
       sellerName: defaultSellerName,
       sequence: loadSavedContracts().length + 1,
-    })
-  );
+    });
+    return initialFillRequest?.submittedData
+      ? applyFillDataToSalesContract(base, initialFillRequest.submittedData)
+      : base;
+  });
   const [isGenerating, setIsGenerating] = useState(false);
   const [busySavedId, setBusySavedId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -67,15 +90,25 @@ export const SalesContractModal: React.FC<SalesContractModalProps> = ({
   useEffect(() => {
     const existing = loadSavedContracts();
     setSavedContracts(existing);
-    setForm(
-      createDefaultSalesContractFromTruck(truck, {
-        sellerName: defaultSellerName,
-        sequence: existing.length + 1,
-      })
-    );
+    const base = createDefaultSalesContractFromTruck(truck, {
+      sellerName: defaultSellerName,
+      sequence: existing.length + 1,
+    });
+    if (
+      initialFillRequest?.submittedData &&
+      initialFillRequest.anuncioId === truck.id
+    ) {
+      setForm(applyFillDataToSalesContract(base, initialFillRequest.submittedData));
+      setActiveFillRequestId(initialFillRequest.id);
+      setAppliedClientLabel(initialFillRequest.submittedData.nomeCompleto);
+    } else {
+      setForm(base);
+      setActiveFillRequestId(null);
+      setAppliedClientLabel(null);
+    }
     setFormError(null);
     setLocalSavedFeedback(false);
-  }, [truck.id, defaultSellerName]);
+  }, [truck.id, defaultSellerName, initialFillRequest?.id]);
 
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
@@ -144,6 +177,10 @@ export const SalesContractModal: React.FC<SalesContractModalProps> = ({
       const updated = saveContractLocally(normalized);
       setSavedContracts(updated);
       const filename = await generateSalesContractPdf(normalized, siteSettings);
+      if (activeFillRequestId) {
+        void finalizeDocumentFillRequestApi(activeFillRequestId);
+        onFillRequestFinalized?.(activeFillRequestId);
+      }
       onSuccess?.(filename);
       onClose();
     } catch (err) {
@@ -390,7 +427,49 @@ export const SalesContractModal: React.FC<SalesContractModalProps> = ({
                     )}
                   </div>
                 </div>
+                {availableTrucks && availableTrucks.length > 1 && onSelectTruck && (
+                  <div className="sm:w-56 shrink-0">
+                    <label htmlFor="contract-switch-truck" className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1">
+                      Trocar anúncio puxado
+                    </label>
+                    <select
+                      id="contract-switch-truck"
+                      value={truck.id}
+                      onChange={(e) => onSelectTruck(e.target.value)}
+                      className={inputCls}
+                    >
+                      {availableTrucks.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.marca} {t.modelo} ({t.ano_fabricacao}/{t.ano_modelo})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
+
+              {appliedClientLabel && (
+                <div className="flex items-center gap-2 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/35 text-emerald-800 dark:text-emerald-300 text-xs font-bold">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>
+                    Dados recebidos via WhatsApp de <strong>{appliedClientLabel}</strong> foram preenchidos automaticamente abaixo. Confira e clique em <strong>Salvar e Baixar PDF</strong> para gerar a versão final.
+                  </span>
+                </div>
+              )}
+
+              <DocumentWhatsappFillPanel
+                variant="modal"
+                truck={truck}
+                lockedDocumentType="contrato"
+                sellerName={form.vendedorNome || defaultSellerName}
+                sellerWhatsapp={form.vendedorTelefone || siteSettings?.phone}
+                onApplyReceivedRequest={(req) => {
+                  if (!req.submittedData) return;
+                  setForm((prev) => applyFillDataToSalesContract(prev, req.submittedData!));
+                  setActiveFillRequestId(req.id);
+                  setAppliedClientLabel(req.submittedData.nomeCompleto);
+                }}
+              />
 
               {formError && (
                 <div className="flex items-center gap-2 p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-300 text-xs font-semibold">

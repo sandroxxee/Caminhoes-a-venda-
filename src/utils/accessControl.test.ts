@@ -12,6 +12,8 @@ import {
   validateProfileUpdatePayload,
   needsSellerOnboarding,
   validateSellerActivationRequirements,
+  resolvePartnerStoreIdForUser,
+  syncPartnerStoreForUser,
 } from './accessControl';
 
 const makeUser = (role: UserProfile['role']): UserProfile => ({
@@ -266,5 +268,36 @@ test('needsSellerOnboarding and validateSellerActivationRequirements enforce req
     }).ok,
     false
   );
+});
+
+test('syncPartnerStoreForUser creates, updates, and resolves revenda storefronts without auto-verifying', () => {
+  const revUser: UserProfile = {
+    ...makeUser('revenda'),
+    id: 'user-rev-nova',
+    empresa_nome: 'Rodoviário Brasil Pesados',
+    cidade: 'Joinville',
+    estado: 'SC',
+    whatsapp: '(47) 99887-7665',
+  };
+
+  const afterCreate = syncPartnerStoreForUser([], revUser);
+  assert.equal(afterCreate.length, 1);
+  assert.equal(afterCreate[0].id, 'rev-user-rev-nova');
+  assert.equal(afterCreate[0].owner_user_id, 'user-rev-nova');
+  assert.equal(afterCreate[0].nome, 'Rodoviário Brasil Pesados');
+  assert.equal(afterCreate[0].slug, 'rodoviario-brasil-pesados');
+  assert.equal(afterCreate[0].verificado, false);
+  assert.equal(afterCreate[0].whatsapp, '5547998877665');
+  assert.equal(resolvePartnerStoreIdForUser(afterCreate, revUser), 'rev-user-rev-nova');
+
+  const updatedRev = { ...revUser, empresa_nome: 'Rodoviário Sul Caminhões', cidade: 'Itajaí' };
+  const afterUpdate = syncPartnerStoreForUser(afterCreate, updatedRev);
+  assert.equal(afterUpdate.length, 1);
+  assert.equal(afterUpdate[0].nome, 'Rodoviário Sul Caminhões');
+  assert.equal(afterUpdate[0].cidade, 'Itajaí');
+
+  const downgraded = syncPartnerStoreForUser(afterUpdate, { ...updatedRev, role: 'vendedor' });
+  assert.equal(downgraded[0].ativo, false);
+  assert.equal(resolvePartnerStoreIdForUser(downgraded, { id: 'user-vendedor', role: 'vendedor' }), undefined);
 });
 

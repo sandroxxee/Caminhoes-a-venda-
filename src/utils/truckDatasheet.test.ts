@@ -11,9 +11,11 @@ import {
   generateTruckQrCodeDataUrl,
   orderTruckPhotosForDatasheet,
   resolveDatasheetTypography,
+  resolveTruckDatasheetContact,
   sanitizePdfText,
 } from './truckDatasheet';
 import { computePhotoShowcaseLayout } from './pdfDatasheetTheme';
+import { computeOfertaPhotoSlots } from './pdfOfertaTheme';
 import { buildTruckListingPdfDoc } from './pdfDocuments';
 
 const sampleTruck: TruckItem = {
@@ -243,8 +245,309 @@ test('buildTruckListingPdfDoc embeds official site fonts, fits standard listing 
   assert.equal(built.isSiteFontEmbedded, true);
   assert.equal(built.pageCount, 1);
 
-  // Verify raw PDF bytes do NOT contain any direct listing URL or clickable URI link to /caminhoes/
+  // Verify raw PDF bytes do NOT contain any direct listing URL, clickable URI link, or raw announcement ID
   const rawPdfText = Buffer.from(built.doc.output('arraybuffer')).toString('latin1');
   assert.ok(!rawPdfText.includes('/caminhoes/truck-actros-2651'));
   assert.ok(!rawPdfText.includes('caminhoesavenda.com/caminhoes'));
+  assert.ok(!rawPdfText.includes('REF. #'));
+  assert.ok(!rawPdfText.includes('truck-actros-2651'));
 });
+
+test('Oferta HD layout computes exact 1+4 bento photo slots and 12 automotive commercial specs', async () => {
+  const model = buildTruckDatasheetModel(
+    {
+      ...sampleTruck,
+      descricao: 'Completo com ar-condicionado digital, direção eletro-hidráulica e suspensão pneumática.',
+    },
+    { phone: '(49) 99936-2681', email: 'contato@caminhoesavenda.com' }
+  );
+
+  assert.equal(model.layoutStyle, 'oferta');
+  assert.equal(model.ofertaSpecItems.length, 12);
+  assert.ok(model.ofertaSpecItems.some((s) => s.label === 'AR-CONDICIONADO' && s.value === 'Sim (Equipado)'));
+  assert.ok(model.ofertaSpecItems.some((s) => s.label === 'DIREÇÃO' && s.value === 'Eletro-hidráulica'));
+  assert.ok(model.ofertaSpecItems.some((s) => s.label === 'SUSPENSÃO' && s.value === 'Pneumática (Ar)'));
+
+  for (let count = 1; count <= 5; count++) {
+    const slots = computeOfertaPhotoSlots(count);
+    assert.equal(slots.length, count);
+    assert.equal(slots[0].role, 'hero');
+    for (const s of slots) {
+      assert.ok(s.w > 20 && s.h > 20);
+      assert.ok(s.x >= 7 && s.x + s.w <= 203);
+    }
+  }
+
+  // Also ensure Classic Editorial mode continues to generate cleanly on 1 page with zero IDs
+  const classicBuilt = await buildTruckListingPdfDoc(
+    sampleTruck,
+    { phone: '(49) 99936-2681', email: 'contato@caminhoesavenda.com' },
+    { layoutStyle: 'classico', themeMode: 'claro', fontFamily: 'site' }
+  );
+  assert.equal(classicBuilt.isSiteFontEmbedded, true);
+  assert.equal(classicBuilt.pageCount, 1);
+  const classicBytes = Buffer.from(classicBuilt.doc.output('arraybuffer')).toString('latin1');
+  assert.ok(!classicBytes.includes('REF. #'));
+  assert.ok(!classicBytes.includes('truck-actros-2651'));
+});
+
+test('Mobile image export presets compute exact pixel dimensions and asset filenames', async () => {
+  const {
+    DATASHEET_IMAGE_SIZE_PRESETS,
+    computeExportPixelDimensions,
+    buildDatasheetAssetFilename,
+  } = await import('./truckDatasheetImage');
+
+  assert.equal(DATASHEET_IMAGE_SIZE_PRESETS.length, 4);
+  assert.deepEqual(computeExportPixelDimensions('stories_9_16', 'hd'), { width: 1080, height: 1920 });
+  assert.deepEqual(computeExportPixelDimensions('stories_9_16', 'leve'), { width: 810, height: 1440 });
+  assert.deepEqual(computeExportPixelDimensions('feed_4_5', 'ultra'), { width: 1620, height: 2025 });
+  assert.deepEqual(computeExportPixelDimensions('quadrado_1_1', 'hd'), { width: 1080, height: 1080 });
+  assert.equal(
+    buildDatasheetAssetFilename('ficha-tecnica-actros.pdf', 'image_png', 'stories_9_16'),
+    'ficha-tecnica-actros-stories_9_16.png'
+  );
+  assert.equal(
+    buildDatasheetAssetFilename('ficha-tecnica-actros.pdf', 'image_jpg', 'feed_4_5'),
+    'ficha-tecnica-actros-feed_4_5.jpg'
+  );
+  assert.equal(
+    buildDatasheetAssetFilename('ficha-tecnica-actros.pdf', 'pdf_mobile', 'stories_9_16'),
+    'ficha-tecnica-actros-mobile-stories_9_16.pdf'
+  );
+  assert.equal(
+    buildDatasheetAssetFilename('ficha-tecnica-actros.pdf', 'pdf_a4', 'a4_portrait'),
+    'ficha-tecnica-actros.pdf'
+  );
+});
+
+test('Universal Visual Announcement (vitrine) adapts specs neutrally for trucks and trailers and generates clean 1-page PDF', async () => {
+  const truckModel = buildTruckDatasheetModel(
+    sampleTruck,
+    { phone: '(49) 99936-2681', email: 'contato@caminhoesavenda.com' },
+    { layoutStyle: 'vitrine' }
+  );
+
+  assert.equal(truckModel.layoutStyle, 'vitrine');
+  assert.equal(truckModel.brandMonogram, 'MB');
+  assert.equal(truckModel.universalSpecItems.length, 9);
+  assert.ok(truckModel.universalSpecItems.some((s) => s.label === 'Marca / Modelo'));
+  assert.ok(truckModel.universalSpecItems.some((s) => s.label === 'Motor / Potência' && s.value === 'OM 460 510cv'));
+
+  const trailerTruck: TruckItem = {
+    ...sampleTruck,
+    id: 'carreta-randon-ls-2023',
+    titulo: 'Carreta Randon Graneleira 3 Eixos LS 2023',
+    marca: 'Randon',
+    modelo: 'Graneleira LS',
+    perfil: 'carretas',
+    carroceria: 'Graneleiro',
+    tracao: '3 Eixos',
+    quilometragem: 0,
+    motor: '',
+    cambio: '',
+    combustivel: '',
+  };
+
+  const trailerModel = buildTruckDatasheetModel(
+    trailerTruck,
+    { phone: '(49) 99936-2681', email: 'contato@caminhoesavenda.com' },
+    { layoutStyle: 'vitrine' }
+  );
+
+  assert.equal(trailerModel.brandMonogram, 'RA');
+  assert.equal(trailerModel.universalSpecItems.length, 9);
+  assert.ok(trailerModel.universalSpecItems.some((s) => s.label === 'Implemento / Tipo' && s.value === 'Graneleiro'));
+  assert.ok(trailerModel.universalSpecItems.some((s) => s.label === 'Configuração / Eixos' && s.value === '3 Eixos'));
+
+  const vitrinePdf = await buildTruckListingPdfDoc(
+    sampleTruck,
+    { phone: '(49) 99936-2681', email: 'contato@caminhoesavenda.com' },
+    { layoutStyle: 'vitrine', fontFamily: 'site' }
+  );
+
+  assert.equal(vitrinePdf.pageCount, 1);
+  assert.ok(vitrinePdf.filename.startsWith('anuncio-visual-'));
+  const rawBytes = Buffer.from(vitrinePdf.doc.output('arraybuffer')).toString('latin1');
+  assert.ok(!rawBytes.includes('/caminhoes/truck-actros-2651'));
+  assert.ok(!rawBytes.includes('REF. #'));
+  assert.ok(!rawBytes.includes('truck-actros-2651'));
+});
+
+test('Brazilian brand intelligence detects all major national truck & trailer brands and strips duplicate brand/year from titles', async () => {
+  const { detectTruckBrandKey, buildSmartVehicleTitleParts } = await import('./truckBrandEmblems');
+
+  // Explicit + typo + model-code detection across Brazilian market
+  assert.equal(detectTruckBrandKey('Mercedes-Benz', 'Actros 2651'), 'mercedes');
+  assert.equal(detectTruckBrandKey('Volkswagem', '17.250'), 'volkswagen');
+  assert.equal(detectTruckBrandKey('', 'FH 540 6x4'), 'volvo');
+  assert.equal(detectTruckBrandKey('', 'R450 Highline'), 'scania');
+  assert.equal(detectTruckBrandKey('Ford', 'Cargo 1119'), 'ford');
+  assert.equal(detectTruckBrandKey('', 'Tector 240E28'), 'iveco');
+  assert.equal(detectTruckBrandKey('DAF', 'XF 530'), 'daf');
+  assert.equal(detectTruckBrandKey('MAN', 'TGX 28.440'), 'man');
+  assert.equal(detectTruckBrandKey('Agrale', 'A10000'), 'agrale');
+  assert.equal(detectTruckBrandKey('Hyundai', 'HR Baú'), 'hyundai');
+  assert.equal(detectTruckBrandKey('Foton', 'Aumark S 1217'), 'foton');
+  assert.equal(detectTruckBrandKey('Sinotruk', 'Howo A7'), 'sinotruk');
+  assert.equal(detectTruckBrandKey('Shacman', 'X3000'), 'shacman');
+  assert.equal(detectTruckBrandKey('Randon', 'Graneleira 3 Eixos'), 'randon');
+  assert.equal(detectTruckBrandKey('Facchini', 'Basculante'), 'facchini');
+  assert.equal(detectTruckBrandKey('Guerra', 'Sider'), 'guerra');
+  assert.equal(detectTruckBrandKey('Librelato', 'Baú Frigorífico'), 'librelato');
+  assert.equal(detectTruckBrandKey('Noma', 'Graneleira Titanium'), 'noma');
+  assert.equal(detectTruckBrandKey('Caterpillar', '320D'), 'caterpillar');
+
+  // Case 1: Brand + Year embedded in title must NOT repeat brand or year
+  const vw = buildSmartVehicleTitleParts({
+    marca: 'Volkswagen',
+    modelo: '17.250',
+    titulo: 'Volkswagen 17.250 4x2 2012',
+    ano_fabricacao: 2012,
+    ano_modelo: 2012,
+  });
+  assert.equal(vw.brandKey, 'volkswagen');
+  assert.equal(vw.modelTitle, '17.250 4x2');
+  assert.equal(vw.yearLabel, 'Ano 2012');
+
+  // Case 2: Double year in title ("2014 | Ano 2014") collapses cleanly to single year
+  const ford = buildSmartVehicleTitleParts({
+    marca: 'Ford',
+    modelo: 'Cargo 1119',
+    titulo: 'Ford Cargo 1119 4x2 2014 | Ano 2014',
+    ano_fabricacao: 2014,
+    ano_modelo: 2014,
+  });
+  assert.equal(ford.brandKey, 'ford');
+  assert.equal(ford.modelTitle, 'Cargo 1119 4x2');
+  assert.equal(ford.yearLabel, 'Ano 2014');
+
+  // Case 3: Year pair (2021/2022) stripped from modelTitle and rendered once in yearLabel
+  const actros = buildSmartVehicleTitleParts({
+    marca: 'Mercedes-Benz',
+    modelo: 'Actros 2651',
+    titulo: 'Mercedes-Benz Actros 2651 6x4 Teto Alto 2021/2022',
+    ano_fabricacao: 2021,
+    ano_modelo: 2022,
+  });
+  assert.equal(actros.brandKey, 'mercedes');
+  assert.equal(actros.modelTitle, 'Actros 2651 6x4 Teto Alto');
+  assert.equal(actros.yearLabel, 'Ano 2021/2022');
+
+  // Case 4: 4-digit classic model code (Mercedes 1938) is strictly protected while real year (2002) is stripped
+  const mb1938 = buildSmartVehicleTitleParts({
+    marca: 'Mercedes-Benz',
+    modelo: '1938 S',
+    titulo: 'Mercedes-Benz 1938 S 6x2 2002',
+    ano_fabricacao: 2002,
+    ano_modelo: 2002,
+  });
+  assert.equal(mb1938.brandKey, 'mercedes');
+  assert.equal(mb1938.modelTitle, '1938 S 6x2');
+  assert.equal(mb1938.yearLabel, 'Ano 2002');
+});
+
+test('resolveTruckDatasheetContact prioritizes truck WhatsApp and partnerStore over portal admin profile', () => {
+  const adminProfile = {
+    id: 'user-admin-1',
+    role: 'admin' as const,
+    nome: 'Carlos Administrador',
+    empresa_nome: 'Caminhões à Venda Oficial',
+    telefone: '(11) 99999-0001',
+    whatsapp: '5511999990001',
+  };
+
+  // Case 1: Listing posted by admin with its own real WhatsApp must NOT show (11) 99999-0001 or admin brand
+  const adContact = resolveTruckDatasheetContact({
+    truck: { whatsapp: '5549999362681', telefone: undefined, revenda_id: undefined },
+    sellerProfile: adminProfile,
+    siteSettings: { phone: '(11) 99999-9999' },
+  });
+  assert.equal(adContact.sellerPhone, '(49) 99936-2681');
+  assert.equal(adContact.sellerName, '');
+  assert.equal(adContact.source, 'truck');
+
+  // Case 2: Linked partner dealership wins over admin profile and fills store name
+  const partnerContact = resolveTruckDatasheetContact({
+    truck: { whatsapp: '', telefone: '', revenda_id: 'rev-1' },
+    partnerStore: {
+      nome: 'Paraná Caminhões & Carretas',
+      telefone: '(41) 3333-4444',
+      whatsapp: '5541999887766',
+    },
+    sellerProfile: adminProfile,
+    siteSettings: { phone: '(11) 99999-9999' },
+  });
+  assert.equal(partnerContact.sellerPhone, '(41) 99988-7766');
+  assert.equal(partnerContact.sellerName, 'Paraná Caminhões & Carretas');
+  assert.equal(partnerContact.source, 'partner');
+
+  // Case 3: Genuine dealer/seller profile retains its store name and provides fallback phone
+  const dealerContact = resolveTruckDatasheetContact({
+    truck: { whatsapp: '', telefone: '', revenda_id: undefined },
+    sellerProfile: {
+      id: 'user-revenda-1',
+      role: 'revenda',
+      nome: 'Paraná Caminhões',
+      empresa_nome: 'Paraná Caminhões & Carretas',
+      telefone: '(41) 3333-4444',
+      whatsapp: '5541999887766',
+    },
+    siteSettings: { phone: '(11) 99999-9999' },
+  });
+  assert.equal(dealerContact.sellerPhone, '(41) 99988-7766');
+  assert.equal(dealerContact.sellerName, 'Paraná Caminhões & Carretas');
+  assert.equal(dealerContact.source, 'seller');
+
+  // Case 4: Falls back to siteSettings.phone when listing/partner/seller phones are empty
+  const siteFallback = resolveTruckDatasheetContact({
+    truck: { whatsapp: '', telefone: '', revenda_id: undefined },
+    sellerProfile: null,
+    siteSettings: { phone: '(11) 99999-9999' },
+  });
+  assert.equal(siteFallback.sellerPhone, '(11) 99999-9999');
+  assert.equal(siteFallback.source, 'site');
+});
+
+test('orderTruckPhotosForDatasheet supports selecting 3 photos cleanly (1 hero + 2 extras)', () => {
+  const ordered3 = orderTruckPhotosForDatasheet(sampleTruck, undefined, 3);
+  assert.equal(ordered3.length, 3);
+  assert.deepEqual(ordered3, ['/img/front.jpg', '/img/side.jpg', '/img/cabin.jpg']);
+});
+
+test('buildTruckDatasheetModel leaves KM blank and never outputs "Zero km / Novo" when quilometragem is 0', () => {
+  const noKmTruck: TruckItem = {
+    ...sampleTruck,
+    titulo: 'Volkswagen 8150 Delivery 3/4 2010',
+    marca: 'Volkswagen',
+    modelo: '8150 Delivery',
+    ano_fabricacao: 2010,
+    ano_modelo: 2010,
+    quilometragem: 0,
+    descricao: 'Suspensão pneumática, plataforma.',
+  };
+
+  const model = buildTruckDatasheetModel(
+    noKmTruck,
+    { phone: '(49) 99936-2681', email: 'contato@caminhoesavenda.com' },
+    { layoutStyle: 'vitrine' }
+  );
+
+  assert.equal(model.universalSpecItems.length, 9);
+  assert.ok(!model.universalSpecItems.some((s) => s.label === 'Quilometragem'));
+  assert.ok(!model.universalSpecItems.some((s) => /zero km/i.test(s.value)));
+  assert.ok(model.universalSpecItems.some((s) => s.label === 'Localização' && s.value === 'Curitiba/PR'));
+
+  const kmSpecItem = model.specItems.find((s) => s.label === 'Quilometragem');
+  assert.equal(kmSpecItem?.value, '');
+
+  const kmOfertaItem = model.ofertaSpecItems.find((s) => s.label === 'QUILOMETRAGEM');
+  assert.equal(kmOfertaItem?.value, '');
+
+  assert.equal(model.quickHighlights.length, 4);
+  assert.ok(!model.quickHighlights.some((s) => /zero km/i.test(s.value)));
+});
+
+
+
+

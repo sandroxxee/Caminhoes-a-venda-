@@ -21,12 +21,14 @@ import {
   Database,
   Plus,
   RefreshCw,
+  Crown,
 } from 'lucide-react';
 import { computePlatformMetrics, getTopPerformingTrucks } from '../utils/adminMetrics';
 import { generateTruckListingPdf, generateCatalogListingsPdf } from '../utils/pdfDocuments';
 import { OptimizedImage } from '../components/OptimizedImage';
 import { EditTruckModal } from '../components/EditTruckModal';
 import { AdminAppearanceEditor } from '../components/AdminAppearanceEditor';
+import { AdminWhiteLabelKitCard } from '../components/AdminWhiteLabelKitCard';
 import { getEffectiveNegotiationStatus } from '../utils/truckEdit';
 import { TruckItem, UserRole } from '../types';
 import {
@@ -113,6 +115,29 @@ export const AdminAnunciosPage: React.FC = () => {
     });
   }, [trucks, statusFilter, deferredSearch]);
 
+  const statusCounts = useMemo(() => {
+    let aprovado = 0;
+    let pendente = 0;
+    let reprovado = 0;
+    let reservado = 0;
+    let vendido = 0;
+    for (const t of trucks) {
+      if (t.status_publicacao === 'aprovado') aprovado += 1;
+      if (t.status_publicacao === 'pendente') pendente += 1;
+      if (t.status_publicacao === 'reprovado') reprovado += 1;
+      if (getEffectiveNegotiationStatus(t) === 'reservado') reservado += 1;
+      if (t.vendido) vendido += 1;
+    }
+    return {
+      todos: trucks.length,
+      aprovado,
+      pendente,
+      reprovado,
+      reservado,
+      vendido,
+    };
+  }, [trucks]);
+
   const visibleTrucks = useMemo(
     () => filtered.slice(0, visibleCount),
     [filtered, visibleCount]
@@ -195,6 +220,51 @@ export const AdminAnunciosPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Quick 1-click status filters */}
+      <div
+        data-testid="admin-anuncios-quick-filters"
+        className="flex flex-wrap items-center gap-2"
+      >
+        {(
+          [
+            { key: 'todos', label: 'Todos', count: statusCounts.todos },
+            { key: 'pendente', label: 'Pendentes', count: statusCounts.pendente },
+            { key: 'aprovado', label: 'Publicados', count: statusCounts.aprovado },
+            { key: 'reservado', label: 'Reservados', count: statusCounts.reservado },
+            { key: 'vendido', label: 'Vendidos', count: statusCounts.vendido },
+            { key: 'reprovado', label: 'Reprovados', count: statusCounts.reprovado },
+          ] as const
+        ).map((tab) => {
+          const isActive = statusFilter === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              data-testid={`admin-anuncios-filter-${tab.key}`}
+              onClick={() => setStatusFilter(tab.key)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer border ${
+                isActive
+                  ? 'bg-[#1877f2] text-white border-[#1877f2] shadow-sm'
+                  : 'bg-white dark:bg-[#0b162f] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-blue-500/25 hover:border-[#1877f2]'
+              }`}
+            >
+              <span>{tab.label}</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-md text-[10px] font-black tabular-nums ${
+                  isActive
+                    ? 'bg-white/20 text-white'
+                    : tab.key === 'pendente' && tab.count > 0
+                      ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                      : 'bg-slate-100 dark:bg-blue-950/70 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                {tab.count}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
       <div className="bg-white dark:bg-[#0b162f] p-4 rounded-2xl border border-slate-200 dark:border-blue-500/25 flex flex-col sm:flex-row gap-3 items-center justify-between">
         <div className="relative w-full sm:max-w-sm">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
@@ -226,17 +296,17 @@ export const AdminAnunciosPage: React.FC = () => {
               if (filtered.length === 0) return;
               setExportingPdf('catalog');
               try {
-                await generateCatalogListingsPdf(filtered, siteSettings, 'Catálogo Administrativo de Anúncios');
-                showToast(`Catálogo PDF gerado com ${filtered.length} anúncio(s)!`, 'success');
+                await generateCatalogListingsPdf(filtered, siteSettings, 'Vitrine de Veículos Disponíveis');
+                showToast(`Vitrine PDF gerada com ${filtered.length} anúncio(s)!`, 'success');
               } catch {
-                showToast('Não foi possível gerar o catálogo PDF.', 'error');
+                showToast('Não foi possível gerar a vitrine em PDF.', 'error');
               } finally {
                 setExportingPdf(null);
               }
             }}
             className="w-full sm:w-auto bg-[#1877f2] hover:bg-[#0f5fc8] disabled:opacity-50 text-white px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
           >
-            <FileText className="w-3.5 h-3.5" /> {exportingPdf === 'catalog' ? 'Gerando PDF...' : `Catálogo PDF (${filtered.length})`}
+            <FileText className="w-3.5 h-3.5" /> {exportingPdf === 'catalog' ? 'Gerando PDF...' : `Vitrine PDF (${filtered.length})`}
           </button>
           <button
             type="button"
@@ -249,18 +319,24 @@ export const AdminAnunciosPage: React.FC = () => {
       </div>
 
       <div className="space-y-4">
-        {visibleTrucks.map(truck => {
+        {visibleTrucks.map((truck, idx) => {
           const img = truck.imagens?.[0]?.image_url || '/src/assets/images/truck_actros_white_1794670547112.jpg';
+          const isTopRow = idx < 3;
           return (
             <div
               key={truck.id}
-              className="truck-row-perf bg-white dark:bg-[#0b162f] p-5 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4"
+              className={`${
+                isTopRow ? 'card-perf' : 'cv-auto cv-auto-row truck-row-perf'
+              } bg-white dark:bg-[#0b162f] p-5 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4`}
             >
               <div className="flex items-center gap-4">
                 <OptimizedImage
                   src={img}
                   alt={truck.titulo}
                   variant="thumb"
+                  priority={isTopRow}
+                  nativeLazy
+                  useCvAuto={!isTopRow}
                   wrapperClassName="w-24 h-18 rounded-2xl shrink-0"
                   className="w-full h-full object-cover"
                 />
@@ -483,61 +559,119 @@ export const AdminAnunciosPage: React.FC = () => {
    2. /admin/usuarios — User & Role Management
    -------------------------------------------------------------------------- */
 export const AdminUsuariosPage: React.FC = () => {
-  const { users, toggleUserActive, updateUserRole } = useApp();
+  const { users, toggleUserActive, updateUserRole, vipUserIds, toggleUserVip } = useApp();
+  const [search, setSearch] = useState('');
+
+  const filteredUsers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return users;
+    return users.filter((u) =>
+      `${u.nome} ${u.email} ${u.telefone} ${u.role}`.toLowerCase().includes(q)
+    );
+  }, [users, search]);
 
   return (
     <div className="site-container py-8 space-y-6">
       <AdminBackHeader
         title="Gestão de Usuários e Permissões"
-        subtitle="Gerencie perfis de acesso (Comprador, Vendedor, Revenda, Admin) e bloqueios"
+        subtitle="Gerencie perfis de acesso (Comprador, Vendedor, Revenda, Admin), selo VIP e bloqueios"
         icon={<Icon3DUsers className="w-13 h-13" />}
       />
 
-      <div className="bg-white dark:bg-[#0b162f] rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm overflow-hidden">
-        <div className="divide-y divide-slate-200 dark:divide-blue-900/50">
-          {users.map(u => (
-            <div key={u.id} className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-black text-slate-900 dark:text-white">{u.nome}</h3>
-                  <span className={`text-[11px] font-bold ${u.ativo ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
-                    {u.ativo ? '· Ativo' : '· Bloqueado'}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-600 dark:text-slate-300">
-                  {u.email} · {u.telefone} · Último acesso: {u.ultimo_acesso || 'Recente'}
-                </p>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <select
-                  value={u.role}
-                  onChange={(e) => updateUserRole(u.id, e.target.value as UserRole)}
-                  aria-label={`Permissão de ${u.nome}`}
-                  className="bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/25 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white cursor-pointer"
-                >
-                  <option value="comprador">Comprador</option>
-                  <option value="vendedor">Vendedor</option>
-                  <option value="revenda">Revenda</option>
-                  <option value="admin">Admin</option>
-                </select>
-
-                <button
-                  type="button"
-                  onClick={() => toggleUserActive(u.id)}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
-                    u.ativo
-                      ? 'bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/30'
-                      : 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                  }`}
-                >
-                  {u.ativo ? <UserX className="w-3.5 h-3.5" /> : <UserCheck className="w-3.5 h-3.5" />}
-                  <span>{u.ativo ? 'Bloquear' : 'Reativar'}</span>
-                </button>
-              </div>
-            </div>
-          ))}
+      <div className="bg-white dark:bg-[#0b162f] p-4 rounded-2xl border border-slate-200 dark:border-blue-500/25 flex flex-col sm:flex-row items-center justify-between gap-3">
+        <div className="relative w-full sm:max-w-sm">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+          <input
+            type="text"
+            data-testid="admin-usuarios-search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Buscar usuário por nome, e-mail ou cargo..."
+            className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/25 rounded-xl pl-10 pr-4 py-2.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400"
+          />
         </div>
+        <div className="flex items-center gap-2 text-xs font-bold text-slate-600 dark:text-slate-300">
+          <span>{filteredUsers.length} conta(s)</span>
+          <span>·</span>
+          <span className="text-amber-600 dark:text-amber-300 inline-flex items-center gap-1">
+            <Crown className="w-3.5 h-3.5" /> {vipUserIds.length} VIP
+          </span>
+        </div>
+      </div>
+
+      <div className="bg-white dark:bg-[#0b162f] rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm overflow-hidden">
+        {filteredUsers.length === 0 ? (
+          <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+            Nenhum usuário encontrado para "{search}".
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-200 dark:divide-blue-900/50">
+            {filteredUsers.map((u) => {
+              const isVip = vipUserIds.includes(u.id);
+              return (
+                <div key={u.id} className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-sm font-black text-slate-900 dark:text-white">{u.nome}</h3>
+                      <span className={`text-[11px] font-bold ${u.ativo ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
+                        {u.ativo ? '· Ativo' : '· Bloqueado'}
+                      </span>
+                      {isVip && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-700 dark:text-amber-300 text-[10px] font-black inline-flex items-center gap-1">
+                          <Crown className="w-3 h-3" /> VIP
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-600 dark:text-slate-300">
+                      {u.email} · {u.telefone} · Último acesso: {u.ultimo_acesso || 'Recente'}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      data-testid={`admin-user-vip-btn-${u.id}`}
+                      onClick={() => toggleUserVip(u.id)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition border ${
+                        isVip
+                          ? 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 border-amber-400/40'
+                          : 'bg-slate-50 dark:bg-[#060f24] hover:border-amber-400 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-blue-500/25'
+                      }`}
+                    >
+                      <Crown className="w-3.5 h-3.5" />
+                      <span>{isVip ? 'Remover VIP' : 'Dar VIP'}</span>
+                    </button>
+
+                    <select
+                      value={u.role}
+                      onChange={(e) => updateUserRole(u.id, e.target.value as UserRole)}
+                      aria-label={`Permissão de ${u.nome}`}
+                      className="bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/25 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white cursor-pointer"
+                    >
+                      <option value="comprador">Comprador</option>
+                      <option value="vendedor">Vendedor</option>
+                      <option value="revenda">Revenda</option>
+                      <option value="admin">Admin</option>
+                    </select>
+
+                    <button
+                      type="button"
+                      onClick={() => toggleUserActive(u.id)}
+                      className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
+                        u.ativo
+                          ? 'bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/30'
+                          : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                      }`}
+                    >
+                      {u.ativo ? <UserX className="w-3.5 h-3.5" /> : <UserCheck className="w-3.5 h-3.5" />}
+                      <span>{u.ativo ? 'Bloquear' : 'Reativar'}</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -630,9 +764,11 @@ export const AdminAparenciaPage: React.FC = () => {
     <div className="site-container py-8 space-y-6">
       <AdminBackHeader
         title="Editor de Aparência, Capa & Pacotes de Ícones"
-        subtitle="Troque a foto de capa da Home, instale novos pacotes de ícones, personalize ícones individuais e sincronize com o Supabase"
+        subtitle="Troque a foto de capa da Home, instale novos pacotes de ícones, personalize ícones individuais e exporte o Kit White-Label"
         icon={<Icon3DAppearance className="w-13 h-13" />}
       />
+
+      <AdminWhiteLabelKitCard />
 
       <AdminAppearanceEditor />
     </div>

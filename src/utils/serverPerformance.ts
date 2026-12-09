@@ -1,10 +1,153 @@
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type http from 'node:http';
 import type express from 'express';
 
 export type NegotiatedEncoding = 'br' | 'gzip' | null;
+
+export interface StaticHttpCachePolicy {
+  cacheControl: string;
+  immutable: boolean;
+  crossOriginResourcePolicy?: 'cross-origin';
+  timingAllowOrigin?: '*';
+  vary?: string;
+}
+
+const IMAGE_ASSET_EXT_RE = /\.(?:webp|avif|jpe?g|png|gif|svg|ico)$/i;
+const FONT_ASSET_EXT_RE = /\.(?:woff2?|ttf|otf|eot)$/i;
+const STATIC_ASSET_FALLBACK_EXT_RE = /\.(?:js|mjs|css|json|xml|txt|map)$/i;
+
+/**
+ * Resolves aggressive HTTP caching headers tailored for truck catalog photos,
+ * fingerprinted Vite bundles, fonts, and PWA control assets.
+ */
+export function resolveStaticCacheHeaders(
+  reqPath: string,
+  options?: { isProd?: boolean }
+): StaticHttpCachePolicy | null {
+  const isProd = options?.isProd ?? true;
+  const cleanPath = (reqPath || '/').split('?')[0].split('#')[0] || '/';
+  const normalizedPath = cleanPath.startsWith('/') ? cleanPath : `/${cleanPath}`;
+  const lower = normalizedPath.toLowerCase();
+
+  // PWA Service Worker & manifest must always revalidate to avoid stuck worker versions
+  if (
+    lower === '/sw.js' ||
+    lower === '/dev-sw.js' ||
+    lower === '/register-sw.js' ||
+    lower === '/registersw.js' ||
+    lower === '/manifest.webmanifest'
+  ) {
+    return {
+      cacheControl: 'no-cache, no-store, must-revalidate',
+      immutable: false,
+    };
+  }
+
+  // HTML documents must revalidate so clients always resolve latest asset hashes
+  if (lower === '/' || lower.endsWith('.html')) {
+    return {
+      cacheControl: 'no-cache, must-revalidate',
+      immutable: false,
+    };
+  }
+
+  // Immutable hashed Vite output (/assets/*) and unique random-named uploaded site assets
+  if (lower.startsWith('/assets/') || lower.startsWith('/api/site-assets/')) {
+    return {
+      cacheControl: isProd
+        ? 'public, max-age=31536000, immutable'
+        : 'public, max-age=86400, stale-while-revalidate=604800',
+      immutable: isProd,
+      crossOriginResourcePolicy: 'cross-origin',
+      timingAllowOrigin: '*',
+    };
+  }
+
+  // Timestamped & WebP-preprocessed catalog truck & hero images
+  if (lower.startsWith('/src/assets/images/')) {
+    return {
+      cacheControl: isProd
+        ? 'public, max-age=31536000, immutable'
+        : 'public, max-age=86400, stale-while-revalidate=604800',
+      immutable: isProd,
+      crossOriginResourcePolicy: 'cross-origin',
+      timingAllowOrigin: '*',
+      vary: 'Accept',
+    };
+  }
+
+  // Public Supabase CORS image proxy endpoint (supports 304 + long SWR window)
+  if (lower === '/api/media/image-proxy') {
+    return {
+      cacheControl: 'public, max-age=2592000, stale-while-revalidate=31536000',
+      immutable: false,
+      crossOriginResourcePolicy: 'cross-origin',
+      timingAllowOrigin: '*',
+    };
+  }
+
+  // Web fonts (/fonts/* or font extensions)
+  if (lower.startsWith('/fonts/') || FONT_ASSET_EXT_RE.test(lower)) {
+    return {
+      cacheControl: isProd ? 'public, max-age=31536000, immutable' : 'public, max-age=86400',
+      immutable: isProd,
+      crossOriginResourcePolicy: 'cross-origin',
+      timingAllowOrigin: '*',
+    };
+  }
+
+  // Unhashed public images/icons/uploads (.webp, .avif, .jpg, .png, .svg, .ico)
+  if (IMAGE_ASSET_EXT_RE.test(lower)) {
+    return {
+      cacheControl: isProd
+        ? 'public, max-age=604800, stale-while-revalidate=2592000'
+        : 'public, max-age=3600, stale-while-revalidate=86400',
+      immutable: false,
+      crossOriginResourcePolicy: 'cross-origin',
+      timingAllowOrigin: '*',
+    };
+  }
+
+  // Other static files inside dist/ (unhashed JS/CSS/JSON outside /assets/)
+  if (STATIC_ASSET_FALLBACK_EXT_RE.test(lower)) {
+    return {
+      cacheControl: isProd ? 'public, max-age=86400, stale-while-revalidate=604800' : 'no-cache',
+      immutable: false,
+    };
+  }
+
+  return null;
+}
+
+export function applyStaticCacheHeaders(
+  res: { setHeader(name: string, value: string | number | readonly string[]): unknown },
+  reqPath: string,
+  options?: { isProd?: boolean }
+): StaticHttpCachePolicy | null {
+  const policy = resolveStaticCacheHeaders(reqPath, options);
+  if (!policy) return null;
+
+  res.setHeader('Cache-Control', policy.cacheControl);
+  if (policy.crossOriginResourcePolicy) {
+    res.setHeader('Cross-Origin-Resource-Policy', policy.crossOriginResourcePolicy);
+  }
+  if (policy.timingAllowOrigin) {
+    res.setHeader('Timing-Allow-Origin', policy.timingAllowOrigin);
+  }
+  if (policy.vary) {
+    res.setHeader('Vary', policy.vary);
+  }
+  return policy;
+}
+
+export function computeWeakEtag(payload: Buffer | string): string {
+  const buf = typeof payload === 'string' ? Buffer.from(payload, 'utf8') : payload;
+  const digest = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 16);
+  return `W/"${buf.length}-${digest}"`;
+}
 
 const COMPRESSIBLE_CONTENT_TYPE_RE =
   /^(text\/|application\/(?:json|javascript|ecmascript|xml|xhtml\+xml|manifest\+json|ld\+json)|image\/svg\+xml)/i;
@@ -265,11 +408,8 @@ export function createPrecompressedStaticMiddleware(distDir: string): express.Re
     res.setHeader('Content-Type', match.contentType);
     res.vary('Accept-Encoding');
 
-    if (req.path.startsWith('/assets/')) {
-      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-    } else if (req.path === '/sw.js' || req.path === '/registerSW.js' || req.path === '/manifest.webmanifest') {
-      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    } else {
+    const policy = applyStaticCacheHeaders(res, req.path, { isProd: true });
+    if (!policy) {
       res.setHeader('Cache-Control', 'public, max-age=86400');
     }
 

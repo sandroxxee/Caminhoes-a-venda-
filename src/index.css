@@ -98,6 +98,34 @@
   contain: layout style;
 }
 
+.cv-auto-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 360px;
+  contain: layout style paint;
+}
+
+.cv-auto-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 132px;
+  contain: layout style paint;
+}
+
+.cv-auto-media {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 220px;
+  contain: layout style paint;
+}
+
+.cv-auto-img-placeholder {
+  background-color: #f1f5f9;
+  background-image: linear-gradient(135deg, #e2e8f0 0%, #f8fafc 50%, #e2e8f0 100%);
+}
+
+.dark .cv-auto-img-placeholder {
+  background-color: #060f24;
+  background-image: linear-gradient(135deg, #060f24 0%, #0d1d42 50%, #060f24 100%);
+}
+
 .cv-auto-categories {
   content-visibility: auto;
   contain-intrinsic-size: auto 156px;

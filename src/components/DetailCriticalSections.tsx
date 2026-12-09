@@ -121,7 +121,8 @@ const CATEGORY_DISPLAY_LABELS: Record<string, string> = {
   caminhoes: 'Caminhões',
   carretas: 'Carretas',
   implementos: 'Implementos',
-  maquinas: 'Máquinas',
+  maquinas: 'Máquinas Pesadas',
+  agricola: 'Agrícola',
   onibus: 'Ônibus',
   utilitarios: 'Utilitários',
   pecas: 'Peças',
@@ -140,7 +141,9 @@ export const DetailSpecificationsCard: React.FC<{ truck: TruckItem }> = memo(({ 
 
   const brandModel = `${cleanVal(truck.marca)} ${cleanVal(truck.modelo)}`.trim();
   const categoryLabel = truck.perfil ? CATEGORY_DISPLAY_LABELS[truck.perfil] || cleanVal(truck.perfil) : '';
-  const hasKm = Number.isFinite(truck.quilometragem) && truck.quilometragem > 0;
+  const isHourMeterCategory = truck.perfil === 'maquinas' || truck.perfil === 'agricola';
+  const isPartsCategory = truck.perfil === 'pecas';
+  const hasUsageMetric = Number.isFinite(truck.quilometragem) && truck.quilometragem > 0;
   const carroceria = cleanVal(truck.carroceria);
   const tracao = cleanVal(truck.tracao);
   const cambio = cleanVal(truck.cambio);
@@ -158,14 +161,16 @@ export const DetailSpecificationsCard: React.FC<{ truck: TruckItem }> = memo(({ 
           value: `${truck.ano_fabricacao || truck.ano_modelo}/${truck.ano_modelo || truck.ano_fabricacao}`,
         }
       : null,
-    hasKm
+    hasUsageMetric
       ? {
-          label: 'Quilometragem',
-          value: `${Math.round(truck.quilometragem).toLocaleString('pt-BR')} km`,
+          label: isHourMeterCategory ? 'Horímetro' : 'Quilometragem',
+          value: `${Math.round(truck.quilometragem).toLocaleString('pt-BR')} ${isHourMeterCategory ? 'h' : 'km'}`,
         }
       : null,
-    carroceria ? { label: 'Carroceria', value: carroceria } : null,
-    tracao ? { label: 'Tração', value: tracao } : null,
+    carroceria ? { label: isPartsCategory ? 'Tipo / Aplicação' : 'Carroceria', value: carroceria } : null,
+    tracao && !(isPartsCategory && tracao.toLowerCase() === 'não se aplica')
+      ? { label: isPartsCategory ? 'Procedência / Condição' : 'Tração', value: tracao }
+      : null,
     cambio ? { label: 'Transmissão / Câmbio', value: cambio } : null,
     motor ? { label: 'Potência / Motor', value: motor } : null,
     combustivel ? { label: 'Combustível', value: combustivel } : null,
@@ -177,9 +182,11 @@ export const DetailSpecificationsCard: React.FC<{ truck: TruckItem }> = memo(({ 
     <div className="bg-white dark:bg-slate-800 rounded-3xl p-6 border border-slate-200 dark:border-slate-700 shadow-sm space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-base font-bold text-slate-900 dark:text-white">Especificações Técnicas</h3>
-        {!hasKm && (
+        {!hasUsageMetric && !isPartsCategory && (
           <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            Quilometragem sob consulta com o anunciante
+            {isHourMeterCategory
+              ? 'Horímetro sob consulta com o anunciante'
+              : 'Quilometragem sob consulta com o anunciante'}
           </span>
         )}
       </div>

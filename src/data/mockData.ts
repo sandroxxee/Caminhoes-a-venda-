@@ -76,6 +76,7 @@ export const INITIAL_USERS: UserProfile[] = [
 export const INITIAL_PARTNERS: PartnerStore[] = [
   {
     id: 'rev-1',
+    owner_user_id: 'user-revenda-1',
     nome: 'Paraná Caminhões & Carretas',
     slug: 'parana-caminhoes',
     logo: '/src/assets/images/truck_actros_white_1794670547112.jpg',
@@ -344,7 +345,7 @@ export const INITIAL_TRUCKS: TruckItem[] = [
   {
     id: 'truck-5',
     user_id: 'user-revenda-3',
-    titulo: 'Escavadeira Caterpillar 320D2 & Graneleira',
+    titulo: 'Escavadeira Caterpillar 320D2',
     marca: 'Caterpillar',
     modelo: '320D2',
     ano_fabricacao: 2021,
@@ -394,7 +395,7 @@ export const INITIAL_TRUCKS: TruckItem[] = [
     quilometragem: 42000,
     cidade: 'Cascavel',
     estado: 'PR',
-    perfil: 'implementos',
+    perfil: 'caminhoes',
     carroceria: 'Basculante',
     tracao: '6x2',
     combustivel: 'Diesel S10',

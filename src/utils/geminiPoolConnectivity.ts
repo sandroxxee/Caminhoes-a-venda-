@@ -194,6 +194,24 @@ export const GEMINI_POOL_ENDPOINTS: readonly GeminiPoolEndpointSpec[] = [
     renderRelevant: false,
     description: 'Geração de imagens promocionais no Estúdio Admin',
   },
+  {
+    id: 'pdf-blueprint',
+    method: 'POST',
+    path: '/api/gemini/pdf-blueprint',
+    model: 'gemini-4-hydrogen',
+    poolBinding: 'primary-key',
+    renderRelevant: false,
+    description: 'Estruturação inteligente de PDFs A4 e Mobile (modo gratuito)',
+  },
+  {
+    id: 'svg-icons',
+    method: 'POST',
+    path: '/api/gemini/svg-icons',
+    model: 'gemini-4-hydrogen',
+    poolBinding: 'primary-key',
+    renderRelevant: false,
+    description: 'Criação de ícones vetoriais SVG/PNG sem API paga de imagem',
+  },
 ] as const;
 
 export type GeminiKeyConnectivityState =

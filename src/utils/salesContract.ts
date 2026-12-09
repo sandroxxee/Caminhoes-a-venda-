@@ -1,6 +1,11 @@
 import { TruckItem } from '../types';
 import { formatCurrencyBRL, formatDateBR, numeroParaExtensoBRL } from './bankValuation';
 import { formatBrazilianDocument } from './salesReceipt';
+import {
+  formatIntegerInWordsPtBr,
+  formatPercentWithWordsPtBr,
+  pluralizePtBr,
+} from './pdfLayoutEngine';
 
 export type ContractPaymentMode =
   | 'À Vista (PIX / Transferência Bancária)'
@@ -333,7 +338,7 @@ export function buildFormalContractClauses(contract: SalesContractData): FormalC
       paragraphs: [
         `4.1. Situação declarada de ônus e gravames: ${contract.situacaoGravames}.`,
         `4.2. Mediante a compensação do pagamento convencionado, o(a) VENDEDOR(A) obriga-se a emitir e assinar a Autorização para Transferência de Propriedade de Veículo em meio digital (ATPV-e / CRV) com reconhecimento de firma ou assinatura digital qualificada, bem como realizar a Comunicação de Venda junto ao DETRAN (art. 134 do Código de Trânsito Brasileiro).`,
-        `4.3. O(A) COMPRADOR(A) compromete-se a concluir a transferência de propriedade e regularização cadastral (inclusive RNTRC/ANTT e aferição de cronotacógrafo, quando aplicável) no prazo legal de ${prazoTransf} (${numeroParaExtensoBRL(prazoTransf).replace(/ reais| real/gi, '')}) dias, arcando com as taxas de vistoria e transferência (art. 123, §1º do CTB).`,
+        `4.3. O(A) COMPRADOR(A) compromete-se a concluir a transferência de propriedade e regularização cadastral (inclusive RNTRC/ANTT e aferição de cronotacógrafo, quando aplicável) no prazo legal de ${prazoTransf} (${formatIntegerInWordsPtBr(prazoTransf)}) ${pluralizePtBr(prazoTransf, 'dia', 'dias')}, arcando com as taxas de vistoria e transferência (art. 123, §1º do CTB).`,
       ],
     },
     {
@@ -348,7 +353,7 @@ export function buildFormalContractClauses(contract: SalesContractData): FormalC
       number: 'CLÁUSULA 6ª',
       title: 'DO INADIMPLEMENTO, PENALIDADES E DISPOSIÇÕES GERAIS',
       paragraphs: [
-        `6.1. Em caso de descumprimento injustificado de qualquer cláusula essencial ou desistência imotivada após a assinatura deste contrato, a parte infratora sujeitar-se-á ao pagamento de multa compensatória equivalente a ${contract.multaRescisoriaPercent}% (${contract.multaRescisoriaPercent} por cento) sobre o valor total do negócio, acrescida de juros moratórios de ${contract.jurosMensaisPercent}% ao mês e correção monetária em caso de atraso financeiro.`,
+        `6.1. Em caso de descumprimento injustificado de qualquer cláusula essencial ou desistência imotivada após a assinatura deste contrato, a parte infratora sujeitar-se-á ao pagamento de multa compensatória equivalente a ${formatPercentWithWordsPtBr(contract.multaRescisoriaPercent)} sobre o valor total do negócio, acrescida de juros moratórios de ${String(contract.jurosMensaisPercent).replace('.', ',')}% ao mês e correção monetária em caso de atraso financeiro.`,
         `6.2. O presente contrato obriga as partes, seus herdeiros e sucessores a qualquer título, sendo firmado em 2 (duas) vias de igual teor e forma, podendo ser assinado fisicamente ou por meio de assinatura eletrônica avançada/qualificada (Lei nº 14.063/2020 e MP 2.200-2/2001).`,
         ...(contract.clausulasAdicionais.trim()
           ? [`6.3. Cláusulas Complementares Acordadas: ${contract.clausulasAdicionais.trim()}`]

@@ -136,4 +136,36 @@ describe('listingsStore validators & merger', () => {
     assert.equal(row.preco, 790000);
     assert.equal(row.status_publicacao, 'aprovado');
   });
+
+  it('enforces revenda isolation and category-aware traction/fuel defaults', () => {
+    const sellerSpoof = validateCreateListingPayload(
+      {
+        titulo: 'Motor OM457 Completo Revisado',
+        perfil: 'pecas',
+        preco: 48000,
+        revenda_id: 'rev-1',
+      },
+      { uid: 'seller-99', role: 'vendedor' }
+    );
+    assert.equal(sellerSpoof.ok, true);
+    if (!sellerSpoof.ok) return;
+    assert.equal(sellerSpoof.truck.revenda_id, undefined);
+    assert.equal(sellerSpoof.truck.tracao, undefined);
+    assert.equal(sellerSpoof.truck.combustivel, undefined);
+    assert.equal(sellerSpoof.truck.cambio, undefined);
+
+    const revendaSpoof = validateCreateListingPayload(
+      {
+        titulo: 'Scania R540 2024 Semirreboque',
+        perfil: 'caminhoes',
+        preco: 840000,
+        revenda_id: 'rev-2',
+      },
+      { uid: 'user-revenda-1', role: 'revenda' }
+    );
+    assert.equal(revendaSpoof.ok, true);
+    if (!revendaSpoof.ok) return;
+    assert.equal(revendaSpoof.truck.revenda_id, 'rev-1');
+    assert.equal(revendaSpoof.truck.tracao, '6x2');
+  });
 });

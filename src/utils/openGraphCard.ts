@@ -1,4 +1,3 @@
-import QRCode from 'qrcode';
 import type { TruckItem } from '../types';
 import { formatBRL } from './massBroadcast';
 
@@ -321,6 +320,7 @@ function wrapCanvasLines(
 
 async function generateQrImage(url: string): Promise<HTMLImageElement | null> {
   try {
+    const { default: QRCode } = await import('qrcode');
     const dataUrl = await QRCode.toDataURL(url, {
       margin: 1,
       width: 180,

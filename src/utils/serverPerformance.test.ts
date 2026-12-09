@@ -4,9 +4,12 @@ import path from 'node:path';
 import {
   BoundedTtlCache,
   applyHttpConnectionOptimizations,
+  applyStaticCacheHeaders,
   compressPayloadBuffer,
+  computeWeakEtag,
   isCompressibleContentType,
   resolvePrecompressedStaticAsset,
+  resolveStaticCacheHeaders,
   selectBestEncoding,
 } from './serverPerformance';
 
@@ -129,4 +132,52 @@ test('applyHttpConnectionOptimizations configures keep-alive timeouts and TCP so
 
   assert.equal(noDelaySet, true);
   assert.deepEqual(keepAliveArgs, [true, 30_000]);
+});
+
+test('resolveStaticCacheHeaders enforces immutable 1-year caching for catalog media and no-store for SW scripts', () => {
+  const swPolicy = resolveStaticCacheHeaders('/sw.js', { isProd: true });
+  assert.equal(swPolicy?.cacheControl, 'no-cache, no-store, must-revalidate');
+  assert.equal(swPolicy?.immutable, false);
+
+  const htmlPolicy = resolveStaticCacheHeaders('/index.html', { isProd: true });
+  assert.equal(htmlPolicy?.cacheControl, 'no-cache, must-revalidate');
+
+  const catalogImgProd = resolveStaticCacheHeaders('/src/assets/images/volvo-480w.webp', { isProd: true });
+  assert.equal(catalogImgProd?.cacheControl, 'public, max-age=31536000, immutable');
+  assert.equal(catalogImgProd?.immutable, true);
+  assert.equal(catalogImgProd?.crossOriginResourcePolicy, 'cross-origin');
+  assert.equal(catalogImgProd?.timingAllowOrigin, '*');
+
+  const catalogImgDev = resolveStaticCacheHeaders('/src/assets/images/volvo-480w.webp', { isProd: false });
+  assert.equal(catalogImgDev?.cacheControl, 'public, max-age=86400, stale-while-revalidate=604800');
+
+  const siteAssetProd = resolveStaticCacheHeaders('/api/site-assets/covers/123-abc.webp', { isProd: true });
+  assert.equal(siteAssetProd?.cacheControl, 'public, max-age=31536000, immutable');
+
+  const proxyPolicy = resolveStaticCacheHeaders('/api/media/image-proxy?url=abc', { isProd: true });
+  assert.equal(proxyPolicy?.cacheControl, 'public, max-age=2592000, stale-while-revalidate=31536000');
+
+  const apiJson = resolveStaticCacheHeaders('/api/listings', { isProd: true });
+  assert.equal(apiJson, null);
+});
+
+test('applyStaticCacheHeaders and computeWeakEtag attach expected response headers', () => {
+  const headers = new Map<string, string>();
+  const res = {
+    setHeader(name: string, value: string) {
+      headers.set(name, value);
+    },
+  };
+
+  applyStaticCacheHeaders(res, '/assets/truck-abc123.webp', { isProd: true });
+  assert.equal(headers.get('Cache-Control'), 'public, max-age=31536000, immutable');
+  assert.equal(headers.get('Cross-Origin-Resource-Policy'), 'cross-origin');
+  assert.equal(headers.get('Timing-Allow-Origin'), '*');
+
+  const tagA = computeWeakEtag(Buffer.from('truck-bytes'));
+  const tagB = computeWeakEtag(Buffer.from('truck-bytes'));
+  const tagC = computeWeakEtag(Buffer.from('other-bytes'));
+  assert.match(tagA, /^W\/"\d+-[a-f0-9]{16}"$/);
+  assert.equal(tagA, tagB);
+  assert.notEqual(tagA, tagC);
 });

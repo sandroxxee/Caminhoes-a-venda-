@@ -49,7 +49,7 @@ function trioPorExtenso(n: number): string {
   return parts.join(' e ');
 }
 
-function inteiroPorExtenso(n: number): string {
+export function inteiroPorExtenso(n: number): string {
   if (n === 0) return 'zero';
 
   const milhoes = Math.floor(n / 1_000_000);

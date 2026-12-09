@@ -8,9 +8,11 @@ import {
   MAX_CACHED_IMAGES,
   PAGES_CACHE,
   SHELL_CACHE,
+  collectCatalogWarmImageUrls,
   handleImageCacheFirst,
   handleStaticAssetRequest,
   isConstrainedConnection,
+  isImageApiRoute,
   isImageRequest,
   isStaticAssetRequest,
   warmImageUrls,
@@ -137,6 +139,8 @@ sw.addEventListener('message', (event) => {
           urls: imageUrls,
           cacheStorage: caches,
           maxEntries: MAX_CACHED_IMAGES,
+          maxBatch: 32,
+          concurrency: 4,
         })
       );
     }
@@ -170,23 +174,18 @@ async function handleListingsApiRequest(event: FetchEventLike): Promise<Response
               });
 
               if (!isConstrainedConnection(getNavigatorConnection())) {
-                const primaryPhotos = data.listings
-                  .slice(0, 8)
-                  .map((truck) => {
-                    if (!Array.isArray(truck.imagens) || truck.imagens.length === 0) return undefined;
-                    return (
-                      truck.imagens.find((img) => img.principal)?.image_url ??
-                      truck.imagens[0]?.image_url
-                    );
-                  })
-                  .filter((photo): photo is string => typeof photo === 'string' && photo.length > 0);
+                const primaryPhotos = collectCatalogWarmImageUrls(data.listings, {
+                  variant: 'card',
+                  maxListings: 16,
+                  photosPerTruck: 1,
+                });
                 if (primaryPhotos.length > 0) {
                   await warmImageUrls({
                     urls: primaryPhotos,
                     cacheStorage: caches,
                     maxEntries: MAX_CACHED_IMAGES,
-                    maxBatch: 8,
-                    concurrency: 2,
+                    maxBatch: 16,
+                    concurrency: 3,
                   }).catch(() => 0);
                 }
               }
@@ -299,6 +298,20 @@ sw.addEventListener('fetch', (event) => {
     return;
   }
 
+  const waitUntil = (promise: Promise<unknown>) => event.waitUntil(promise);
+
+  // Cacheable image API routes (/api/site-assets/*, /api/media/image-proxy) use aggressive Cache-First
+  if (sameOrigin && isImageApiRoute(url)) {
+    event.respondWith(
+      handleImageCacheFirst({
+        request,
+        cacheStorage: caches,
+        waitUntil,
+      })
+    );
+    return;
+  }
+
   // Never intercept other /api/* endpoints (auth, Gemini AI, broadcasts, FFmpeg, etc.)
   if (sameOrigin && url.pathname.startsWith('/api/')) {
     return;
@@ -309,8 +322,6 @@ sw.addEventListener('fetch', (event) => {
     event.respondWith(handleNavigationRequest(request));
     return;
   }
-
-  const waitUntil = (promise: Promise<unknown>) => event.waitUntil(promise);
 
   // 3. Vehicle photos & icons (same-origin + remote storage images): Cache-First
   if (isImageRequest(url, request)) {

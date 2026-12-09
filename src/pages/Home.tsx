@@ -1,4 +1,4 @@
-import React, { useState, useMemo, memo } from 'react';
+import React, { useState, useMemo, useEffect, memo } from 'react';
 import { useApp } from '../context/AppContext';
 import { TruckCard } from '../components/TruckCard';
 import { CategoryRow } from '../components/CategoryRow';
@@ -13,6 +13,7 @@ import {
 import { Search, Check, ArrowRight, ChevronsRight } from 'lucide-react';
 import { AdSenseBannerSlot } from '../components/AdSenseBannerSlot';
 import { getActiveSlotsByPlacement } from '../utils/adSenseSlots';
+import { scheduleCatalogImageWarmup } from '../utils/imageCacheWarmup';
 
 export const Home: React.FC = memo(() => {
   const { trucks, navigate, prefetch, siteSettings, adSenseConfig } = useApp();
@@ -27,6 +28,15 @@ export const Home: React.FC = memo(() => {
     () => trucks.filter(t => t.status_publicacao === 'aprovado' && !t.vendido).slice(0, 4),
     [trucks]
   );
+
+  useEffect(() => {
+    const approved = trucks.filter((t) => t.status_publicacao === 'aprovado' && !t.vendido);
+    return scheduleCatalogImageWarmup(approved, {
+      variant: 'card',
+      maxListings: 16,
+      photosPerTruck: 1,
+    });
+  }, [trucks]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -119,8 +129,8 @@ export const Home: React.FC = memo(() => {
 
         {/* Featured Cards Grid spanning edge-to-edge */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 xl:gap-6">
-          {featuredTrucks.map(truck => (
-            <TruckCard key={truck.id} truck={truck} />
+          {featuredTrucks.map((truck, idx) => (
+            <TruckCard key={truck.id} truck={truck} priority={idx < 2} />
           ))}
         </div>
       </section>

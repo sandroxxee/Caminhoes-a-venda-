@@ -82,6 +82,9 @@ export const routeLoaders = {
   'admin-divulgacao': () => import('../pages/AdminDivulgacao'),
   'admin-publicidade': () => import('../pages/AdminPublicidade'),
   'admin-carta-avaliacao': () => import('../pages/AdminCartaAvaliacao'),
+  'admin-pdfs': () => import('../pages/AdminPdfsPage'),
+  'admin-guia-video': () => import('../pages/AdminGuiaVideoPage'),
+  'admin-planos': () => import('../pages/AdminPlanosPage'),
   'admin-tools': () => import('../pages/AdminToolsPages'),
   institutional: () => import('../pages/InstitutionalPage'),
 } as const;
@@ -108,7 +111,9 @@ const CHUNK_REPRESENTATIVE_HREF: Partial<Record<RouteChunkKey, string>> = {
   'admin-divulgacao': '/admin/divulgacao',
   'admin-publicidade': '/admin/publicidade',
   'admin-carta-avaliacao': '/admin/carta-avaliacao',
+  'admin-pdfs': '/admin/pdfs',
   'admin-guia-video': '/admin/guia-video',
+  'admin-planos': '/admin/planos',
   'admin-tools': '/admin/anuncios',
 };
 
@@ -135,7 +140,9 @@ const BASE_ROUTE_WEIGHTS: Record<RouteChunkKey, number> = {
   'admin-assistente': 12,
   'admin-desenvolvedor': 11,
   'admin-carta-avaliacao': 11,
+  'admin-pdfs': 12,
   'admin-guia-video': 10,
+  'admin-planos': 13,
   register: 12,
   institutional: 8,
 };
@@ -313,6 +320,7 @@ export function isRouteKeyEligibleForPrefetch(
     case 'admin-desenvolvedor':
     case 'admin-publicidade':
     case 'admin-carta-avaliacao':
+    case 'admin-pdfs':
     case 'admin-guia-video':
     case 'admin-tools':
       return Boolean(context.isAuthenticated && context.canAccessAdmin);

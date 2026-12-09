@@ -2,24 +2,24 @@ import React, { memo } from 'react';
 import { useApp } from '../context/AppContext';
 import {
   Icon3DCaminhoes,
+  Icon3DCarretas,
   Icon3DImplementos,
-  Icon3DPecas,
-  Icon3DServicos,
-  Icon3DAcessorios,
-  Icon3DMaquinas,
   Icon3DOnibus,
   Icon3DUtilitarios,
+  Icon3DMaquinas,
+  Icon3DAgricola,
+  Icon3DPecas,
 } from './Icons3D';
 
 const NAV_CATEGORIES = [
-  { label: 'Caminhões', path: '/caminhoes?categoria=caminhoes', match: 'categoria=caminhoes', icon: Icon3DCaminhoes },
-  { label: 'Implementos', path: '/caminhoes?categoria=implementos', match: 'categoria=implementos', icon: Icon3DImplementos },
-  { label: 'Peças', path: '/caminhoes?categoria=pecas', match: 'categoria=pecas', icon: Icon3DPecas },
-  { label: 'Serviços', path: '/parcerias/revendas', match: '/parcerias/revendas', icon: Icon3DServicos },
-  { label: 'Acessórios', path: '/caminhoes', match: '__acessorios__', icon: Icon3DAcessorios },
-  { label: 'Máquinas Pesadas', path: '/caminhoes?categoria=maquinas', match: 'categoria=maquinas', icon: Icon3DMaquinas },
-  { label: 'Ônibus', path: '/caminhoes', match: '__onibus__', icon: Icon3DOnibus },
-  { label: 'Utilitários', path: '/caminhoes', match: '__utilitarios__', icon: Icon3DUtilitarios },
+  { label: 'Caminhões', path: '/caminhoes?categoria=caminhoes', match: 'categoria=caminhoes', altPath: '/caminhoes', icon: Icon3DCaminhoes },
+  { label: 'Carretas', path: '/caminhoes?categoria=carretas', match: 'categoria=carretas', altPath: '/carretas', icon: Icon3DCarretas },
+  { label: 'Implementos', path: '/caminhoes?categoria=implementos', match: 'categoria=implementos', altPath: '/implementos', icon: Icon3DImplementos },
+  { label: 'Ônibus', path: '/caminhoes?categoria=onibus', match: 'categoria=onibus', altPath: '/onibus', icon: Icon3DOnibus },
+  { label: 'Utilitários', path: '/caminhoes?categoria=utilitarios', match: 'categoria=utilitarios', altPath: '/utilitarios', icon: Icon3DUtilitarios },
+  { label: 'Máquinas Pesadas', path: '/caminhoes?categoria=maquinas', match: 'categoria=maquinas', altPath: '/maquinas', icon: Icon3DMaquinas },
+  { label: 'Agrícola', path: '/caminhoes?categoria=agricola', match: 'categoria=agricola', altPath: '/agricola', icon: Icon3DAgricola },
+  { label: 'Peças', path: '/caminhoes?categoria=pecas', match: 'categoria=pecas', altPath: '/pecas', icon: Icon3DPecas },
 ] as const;
 
 interface NavbarProps {
@@ -28,6 +28,7 @@ interface NavbarProps {
 
 export const Navbar: React.FC<NavbarProps> = memo(({ onCollapse }) => {
   const { navigate, prefetch, activeRoute } = useApp();
+  const cleanActivePath = activeRoute.split('?')[0];
 
   return (
     <nav
@@ -39,7 +40,9 @@ export const Navbar: React.FC<NavbarProps> = memo(({ onCollapse }) => {
         <div className="flex items-center justify-between gap-2 overflow-x-auto scrollbar-none">
           {NAV_CATEGORIES.map((cat) => {
             const Icon = cat.icon;
-            const isActive = activeRoute.includes(cat.match);
+            const isActive =
+              activeRoute.includes(cat.match) ||
+              (cat.altPath !== '/caminhoes' && cleanActivePath === cat.altPath);
             return (
               <button
                 key={cat.label}

@@ -38,6 +38,7 @@ import {
   summarizeSavedSearchFilters,
 } from '../utils/savedSearchAndChat';
 import { hasPendingDeferredFilters } from '../utils/skeletonState';
+import { scheduleCatalogImageWarmup } from '../utils/imageCacheWarmup';
 
 const PAGE_SIZE = 12;
 
@@ -84,12 +85,24 @@ export const ListingsPage: React.FC<{ isLoading?: boolean }> = ({ isLoading = fa
   const deferredMinYear = useDeferredValue(minYear);
   const deferredMaxYear = useDeferredValue(maxYear);
 
-  // Parse URL search params on route change
+  // Parse URL search params & category pathname on route change
   useEffect(() => {
+    const cleanPath = (activeRoute || window.location.pathname).split('?')[0];
     const queryStr = activeRoute.includes('?') ? activeRoute.split('?')[1] : window.location.search;
     const params = new URLSearchParams(queryStr);
     const q = params.get('q');
-    const cat = params.get('categoria');
+    const pathSlug = cleanPath.replace(/^\//, '').toLowerCase();
+    const pathCategory =
+      pathSlug === 'carretas' ||
+      pathSlug === 'implementos' ||
+      pathSlug === 'onibus' ||
+      pathSlug === 'utilitarios' ||
+      pathSlug === 'maquinas' ||
+      pathSlug === 'agricola' ||
+      pathSlug === 'pecas'
+        ? pathSlug
+        : null;
+    const cat = params.get('categoria') || pathCategory;
     const marca = params.get('marca');
     const est = params.get('estado');
     const tracao = params.get('tracao');
@@ -221,6 +234,15 @@ export const ListingsPage: React.FC<{ isLoading?: boolean }> = ({ isLoading = fa
     () => sortedTrucks.slice(0, visibleCount),
     [sortedTrucks, visibleCount]
   );
+
+  useEffect(() => {
+    if (sortedTrucks.length === 0) return;
+    return scheduleCatalogImageWarmup(sortedTrucks.slice(0, visibleCount + PAGE_SIZE), {
+      variant: 'card',
+      maxListings: visibleCount + PAGE_SIZE,
+      photosPerTruck: 1,
+    });
+  }, [sortedTrucks, visibleCount]);
 
   const adTargetingContext = useMemo<AdTargetingContext>(() => {
     const parsedMin = Number(deferredMinPrice);
@@ -781,33 +803,39 @@ export const ListingsPage: React.FC<{ isLoading?: boolean }> = ({ isLoading = fa
               )}
               <div
                 data-testid="listings-truck-grid"
-                className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-5 xl:gap-6"
+                className="cv-auto grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-5 xl:gap-6"
               >
-                {listingsFeedEntries.map((entry) => {
-                  if (entry.type === 'ad') {
+                {(() => {
+                  let truckCardIndex = 0;
+                  return listingsFeedEntries.map((entry) => {
+                    if (entry.type === 'ad') {
+                      return (
+                        <div key={entry.key} className="col-span-full cv-auto cv-auto-ads">
+                          <AdSenseBannerSlot
+                            slot={entry.slot}
+                            settings={adSenseConfig}
+                            occurrenceIndex={entry.occurrenceIndex}
+                            targeting={adTargetingContext}
+                          />
+                        </div>
+                      );
+                    }
+                    const truck = entry.item;
+                    const isCompared = compareIds.includes(truck.id);
+                    const isAboveFold = truckCardIndex < 4;
+                    truckCardIndex += 1;
                     return (
-                      <div key={entry.key} className="col-span-full">
-                        <AdSenseBannerSlot
-                          slot={entry.slot}
-                          settings={adSenseConfig}
-                          occurrenceIndex={entry.occurrenceIndex}
-                          targeting={adTargetingContext}
-                        />
-                      </div>
+                      <TruckCard
+                        key={entry.key}
+                        truck={truck}
+                        priority={isAboveFold}
+                        isCompared={isCompared}
+                        compareDisabled={compareIds.length >= MAX_COMPARE_TRUCKS}
+                        onToggleCompare={handleToggleCompare}
+                      />
                     );
-                  }
-                  const truck = entry.item;
-                  const isCompared = compareIds.includes(truck.id);
-                  return (
-                    <TruckCard
-                      key={entry.key}
-                      truck={truck}
-                      isCompared={isCompared}
-                      compareDisabled={compareIds.length >= MAX_COMPARE_TRUCKS}
-                      onToggleCompare={handleToggleCompare}
-                    />
-                  );
-                })}
+                  });
+                })()}
               </div>
               {sortedTrucks.length > visibleCount && (
                 <div className="flex justify-center pt-2">

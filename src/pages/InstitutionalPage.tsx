@@ -3,7 +3,7 @@ import { useApp } from '../context/AppContext';
 import { ArrowLeft, ShieldCheck, Mail, HelpCircle, FileText, Lock } from 'lucide-react';
 
 export const InstitutionalPage: React.FC<{ subpage: string }> = ({ subpage }) => {
-  const { navigate } = useApp();
+  const { navigate, siteSettings } = useApp();
 
   const titles: Record<string, string> = {
     sobre: 'Sobre a Plataforma Caminhões à Venda',
@@ -165,9 +165,9 @@ export const InstitutionalPage: React.FC<{ subpage: string }> = ({ subpage }) =>
                 Para dúvidas sobre preço, estado de conservação, documentação ou disponibilidade de um veículo específico, consulte diretamente o anunciante na página do respectivo anúncio.
               </p>
               <div className="bg-slate-50 dark:bg-slate-900 p-6 rounded-2xl space-y-2 border border-slate-200 dark:border-slate-700">
-                <p className="flex items-center gap-2"><Mail className="w-4 h-4 text-[#1877f2]" /> <strong>E-mail de Atendimento:</strong> contato@caminhoesavenda.com</p>
-                <p><strong>WhatsApp de Suporte da Plataforma:</strong> (11) 99999-0000</p>
-                <p><strong>Endereço Institucional:</strong> Av. Paulista, 1000 - São Paulo - SP</p>
+                <p className="flex items-center gap-2"><Mail className="w-4 h-4 text-[#1877f2]" /> <strong>E-mail de Atendimento:</strong> {siteSettings.email || 'contato@caminhoesavenda.com'}</p>
+                <p><strong>WhatsApp de Suporte da Plataforma:</strong> {siteSettings.phone || '(11) 99999-9999'}</p>
+                <p><strong>Cobertura de Atendimento:</strong> Operação Nacional 100% Digital • Brasil</p>
               </div>
             </div>
           )}

@@ -11,9 +11,19 @@ import {
   validateSalesReceipt,
 } from '../utils/salesReceipt';
 import { generateSalesReceiptPdf } from '../utils/pdfDocuments';
+import {
+  applyFillDataToSalesReceipt,
+  type DocumentFillRequest,
+} from '../utils/documentFillRequest';
+import { finalizeDocumentFillRequestApi } from '../services/documentFillService';
+import { DocumentWhatsappFillPanel } from './DocumentWhatsappFillPanel';
 
 interface SalesReceiptModalProps {
   truck: TruckItem;
+  availableTrucks?: TruckItem[];
+  onSelectTruck?: (truckId: string) => void;
+  initialFillRequest?: DocumentFillRequest | null;
+  onFillRequestFinalized?: (requestId: string) => void;
   siteSettings?: { phone: string; email: string };
   defaultSellerName?: string;
   onClose: () => void;
@@ -23,22 +33,44 @@ interface SalesReceiptModalProps {
 
 export const SalesReceiptModal: React.FC<SalesReceiptModalProps> = ({
   truck,
+  availableTrucks,
+  onSelectTruck,
+  initialFillRequest,
+  onFillRequestFinalized,
   siteSettings,
   defaultSellerName,
   onClose,
   onSuccess,
   onError,
 }) => {
-  const [form, setForm] = useState<SalesReceiptData>(() =>
-    createDefaultSalesReceiptFromTruck(truck, { sellerName: defaultSellerName })
+  const [activeFillRequestId, setActiveFillRequestId] = useState<string | null>(
+    initialFillRequest?.id || null
   );
+  const [appliedClientLabel, setAppliedClientLabel] = useState<string | null>(
+    initialFillRequest?.submittedData?.nomeCompleto || null
+  );
+  const [form, setForm] = useState<SalesReceiptData>(() => {
+    const base = createDefaultSalesReceiptFromTruck(truck, { sellerName: defaultSellerName });
+    return initialFillRequest?.submittedData
+      ? applyFillDataToSalesReceipt(base, initialFillRequest.submittedData)
+      : base;
+  });
   const [isGenerating, setIsGenerating] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
-    setForm(createDefaultSalesReceiptFromTruck(truck, { sellerName: defaultSellerName }));
+    const base = createDefaultSalesReceiptFromTruck(truck, { sellerName: defaultSellerName });
+    if (initialFillRequest?.submittedData && initialFillRequest.anuncioId === truck.id) {
+      setForm(applyFillDataToSalesReceipt(base, initialFillRequest.submittedData));
+      setActiveFillRequestId(initialFillRequest.id);
+      setAppliedClientLabel(initialFillRequest.submittedData.nomeCompleto);
+    } else {
+      setForm(base);
+      setActiveFillRequestId(null);
+      setAppliedClientLabel(null);
+    }
     setFormError(null);
-  }, [truck.id, defaultSellerName]);
+  }, [truck.id, defaultSellerName, initialFillRequest?.id]);
 
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
@@ -74,6 +106,10 @@ export const SalesReceiptModal: React.FC<SalesReceiptModalProps> = ({
         chassi: form.chassi.trim().toUpperCase(),
       };
       const filename = await generateSalesReceiptPdf(normalized, siteSettings);
+      if (activeFillRequestId) {
+        void finalizeDocumentFillRequestApi(activeFillRequestId);
+        onFillRequestFinalized?.(activeFillRequestId);
+      }
       onSuccess?.(filename);
       onClose();
     } catch (err) {
@@ -152,7 +188,46 @@ export const SalesReceiptModal: React.FC<SalesReceiptModalProps> = ({
                   {formatCurrencyBRL(form.valorNegociado)} — ({numeroParaExtensoBRL(form.valorNegociado)})
                 </div>
               </div>
+              {availableTrucks && availableTrucks.length > 1 && onSelectTruck && (
+                <div className="sm:w-52 shrink-0">
+                  <label htmlFor="receipt-switch-truck" className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1">
+                    Trocar anúncio puxado
+                  </label>
+                  <select
+                    id="receipt-switch-truck"
+                    value={truck.id}
+                    onChange={(e) => onSelectTruck(e.target.value)}
+                    className={inputCls}
+                  >
+                    {availableTrucks.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.marca} {t.modelo} ({t.ano_fabricacao}/{t.ano_modelo})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
+
+            {appliedClientLabel && (
+              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/35 text-emerald-800 dark:text-emerald-300 text-xs font-bold">
+                Dados recebidos via WhatsApp de <strong>{appliedClientLabel}</strong> aplicados no recibo. Revise e gere o PDF final.
+              </div>
+            )}
+
+            <DocumentWhatsappFillPanel
+              variant="modal"
+              truck={truck}
+              lockedDocumentType="recibo"
+              sellerName={form.vendedorNome || defaultSellerName}
+              sellerWhatsapp={form.vendedorTelefone || siteSettings?.phone}
+              onApplyReceivedRequest={(req) => {
+                if (!req.submittedData) return;
+                setForm((prev) => applyFillDataToSalesReceipt(prev, req.submittedData!));
+                setActiveFillRequestId(req.id);
+                setAppliedClientLabel(req.submittedData.nomeCompleto);
+              }}
+            />
 
             {formError && (
               <div className="flex items-center gap-2 p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-300 text-xs font-semibold">

@@ -3,17 +3,38 @@ import react from '@vitejs/plugin-react';
 import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
+import { brotliCompress, constants as zlibConstants, gzip } from 'node:zlib';
 import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { webpPreprocessPlugin } from './scripts/viteWebpPreprocessPlugin.ts';
+import { chunkVisualizerPlugin } from './scripts/viteChunkVisualizerPlugin.ts';
+import { resolveViteDevServerSettings } from './src/utils/viteDevServerConfig.ts';
 
 const execFileAsync = promisify(execFile);
+const brotliCompressAsync = promisify(brotliCompress);
+const gzipAsync = promisify(gzip);
 
 const COMPRESSIBLE_EXTS = new Set(['.js', '.mjs', '.css', '.html', '.svg', '.json', '.webmanifest']);
 const OPTIMIZABLE_IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg']);
+const DEFAULT_BUILD_CONCURRENCY = Math.max(2, Math.min(os.cpus().length || 4, 6));
+
+async function runWithConcurrency<T>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>
+): Promise<void> {
+  let cursor = 0;
+  const slots = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (cursor < items.length) {
+      const idx = cursor++;
+      await worker(items[idx]);
+    }
+  });
+  await Promise.all(slots);
+}
 
 async function walkFilesRecursive(dir: string, skipSegments: readonly string[] = []): Promise<string[]> {
   const results: string[] = [];
@@ -39,7 +60,7 @@ async function walkFilesRecursive(dir: string, skipSegments: readonly string[] =
 
 /**
  * Generates pre-compressed Brotli (.br) and Gzip (.gz) assets during production builds
- * and reports Brotli compression savings without slowing down dev mode.
+ * using async libuv threads + a content-hash disk cache so repeated builds stay fast.
  */
 function brotliPrecompressPlugin(): Plugin {
   let outDir = 'dist';
@@ -53,47 +74,75 @@ function brotliPrecompressPlugin(): Plugin {
       rootDir = config.root || process.cwd();
     },
     async closeBundle() {
+      if (process.env.VITE_SKIP_BUILD_PRECOMPRESS === 'true') return;
+
       const distDir = path.resolve(rootDir, outDir);
+      const cacheDir = path.resolve(rootDir, 'node_modules/.cache/vite-precompress');
+      await fs.mkdir(cacheDir, { recursive: true }).catch(() => {});
+
       const files = await walkFilesRecursive(distDir, [`${path.sep}aistudio${path.sep}`]);
+      const targets = files.filter((filePath) =>
+        COMPRESSIBLE_EXTS.has(path.extname(filePath).toLowerCase())
+      );
 
       let rawTotal = 0;
       let brTotal = 0;
       let compressedCount = 0;
+      let cacheHits = 0;
 
-      await Promise.all(
-        files.map(async (filePath) => {
-          const ext = path.extname(filePath).toLowerCase();
-          if (!COMPRESSIBLE_EXTS.has(ext)) return;
+      await runWithConcurrency(targets, DEFAULT_BUILD_CONCURRENCY, async (filePath) => {
+        const stat = await fs.stat(filePath).catch(() => null);
+        if (!stat || stat.size < 1024 || stat.size > 8 * 1024 * 1024) return;
 
-          const stat = await fs.stat(filePath).catch(() => null);
-          if (!stat || stat.size < 1024 || stat.size > 8 * 1024 * 1024) return;
+        const content = await fs.readFile(filePath);
+        const hash = crypto.createHash('sha1').update(content).digest('hex');
+        const brCachePath = path.join(cacheDir, `${hash}.br`);
+        const gzCachePath = path.join(cacheDir, `${hash}.gz`);
 
-          const content = await fs.readFile(filePath);
-          const br = brotliCompressSync(content, {
-            params: {
-              [zlibConstants.BROTLI_PARAM_QUALITY]: 6,
-              [zlibConstants.BROTLI_PARAM_SIZE_HINT]: content.length,
-            },
-          });
+        let [br, gz] = await Promise.all([
+          fs.readFile(brCachePath).catch(() => null),
+          fs.readFile(gzCachePath).catch(() => null),
+        ]);
 
-          if (br.length < content.length) {
-            await fs.writeFile(`${filePath}.br`, br);
-            rawTotal += content.length;
-            brTotal += br.length;
-            compressedCount += 1;
-          }
+        if (br && gz) {
+          cacheHits += 1;
+        } else {
+          const [computedBr, computedGz] = await Promise.all([
+            br
+              ? Promise.resolve(br)
+              : brotliCompressAsync(content, {
+                  params: {
+                    [zlibConstants.BROTLI_PARAM_QUALITY]: 6,
+                    [zlibConstants.BROTLI_PARAM_SIZE_HINT]: content.length,
+                  },
+                }),
+            gz ? Promise.resolve(gz) : gzipAsync(content, { level: 6 }),
+          ]);
+          br = computedBr;
+          gz = computedGz;
+          await Promise.all([
+            fs.writeFile(brCachePath, br).catch(() => {}),
+            fs.writeFile(gzCachePath, gz).catch(() => {}),
+          ]);
+        }
 
-          const gz = gzipSync(content, { level: 6 });
-          if (gz.length < content.length) {
-            await fs.writeFile(`${filePath}.gz`, gz);
-          }
-        })
-      );
+        const writes: Promise<void>[] = [];
+        if (br.length < content.length) {
+          writes.push(fs.writeFile(`${filePath}.br`, br));
+          rawTotal += content.length;
+          brTotal += br.length;
+          compressedCount += 1;
+        }
+        if (gz.length < content.length) {
+          writes.push(fs.writeFile(`${filePath}.gz`, gz));
+        }
+        if (writes.length > 0) await Promise.all(writes);
+      });
 
       if (compressedCount > 0) {
         const savedPct = rawTotal > 0 ? (((rawTotal - brTotal) / rawTotal) * 100).toFixed(1) : '0.0';
         console.info(
-          `[brotli] ${compressedCount} assets compressed (${(rawTotal / 1024).toFixed(1)} kB -> ${(brTotal / 1024).toFixed(1)} kB, -${savedPct}%)`
+          `[brotli] ${compressedCount} assets compressed (${(rawTotal / 1024).toFixed(1)} kB -> ${(brTotal / 1024).toFixed(1)} kB, -${savedPct}%, cache hits: ${cacheHits})`
         );
       }
     },
@@ -116,6 +165,8 @@ function buildImageOptimizerPlugin(): Plugin {
       rootDir = config.root || process.cwd();
     },
     async closeBundle() {
+      if (process.env.VITE_SKIP_IMAGE_OPT === 'true') return;
+
       const distDir = path.resolve(rootDir, outDir);
       const cacheDir = path.resolve(rootDir, 'node_modules/.cache/vite-img-opt');
       await fs.mkdir(cacheDir, { recursive: true }).catch(() => {});
@@ -127,45 +178,38 @@ function buildImageOptimizerPlugin(): Plugin {
       let optimizedCount = 0;
       let savedBytes = 0;
 
-      // Process in small parallel batches to stay fast without spiking CPU
-      const batchSize = 4;
-      for (let i = 0; i < targets.length; i += batchSize) {
-        const batch = targets.slice(i, i + batchSize);
-        await Promise.all(
-          batch.map(async (filePath) => {
-            try {
-              const ext = path.extname(filePath).toLowerCase();
-              const original = await fs.readFile(filePath);
-              if (original.length < 4096) return;
+      await runWithConcurrency(targets, DEFAULT_BUILD_CONCURRENCY, async (filePath) => {
+        try {
+          const ext = path.extname(filePath).toLowerCase();
+          const original = await fs.readFile(filePath);
+          if (original.length < 4096) return;
 
-              const hash = crypto.createHash('sha1').update(original).digest('hex');
-              const cachedPath = path.join(cacheDir, `${hash}${ext}`);
+          const hash = crypto.createHash('sha1').update(original).digest('hex');
+          const cachedPath = path.join(cacheDir, `${hash}${ext}`);
 
-              let optimized: Buffer | null = await fs.readFile(cachedPath).catch(() => null);
-              if (!optimized) {
-                const tmpOut = `${cachedPath}.tmp${ext}`;
-                const args =
-                  ext === '.png'
-                    ? [filePath, '-strip', '-define', 'png:compression-level=9', tmpOut]
-                    : [filePath, '-strip', '-interlace', 'Plane', '-quality', '82', tmpOut];
-                await execFileAsync('convert', args, { timeout: 10_000 });
-                optimized = await fs.readFile(tmpOut);
-                await fs.rename(tmpOut, cachedPath).catch(async () => {
-                  await fs.unlink(tmpOut).catch(() => {});
-                });
-              }
+          let optimized: Buffer | null = await fs.readFile(cachedPath).catch(() => null);
+          if (!optimized) {
+            const tmpOut = `${cachedPath}.${process.pid}.tmp${ext}`;
+            const args =
+              ext === '.png'
+                ? [filePath, '-strip', '-define', 'png:compression-level=9', tmpOut]
+                : [filePath, '-strip', '-interlace', 'Plane', '-quality', '82', tmpOut];
+            await execFileAsync('convert', args, { timeout: 10_000 });
+            optimized = await fs.readFile(tmpOut);
+            await fs.rename(tmpOut, cachedPath).catch(async () => {
+              await fs.unlink(tmpOut).catch(() => {});
+            });
+          }
 
-              if (optimized && optimized.length > 0 && optimized.length < original.length) {
-                await fs.writeFile(filePath, optimized);
-                optimizedCount += 1;
-                savedBytes += original.length - optimized.length;
-              }
-            } catch {
-              // Keep original image untouched if optimizer is unavailable or fails
-            }
-          })
-        );
-      }
+          if (optimized && optimized.length > 0 && optimized.length < original.length) {
+            await fs.writeFile(filePath, optimized);
+            optimizedCount += 1;
+            savedBytes += original.length - optimized.length;
+          }
+        } catch {
+          // Keep original image untouched if optimizer is unavailable or fails
+        }
+      });
 
       if (optimizedCount > 0) {
         console.info(
@@ -177,16 +221,11 @@ function buildImageOptimizerPlugin(): Plugin {
 }
 
 export default defineConfig(() => {
-  // HMR is disabled in AI Studio via DISABLE_HMR env var.
-  // Do not modify—file watching is disabled to prevent flickering during agent edits.
-  const hmrDisabled = process.env.DISABLE_HMR === 'true';
-  // Production PWA (`dist/sw.js`) remains fully enabled during `vite build`.
-  // In development behind cloud HTTPS proxies, opt in explicitly via VITE_PWA_DEV=true
-  // to avoid `/dev-sw.js` redirect errors and unnecessary SW rebuild restarts.
-  const pwaDevEnabled = process.env.VITE_PWA_DEV === 'true';
-  const hmrClientPort = Number(process.env.VITE_HMR_CLIENT_PORT) || undefined;
-  const hmrProtocol = process.env.VITE_HMR_PROTOCOL || undefined;
-  const hmrHost = process.env.VITE_HMR_HOST || undefined;
+  // Shared dev-server resolver: keeps HMR active safely during normal dev while
+  // completely disabling HMR, WebSocket, and file watching when DISABLE_HMR=true
+  // in AI Studio's agent-editing environment.
+  const devServer = resolveViteDevServerSettings(process.env);
+  const pwaDevEnabled = devServer.pwaDevEnabled;
 
   return {
     cacheDir: 'node_modules/.vite',
@@ -261,7 +300,7 @@ export default defineConfig(() => {
         },
         injectManifest: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff,woff2}'],
-          globIgnores: ['**/assets/aistudio/**'],
+          globIgnores: ['**/assets/aistudio/**', '**/bundle-visualizer.html', '**/bundle-stats.json'],
           maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         },
         devOptions: {
@@ -272,6 +311,7 @@ export default defineConfig(() => {
       }),
       buildImageOptimizerPlugin(),
       brotliPrecompressPlugin(),
+      chunkVisualizerPlugin(),
     ],
     resolve: {
       alias: {
@@ -310,10 +350,20 @@ export default defineConfig(() => {
         'dotenv',
       ],
     },
+    worker: {
+      // Build dedicated image/video processing Web Workers (`imageProcessor.worker.ts`,
+      // `videoFrameWorker.ts`) as native ES module workers matching `{ type: 'module' }`,
+      // eliminating deprecated IIFE `inlineDynamicImports` overhead during build.
+      format: 'es',
+    },
     build: {
       target: 'es2020',
       cssCodeSplit: true,
-      reportCompressedSize: true,
+      sourcemap: false,
+      // Skip slow synchronous gzip-size reporting over 26+ MB ONNX/WASM & 65+ chunks;
+      // actual Brotli/Gzip savings are reported faster by `brotliPrecompressPlugin`.
+      reportCompressedSize: false,
+      chunkSizeWarningLimit: 900,
       minify: 'oxc',
       rollupOptions: {
         output: {
@@ -336,6 +386,9 @@ export default defineConfig(() => {
             if (id.includes('node_modules/@supabase/')) {
               return 'vendor-supabase';
             }
+            if (id.includes('GeminiErrorDiagnosticPanel')) {
+              return 'ai-diagnostics';
+            }
 
             return undefined;
           },
@@ -343,36 +396,12 @@ export default defineConfig(() => {
       },
     },
     server: {
-      // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // Do not modify—file watching is disabled to prevent flickering during agent edits.
-      hmr: hmrDisabled ? false : { overlay: false },
-      // Keep Vite's WebSocket transport attached to the HTTP server (not port 24678) so
-      // `@vite/client` connects cleanly over the HTTPS proxy without `[vite] failed to connect to websocket`.
-      ws: {
-        timeout: 30000,
-        ...(hmrClientPort ? { clientPort: hmrClientPort } : {}),
-        ...(hmrProtocol ? { protocol: hmrProtocol } : {}),
-        ...(hmrHost ? { host: hmrHost } : {}),
-      },
-      // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
-      watch: hmrDisabled
-        ? null
-        : {
-            ignored: [
-              '**/dist/**',
-              '**/dev-dist/**',
-              '**/data/**',
-              '**/node_modules/**',
-              '**/public/assets/aistudio/**',
-              '**/src/assets/images/**/*.webp',
-              '**/*.test.ts',
-              '**/.aistudio/**',
-            ],
-            awaitWriteFinish: {
-              stabilityThreshold: 120,
-              pollInterval: 30,
-            },
-          },
+      // Safe HMR activation: active by default in dev with overlay disabled, and
+      // cleanly turned off (hmr: false, ws: false, watch: null) when DISABLE_HMR=true
+      // in AI Studio so agent edits never trigger flicker or WebSocket reconnect errors.
+      hmr: devServer.hmr,
+      ws: devServer.ws,
+      watch: devServer.watch,
       preTransformRequests: true,
       warmup: {
         clientFiles: [

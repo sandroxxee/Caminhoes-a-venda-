@@ -18,11 +18,13 @@ export type SiteIconKey =
   | 'admin'
   | 'megafone'
   | 'caminhoes'
+  | 'carretas'
   | 'implementos'
   | 'pecas'
   | 'servicos'
   | 'acessorios'
   | 'maquinas'
+  | 'agricola'
   | 'onibus'
   | 'utilitarios'
   | 'moderacao'
@@ -34,7 +36,25 @@ export type SiteIconKey =
   | 'aparencia'
   | 'dev'
   | 'seguranca'
-  | 'chat';
+  | 'chat'
+  | 'pdfs'
+  | 'avaliacao'
+  | 'proposta'
+  | 'publicidade'
+  | 'mapa'
+  | 'video'
+  | 'notificacoes';
+
+export type Studio3DVectorKey =
+  | 'carretas'
+  | 'agricola'
+  | 'pdfs'
+  | 'avaliacao'
+  | 'proposta'
+  | 'publicidade'
+  | 'mapa'
+  | 'video'
+  | 'notificacoes';
 
 export interface InstalledIconPack {
   id: string;
@@ -125,7 +145,7 @@ export const HERO_COVER_PRESETS: HeroCoverPreset[] = [
     id: 'arte-portal-3-caminhoes',
     label: 'Arte Portal 3 Caminhões (Referência)',
     subtitle: 'Banner Mercedes, Scania e Volvo ao pôr do sol',
-    url: '/assets/aistudio/O_maior_portal_de_caminh_es_do_Brasil_d2846ab7.png',
+    url: '/assets/aistudio/O_maior_portal_de_caminh_es_do_Brasil_d2846ab7.webp',
     recommendedPosition: 'center',
   },
 ];
@@ -135,6 +155,8 @@ export interface SiteIconDefinition {
   label: string;
   group: 'navegacao' | 'categorias' | 'painel';
   local3dSrc: string;
+  /** When defined, native 3D pack renders the dedicated high-definition transparent studio 3D vector emblem */
+  studio3dVectorKey?: Studio3DVectorKey;
   lucideName:
     | 'Home'
     | 'Megaphone'
@@ -157,7 +179,15 @@ export interface SiteIconDefinition {
     | 'Palette'
     | 'Terminal'
     | 'Lock'
-    | 'MessageCircle';
+    | 'MessageCircle'
+    | 'FileText'
+    | 'ClipboardCheck'
+    | 'BriefcaseBusiness'
+    | 'BadgeDollarSign'
+    | 'MapPin'
+    | 'Clapperboard'
+    | 'Bell'
+    | 'Wheat';
   iconifyMaps: {
     tabler: string;
     ph: string;
@@ -274,6 +304,22 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
       generic: 'truck',
     },
   },
+  carretas: {
+    key: 'carretas',
+    label: 'Carretas / Semirreboques',
+    group: 'categorias',
+    local3dSrc: '/assets/icons3d/implementos.webp',
+    studio3dVectorKey: 'carretas',
+    lucideName: 'Container',
+    iconifyMaps: {
+      tabler: 'truck-delivery',
+      ph: 'truck-trailer-duotone',
+      solar: 'box-minimalistic-bold-duotone',
+      'fluent-emoji-flat': 'articulated-lorry',
+      'material-symbols': 'rv-hookup-rounded',
+      generic: 'truck-trailer',
+    },
+  },
   implementos: {
     key: 'implementos',
     label: 'Implementos',
@@ -344,6 +390,22 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
       tabler: 'tractor',
       ph: 'tractor-duotone',
       solar: 'wheel-bold-duotone',
+      'fluent-emoji-flat': 'tractor',
+      'material-symbols': 'agriculture-rounded',
+      generic: 'tractor',
+    },
+  },
+  agricola: {
+    key: 'agricola',
+    label: 'Agrícola / Tratores',
+    group: 'categorias',
+    local3dSrc: '/assets/icons3d/maquinas.webp',
+    studio3dVectorKey: 'agricola',
+    lucideName: 'Wheat',
+    iconifyMaps: {
+      tabler: 'plant-2',
+      ph: 'tractor-duotone',
+      solar: 'leaf-bold-duotone',
       'fluent-emoji-flat': 'tractor',
       'material-symbols': 'agriculture-rounded',
       generic: 'tractor',
@@ -527,6 +589,118 @@ export const SITE_ICON_DEFINITIONS: Record<SiteIconKey, SiteIconDefinition> = {
       'fluent-emoji-flat': 'speech-balloon',
       'material-symbols': 'forum-rounded',
       generic: 'chat',
+    },
+  },
+  pdfs: {
+    key: 'pdfs',
+    label: 'Central de PDFs',
+    group: 'painel',
+    local3dSrc: '/assets/icons3d/admin.webp',
+    studio3dVectorKey: 'pdfs',
+    lucideName: 'FileText',
+    iconifyMaps: {
+      tabler: 'file-type-pdf',
+      ph: 'file-pdf-duotone',
+      solar: 'document-text-bold-duotone',
+      'fluent-emoji-flat': 'page-facing-up',
+      'material-symbols': 'picture-as-pdf-rounded',
+      generic: 'file-text',
+    },
+  },
+  avaliacao: {
+    key: 'avaliacao',
+    label: 'Carta de Avaliação / Laudo',
+    group: 'painel',
+    local3dSrc: '/assets/icons3d/admin.webp',
+    studio3dVectorKey: 'avaliacao',
+    lucideName: 'ClipboardCheck',
+    iconifyMaps: {
+      tabler: 'clipboard-check',
+      ph: 'clipboard-text-duotone',
+      solar: 'clipboard-check-bold-duotone',
+      'fluent-emoji-flat': 'clipboard',
+      'material-symbols': 'assignment-turned-in-rounded',
+      generic: 'clipboard-check',
+    },
+  },
+  proposta: {
+    key: 'proposta',
+    label: 'Proposta Comercial',
+    group: 'painel',
+    local3dSrc: '/assets/icons3d/planos.webp',
+    studio3dVectorKey: 'proposta',
+    lucideName: 'BriefcaseBusiness',
+    iconifyMaps: {
+      tabler: 'briefcase-2',
+      ph: 'briefcase-duotone',
+      solar: 'case-round-bold-duotone',
+      'fluent-emoji-flat': 'briefcase',
+      'material-symbols': 'business-center-rounded',
+      generic: 'briefcase',
+    },
+  },
+  publicidade: {
+    key: 'publicidade',
+    label: 'Publicidade & AdSense',
+    group: 'painel',
+    local3dSrc: '/assets/icons3d/megafone.webp',
+    studio3dVectorKey: 'publicidade',
+    lucideName: 'BadgeDollarSign',
+    iconifyMaps: {
+      tabler: 'ad-2',
+      ph: 'presentation-chart-duotone',
+      solar: 'bill-check-bold-duotone',
+      'fluent-emoji-flat': 'loudspeaker',
+      'material-symbols': 'campaign-rounded',
+      generic: 'megaphone',
+    },
+  },
+  mapa: {
+    key: 'mapa',
+    label: 'Mapa Regional',
+    group: 'navegacao',
+    local3dSrc: '/assets/icons3d/home.webp',
+    studio3dVectorKey: 'mapa',
+    lucideName: 'MapPin',
+    iconifyMaps: {
+      tabler: 'map-pin-2',
+      ph: 'map-pin-duotone',
+      solar: 'map-point-bold-duotone',
+      'fluent-emoji-flat': 'round-pushpin',
+      'material-symbols': 'location-on-rounded',
+      generic: 'map-pin',
+    },
+  },
+  video: {
+    key: 'video',
+    label: 'Estúdio de Vídeo IA',
+    group: 'painel',
+    local3dSrc: '/assets/icons3d/ia.webp',
+    studio3dVectorKey: 'video',
+    lucideName: 'Clapperboard',
+    iconifyMaps: {
+      tabler: 'movie',
+      ph: 'film-slate-duotone',
+      solar: 'clapperboard-play-bold-duotone',
+      'fluent-emoji-flat': 'clapper-board',
+      'material-symbols': 'movie-rounded',
+      generic: 'video',
+    },
+  },
+  notificacoes: {
+    key: 'notificacoes',
+    label: 'Notificações / Alertas',
+    group: 'navegacao',
+    local3dSrc: '/assets/icons3d/moderacao.webp',
+    studio3dVectorKey: 'notificacoes',
+    lucideName: 'Bell',
+    iconifyMaps: {
+      tabler: 'bell-ringing',
+      ph: 'bell-ringing-duotone',
+      solar: 'bell-bing-bold-duotone',
+      'fluent-emoji-flat': 'bell',
+      'material-symbols': 'notifications-active-rounded',
+      generic: 'bell',
     },
   },
 };
@@ -997,15 +1171,16 @@ export function buildIconifySvgUrl(
 }
 
 export type IconRenderSpec =
-  | { kind: 'custom-image'; src: string; fallbackSrc: string }
-  | { kind: '3d-local'; src: string }
+  | { kind: 'custom-image'; src: string; fallbackSrc: string; studio3dVectorKey?: Studio3DVectorKey; lucideName: SiteIconDefinition['lucideName'] }
+  | { kind: '3d-local'; src: string; lucideName: SiteIconDefinition['lucideName'] }
+  | { kind: '3d-studio-svg'; studio3dVectorKey: Studio3DVectorKey; fallbackSrc: string; lucideName: SiteIconDefinition['lucideName'] }
   | {
       kind: 'lucide';
       lucideName: SiteIconDefinition['lucideName'];
       colorHex: string;
       fallbackSrc: string;
     }
-  | { kind: 'iconify'; src: string; fallbackSrc: string };
+  | { kind: 'iconify'; src: string; fallbackSrc: string; studio3dVectorKey?: Studio3DVectorKey; lucideName: SiteIconDefinition['lucideName'] };
 
 export function resolveIconRenderSpec(
   iconKey: SiteIconKey,
@@ -1017,16 +1192,30 @@ export function resolveIconRenderSpec(
   // 1. Per-slot custom icon override always wins
   const customUrl = settings.customIconOverrides?.[iconKey];
   if (customUrl) {
-    return { kind: 'custom-image', src: customUrl, fallbackSrc };
+    return {
+      kind: 'custom-image',
+      src: customUrl,
+      fallbackSrc,
+      studio3dVectorKey: def.studio3dVectorKey,
+      lucideName: def.lucideName,
+    };
   }
 
   const activePack =
     settings.installedIconPacks.find((p) => p.id === settings.activeIconPackId) ||
     DEFAULT_INSTALLED_ICON_PACKS[0];
 
-  // 2. Built-in 3D local pack
+  // 2. Built-in 3D local pack (dedicated studio 3D vector for new keys, local WebP for existing 24 keys)
   if (activePack.source === 'builtin-3d') {
-    return { kind: '3d-local', src: fallbackSrc };
+    if (def.studio3dVectorKey) {
+      return {
+        kind: '3d-studio-svg',
+        studio3dVectorKey: def.studio3dVectorKey,
+        fallbackSrc,
+        lucideName: def.lucideName,
+      };
+    }
+    return { kind: '3d-local', src: fallbackSrc, lucideName: def.lucideName };
   }
 
   // 3. Built-in Lucide vector pack
@@ -1061,7 +1250,21 @@ export function resolveIconRenderSpec(
   const iconifyUrl = buildIconifySvgUrl(prefix, mappedName, colorHex);
 
   if (!iconifyUrl) {
-    return { kind: '3d-local', src: fallbackSrc };
+    if (def.studio3dVectorKey) {
+      return {
+        kind: '3d-studio-svg',
+        studio3dVectorKey: def.studio3dVectorKey,
+        fallbackSrc,
+        lucideName: def.lucideName,
+      };
+    }
+    return { kind: '3d-local', src: fallbackSrc, lucideName: def.lucideName };
   }
-  return { kind: 'iconify', src: iconifyUrl, fallbackSrc };
+  return {
+    kind: 'iconify',
+    src: iconifyUrl,
+    fallbackSrc,
+    studio3dVectorKey: def.studio3dVectorKey,
+    lucideName: def.lucideName,
+  };
 }

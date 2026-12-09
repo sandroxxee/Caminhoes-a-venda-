@@ -159,19 +159,53 @@ export function validateCreateListingPayload(
       ? body.user_id.trim()
       : actor.uid;
 
-  const revendaId =
+  const perfil = normalizeCategory(body.perfil);
+  const expectedActorRevendaId =
+    actor.role === 'revenda'
+      ? actor.uid === 'user-revenda-1'
+        ? 'rev-1'
+        : `rev-${actor.uid}`
+      : undefined;
+  const requestedRevendaId =
     typeof body.revenda_id === 'string' && isValidListingId(body.revenda_id)
       ? body.revenda_id.trim()
       : undefined;
 
+  // Revenda isolation: vendedores cannot attach listings to a revenda storefront;
+  // revendas always bind to their own store; admins can assign any valid revenda_id.
+  const revendaId = isAdmin
+    ? requestedRevendaId
+    : actor.role === 'revenda'
+      ? requestedRevendaId && (requestedRevendaId === expectedActorRevendaId || requestedRevendaId === actor.uid)
+        ? requestedRevendaId
+        : expectedActorRevendaId
+      : undefined;
+
   const imagens = sanitizeListingImages(body.imagens, id);
+
+  const defaultCombustivel =
+    perfil === 'carretas' || perfil === 'implementos' || perfil === 'pecas' ? undefined : 'Diesel S10';
+  const defaultCambio =
+    perfil === 'caminhoes' || perfil === 'onibus'
+      ? 'Automático'
+      : perfil === 'utilitarios' || perfil === 'agricola'
+        ? 'Manual'
+        : undefined;
+  const defaultTracao =
+    perfil === 'caminhoes'
+      ? '6x2'
+      : perfil === 'onibus' || perfil === 'utilitarios'
+        ? '4x2'
+        : perfil === 'agricola'
+          ? '4x4'
+          : undefined;
 
   const truck: TruckItem = {
     id,
     user_id: ownerId,
     revenda_id: revendaId,
     titulo,
-    perfil: normalizeCategory(body.perfil),
+    perfil,
     marca,
     modelo,
     ano_fabricacao: anoFab,
@@ -179,9 +213,9 @@ export function validateCreateListingPayload(
     preco,
     preco_fipe: precoFipe,
     quilometragem: km,
-    combustivel: sanitizeListingText(body.combustivel, 40) || 'Diesel S10',
-    cambio: sanitizeListingText(body.cambio, 40) || 'Automático',
-    tracao: sanitizeListingText(body.tracao, 30) || '6x2',
+    combustivel: sanitizeListingText(body.combustivel, 40) || defaultCombustivel,
+    cambio: sanitizeListingText(body.cambio, 40) || defaultCambio,
+    tracao: sanitizeListingText(body.tracao, 30) || defaultTracao,
     motor: sanitizeListingText(body.motor, 50) || undefined,
     carroceria: sanitizeListingText(body.carroceria, 60) || undefined,
     cor: sanitizeListingText(body.cor, 30) || undefined,
@@ -521,9 +555,10 @@ export function buildSupabaseListingRow(
       preco: truck.preco || 0,
       preco_fipe: truck.preco_fipe || null,
       quilometragem: truck.quilometragem || 0,
-      combustivel: truck.combustivel || 'Diesel S10',
-      cambio: truck.cambio || 'Automático',
-      tracao: truck.tracao || '6x2',
+      combustivel: truck.combustivel || null,
+      cambio: truck.cambio || null,
+      tracao: truck.tracao || null,
+      motor: truck.motor || null,
       carroceria: truck.carroceria || null,
       cor: truck.cor || null,
       cidade: truck.cidade || '',

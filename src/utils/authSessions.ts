@@ -46,4 +46,15 @@ export class ActiveSessionRegistry {
   revoke(sessionId: string): boolean {
     return this.sessions.delete(sessionId);
   }
+
+  revokeUserSessions(userId: string): number {
+    let revoked = 0;
+    for (const [sid, rec] of this.sessions) {
+      if (rec.userId === userId) {
+        this.sessions.delete(sid);
+        revoked += 1;
+      }
+    }
+    return revoked;
+  }
 }

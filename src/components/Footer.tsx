@@ -1,7 +1,8 @@
 import React, { memo } from 'react';
 import { useApp } from '../context/AppContext';
 import { BrandTruckGraphic } from './Header';
-import { Instagram, Facebook, MessageCircle, Youtube, Music2 } from 'lucide-react';
+import { MessageCircle, Mail, MapPin, ShieldCheck, Cookie } from 'lucide-react';
+import { buildWhatsappLink } from '../utils/accessControl';
 
 interface FooterProps {
   cookiesAccepted?: boolean;
@@ -9,7 +10,11 @@ interface FooterProps {
 }
 
 export const Footer: React.FC<FooterProps> = memo(({ cookiesAccepted, onAcceptCookies }) => {
-  const { navigate, prefetch, permissions } = useApp();
+  const { navigate, prefetch, permissions, siteSettings } = useApp();
+  const supportWhatsappUrl = buildWhatsappLink(
+    siteSettings.phone,
+    'Olá! Vim pelo portal Caminhões à Venda e gostaria de atendimento.'
+  );
 
   return (
     <footer className="cv-auto bg-slate-50 text-slate-600 border-t border-slate-200 dark:bg-[#030713] dark:text-slate-300 dark:border-blue-500/30 pt-9 pb-6 transition-colors duration-150">
@@ -58,9 +63,10 @@ export const Footer: React.FC<FooterProps> = memo(({ cookiesAccepted, onAcceptCo
             <h3 className="text-sm font-extrabold text-slate-900 dark:text-white tracking-wide">Categorias</h3>
             <ul className="space-y-1.5 text-[13px] text-slate-700 dark:text-slate-100 font-semibold">
               <li><button type="button" onPointerEnter={() => prefetch('/caminhoes')} onClick={() => navigate('/caminhoes?categoria=caminhoes')} className="btn-modern-link hover:text-[#1d4ed8] dark:hover:text-[#fde047] cursor-pointer">Caminhões</button></li>
+              <li><button type="button" onPointerEnter={() => prefetch('/caminhoes')} onClick={() => navigate('/caminhoes?categoria=carretas')} className="btn-modern-link hover:text-[#1d4ed8] dark:hover:text-[#fde047] cursor-pointer">Carretas</button></li>
               <li><button type="button" onPointerEnter={() => prefetch('/caminhoes')} onClick={() => navigate('/caminhoes?categoria=implementos')} className="btn-modern-link hover:text-[#1d4ed8] dark:hover:text-[#fde047] cursor-pointer">Implementos</button></li>
-              <li><button type="button" onPointerEnter={() => prefetch('/caminhoes')} onClick={() => navigate('/caminhoes?categoria=pecas')} className="btn-modern-link hover:text-[#1d4ed8] dark:hover:text-[#fde047] cursor-pointer">Peças</button></li>
-              <li><button type="button" onPointerEnter={() => prefetch('/parcerias/revendas')} onClick={() => navigate('/parcerias/revendas')} className="btn-modern-link hover:text-[#1d4ed8] dark:hover:text-[#fde047] cursor-pointer">Serviços</button></li>
+              <li><button type="button" onPointerEnter={() => prefetch('/caminhoes')} onClick={() => navigate('/caminhoes?categoria=maquinas')} className="btn-modern-link hover:text-[#1d4ed8] dark:hover:text-[#fde047] cursor-pointer">Máquinas e Agrícola</button></li>
+              <li><button type="button" onPointerEnter={() => prefetch('/parcerias/revendas')} onClick={() => navigate('/parcerias/revendas')} className="btn-modern-link hover:text-[#1d4ed8] dark:hover:text-[#fde047] cursor-pointer">Revendas Parceiras</button></li>
             </ul>
           </div>
 
@@ -69,51 +75,54 @@ export const Footer: React.FC<FooterProps> = memo(({ cookiesAccepted, onAcceptCo
             <h3 className="text-sm font-extrabold text-slate-900 dark:text-white tracking-wide">Institucional</h3>
             <ul className="space-y-1.5 text-[13px] text-slate-700 dark:text-slate-100 font-semibold">
               <li><button type="button" onPointerEnter={() => prefetch('/institucional/sobre')} onClick={() => navigate('/institucional/sobre')} className="btn-modern-link hover:text-[#1d4ed8] dark:hover:text-[#fde047] cursor-pointer">Sobre Nós</button></li>
+              <li><button type="button" onPointerEnter={() => prefetch('/institucional/seguranca')} onClick={() => navigate('/institucional/seguranca')} className="btn-modern-link hover:text-[#1d4ed8] dark:hover:text-[#fde047] cursor-pointer">Dicas de Segurança</button></li>
               <li><button type="button" onPointerEnter={() => prefetch('/institucional/termos')} onClick={() => navigate('/institucional/termos')} className="btn-modern-link hover:text-[#1d4ed8] dark:hover:text-[#fde047] cursor-pointer">Termos de Uso</button></li>
-              <li><button type="button" onPointerEnter={() => prefetch('/institucional/privacidade')} onClick={() => navigate('/institucional/privacidade')} className="btn-modern-link hover:text-[#1d4ed8] dark:hover:text-[#fde047] cursor-pointer">Política de Privacidade</button></li>
+              <li><button type="button" onPointerEnter={() => prefetch('/institucional/privacidade')} onClick={() => navigate('/institucional/privacidade')} className="btn-modern-link hover:text-[#1d4ed8] dark:hover:text-[#fde047] cursor-pointer">Privacidade e LGPD</button></li>
               <li><button type="button" onPointerEnter={() => prefetch('/institucional/contato')} onClick={() => navigate('/institucional/contato')} className="btn-modern-link hover:text-[#1d4ed8] dark:hover:text-[#fde047] cursor-pointer">Fale Conosco</button></li>
             </ul>
           </div>
 
-          {/* Siga-nos nas Redes */}
+          {/* Atendimento & Canais */}
           <div className="lg:col-span-2 lg:pl-6 space-y-3">
-            <h3 className="text-sm font-extrabold text-slate-900 dark:text-white tracking-wide">Siga-nos nas Redes</h3>
-            <div className="flex items-center gap-2">
-              <a
-                href="#instagram"
-                aria-label="Instagram"
-                className="btn-modern-icon w-8 h-8 rounded-full bg-gradient-to-tr from-amber-500 via-pink-500 to-purple-600 text-white flex items-center justify-center shadow"
+            <h3 className="text-sm font-extrabold text-slate-900 dark:text-white tracking-wide">Atendimento Direto</h3>
+            <div className="space-y-2">
+              {supportWhatsappUrl && (
+                <a
+                  href={supportWhatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-[#25d366] hover:bg-[#1fb858] text-slate-950 text-xs font-extrabold shadow transition w-full justify-center"
+                >
+                  <MessageCircle className="w-4 h-4" /> WhatsApp Suporte
+                </a>
+              )}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => navigate('/institucional/contato')}
+                  aria-label="Fale Conosco por E-mail"
+                  title="Fale Conosco"
+                  className="flex-1 py-1.5 px-2.5 rounded-lg bg-white dark:bg-[#08132c] border border-slate-200 dark:border-blue-500/30 text-xs font-bold text-slate-700 dark:text-slate-200 hover:text-[#1d4ed8] dark:hover:text-[#38bdf8] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Mail className="w-3.5 h-3.5" /> Contato
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('/mapa')}
+                  aria-label="Mapa por Estados"
+                  title="Mapa por Estados"
+                  className="flex-1 py-1.5 px-2.5 rounded-lg bg-white dark:bg-[#08132c] border border-slate-200 dark:border-blue-500/30 text-xs font-bold text-slate-700 dark:text-slate-200 hover:text-[#1d4ed8] dark:hover:text-[#38bdf8] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <MapPin className="w-3.5 h-3.5" /> Estados
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/planos')}
+                className="w-full py-1.5 px-2.5 rounded-lg bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-500/30 text-xs font-bold text-[#1d4ed8] dark:text-[#38bdf8] inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Instagram className="w-4 h-4" />
-              </a>
-              <a
-                href="#facebook"
-                aria-label="Facebook"
-                className="btn-modern-icon w-8 h-8 rounded-full bg-[#1877f2] text-white flex items-center justify-center shadow"
-              >
-                <Facebook className="w-4 h-4 fill-white" />
-              </a>
-              <a
-                href="#whatsapp"
-                aria-label="WhatsApp"
-                className="btn-modern-icon w-8 h-8 rounded-full bg-[#25d366] text-white flex items-center justify-center shadow"
-              >
-                <MessageCircle className="w-4 h-4 fill-white" />
-              </a>
-              <a
-                href="#youtube"
-                aria-label="YouTube"
-                className="btn-modern-icon w-8 h-8 rounded-full bg-[#ef4444] text-white flex items-center justify-center shadow"
-              >
-                <Youtube className="w-4 h-4" />
-              </a>
-              <a
-                href="#tiktok"
-                aria-label="TikTok"
-                className="btn-modern-icon w-8 h-8 rounded-full bg-slate-900 border border-slate-700 text-white flex items-center justify-center shadow"
-              >
-                <Music2 className="w-4 h-4" />
-              </a>
+                <ShieldCheck className="w-3.5 h-3.5" /> Planos para Revendas
+              </button>
             </div>
           </div>
         </div>
@@ -133,13 +142,7 @@ export const Footer: React.FC<FooterProps> = memo(({ cookiesAccepted, onAcceptCo
 
           {!cookiesAccepted && (
             <div className="flex items-center gap-3 bg-white border border-slate-200 shadow-xs dark:bg-[#060f24] dark:border-blue-500/30 rounded-full px-4 py-1.5 dark:shadow-inner">
-              <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <circle cx="12" cy="12" r="10" fill="#D97706" />
-                <circle cx="8.5" cy="9.5" r="1.3" fill="#451A03" />
-                <circle cx="14.5" cy="8.5" r="1.1" fill="#451A03" />
-                <circle cx="10" cy="14.5" r="1.4" fill="#451A03" />
-                <circle cx="15" cy="14" r="1.2" fill="#451A03" />
-              </svg>
+              <Cookie className="w-5 h-5 shrink-0 text-amber-600 dark:text-amber-400" strokeWidth={2} />
               <span className="text-xs text-slate-700 dark:text-slate-200 font-medium">
                 Utilizamos cookies para melhorar sua experiência.
               </span>

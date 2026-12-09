@@ -1,15 +1,20 @@
-import React, { memo, useMemo, useState } from 'react';
+import React, { Suspense, lazy, memo, useMemo, useState } from 'react';
 import { TruckItem } from '../types';
 import { useFavorites, useNavigateActions } from '../context/AppContext';
 import { Calendar, Star, Heart, BookmarkCheck, GitCompareArrows, Check, Maximize2 } from 'lucide-react';
 import { OptimizedImage } from './OptimizedImage';
-import { ListingImageLightbox } from './ListingImageLightbox';
 import { normalizeGalleryImages } from '../utils/lightboxGallery';
 import { getEffectiveNegotiationStatus } from '../utils/truckEdit';
 import { buildTruckListingPath } from '../utils/smartShare';
+import { warmTruckDetailPhotosOnHover } from '../utils/imageCacheWarmup';
+
+const ListingImageLightbox = lazy(() =>
+  import('./ListingImageLightbox').then((m) => ({ default: m.ListingImageLightbox }))
+);
 
 interface TruckCardProps {
   truck: TruckItem;
+  priority?: boolean;
   isCompared?: boolean;
   compareDisabled?: boolean;
   onToggleCompare?: (truckId: string) => void;
@@ -19,6 +24,7 @@ const numberFormatter = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 
 
 export const TruckCard: React.FC<TruckCardProps> = memo(({
   truck,
+  priority = false,
   isCompared = false,
   compareDisabled = false,
   onToggleCompare,
@@ -45,20 +51,28 @@ export const TruckCard: React.FC<TruckCardProps> = memo(({
   return (
     <div
       onClick={() => navigate(detailPath)}
-      onPointerEnter={() => prefetch(detailPath)}
-      className={`truck-card-perf bg-white dark:bg-gradient-to-b dark:from-[#0a1633] dark:via-[#071126] dark:to-[#050c1d] rounded-2xl border shadow-[0_2px_12px_rgba(15,23,42,0.06)] dark:shadow-[0_6px_20px_rgba(0,0,0,0.55)] hover:border-[#1d4ed8] hover:shadow-[0_12px_28px_rgba(29,78,216,0.12)] dark:hover:border-[#38bdf8] transition-all duration-150 overflow-hidden flex flex-col group cursor-pointer relative ${
+      onPointerEnter={() => {
+        prefetch(detailPath);
+        warmTruckDetailPhotosOnHover(truck);
+      }}
+      className={`${
+        priority ? 'card-perf' : 'cv-auto cv-auto-card truck-card-perf'
+      } bg-white dark:bg-gradient-to-b dark:from-[#0a1633] dark:via-[#071126] dark:to-[#050c1d] rounded-2xl border shadow-[0_2px_12px_rgba(15,23,42,0.06)] dark:shadow-[0_6px_20px_rgba(0,0,0,0.55)] hover:border-[#1d4ed8] hover:shadow-[0_12px_28px_rgba(29,78,216,0.12)] dark:hover:border-[#38bdf8] transition-all duration-150 overflow-hidden flex flex-col group cursor-pointer relative ${
         isCompared
           ? 'border-[#1d4ed8] ring-2 ring-[#1d4ed8]/30 dark:border-[#38bdf8] dark:ring-[#38bdf8]/40'
           : 'border-slate-200/95 dark:border-blue-500/35'
       }`}
     >
       {/* Image Container — absolute inset-0 + object-contain guarantees 100% uncropped view of any aspect ratio */}
-      <div className="relative w-full aspect-[4/3] shrink-0 overflow-hidden bg-slate-100 dark:bg-[#040917]">
+      <div className="relative w-full aspect-[4/3] shrink-0 overflow-hidden cv-auto-img-placeholder">
         <OptimizedImage
           src={principalImg}
           alt={truck.titulo}
           variant="card"
           fit="contain"
+          priority={priority}
+          nativeLazy
+          useCvAuto={!priority}
           ambientBackdrop
           wrapperClassName="absolute inset-0 w-full h-full bg-slate-100 dark:bg-[#040917]"
           className="truck-card-media w-full h-full object-contain object-center"
@@ -132,13 +146,15 @@ export const TruckCard: React.FC<TruckCardProps> = memo(({
       </div>
 
       {lightboxOpen && (
-        <ListingImageLightbox
-          images={lightboxImages}
-          initialIndex={0}
-          title={truck.titulo}
-          isOpen={lightboxOpen}
-          onClose={() => setLightboxOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <ListingImageLightbox
+            images={lightboxImages}
+            initialIndex={0}
+            title={truck.titulo}
+            isOpen={lightboxOpen}
+            onClose={() => setLightboxOpen(false)}
+          />
+        </Suspense>
       )}
 
       {/* Card Body */}
@@ -161,7 +177,11 @@ export const TruckCard: React.FC<TruckCardProps> = memo(({
                 <line x1="4" y1="7" x2="16" y2="7" stroke="currentColor" strokeWidth="2" />
                 <circle cx="10" cy="7" r="2.2" fill="currentColor" />
               </svg>
-              <span>{truck.tracao || '6x2'}</span>
+              <span>
+                {truck.perfil === 'pecas'
+                  ? truck.carroceria || 'Peça / Motor'
+                  : truck.tracao || (truck.perfil === 'caminhoes' ? '6x2' : truck.carroceria || truck.marca)}
+              </span>
             </div>
           </div>
         </div>

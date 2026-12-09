@@ -1100,7 +1100,7 @@ export const MetaAdsAdapter: PlatformAdapter = {
         truck.tracao ? ` · ⚙️ ${truck.tracao}` : ''
       }`,
       '',
-      'Negociação direta com o anunciante no portal Caminhões em Oferta. Confira fotos reais, ficha técnica e chame no WhatsApp.',
+      'Negociação direta com o anunciante no portal Caminhões à Venda. Confira fotos reais, ficha técnica e chame no WhatsApp.',
       options.customNote ? `\n${options.customNote.trim()}` : null,
     ]
       .filter((line): line is string => line !== null)

@@ -34,7 +34,11 @@ const HERO_ASSET_PREFIXES = [
   'novidade_',
   'leaderboard_',
   'sponsor_',
+  'o_maior_portal_',
 ] as const;
+
+const RESPONSIVE_PUBLIC_HERO_STEM =
+  '/assets/aistudio/O_maior_portal_de_caminh_es_do_Brasil_d2846ab7';
 
 const VARIANT_SIZES: Record<ImageVariant, string> = {
   thumb: '(max-width: 639px) 96px, 128px',
@@ -107,6 +111,9 @@ export function hasLocalWebpCounterpart(url: string): boolean {
     cleanPath.startsWith('https://')
   ) {
     return false;
+  }
+  if (cleanPath === `${RESPONSIVE_PUBLIC_HERO_STEM}.png`) {
+    return true;
   }
   const isLocalImageDir =
     cleanPath.startsWith('/src/assets/images/') || cleanPath.startsWith('/assets/images/');
@@ -202,7 +209,10 @@ export function resolveImageSources(
     };
   }
 
-  if (!hasLocalWebpCounterpart(safeSrc)) {
+  const [rawPathPart, rawQueryPart] = safeSrc.split('?');
+  const isResponsivePublicHeroWebp = rawPathPart === `${RESPONSIVE_PUBLIC_HERO_STEM}.webp`;
+
+  if (!hasLocalWebpCounterpart(safeSrc) && !isResponsivePublicHeroWebp) {
     return {
       canUseWebpSource: false,
       webpSrc: null,
@@ -215,9 +225,10 @@ export function resolveImageSources(
     };
   }
 
-  const [pathPart, queryPart] = safeSrc.split('?');
+  const pathPart = rawPathPart;
+  const queryPart = rawQueryPart;
   const suffix = queryPart ? `?${queryPart}` : '';
-  const base = pathPart.replace(/\.(jpe?g|png)$/i, '');
+  const base = pathPart.replace(/\.(?:jpe?g|png|webp)$/i, '');
   const fullWebp = `${base}.webp${suffix}`;
   const isHeroAsset = isHeroAssetPath(pathPart);
 
@@ -280,3 +291,102 @@ export function resolveImageSources(
     fallbackSrc: safeSrc,
   };
 }
+
+export interface IntrinsicDimensions {
+  width: number;
+  height: number;
+}
+
+const VARIANT_INTRINSIC_DIMENSIONS: Record<ImageVariant, IntrinsicDimensions> = {
+  thumb: { width: 240, height: 180 },
+  card: { width: 640, height: 480 },
+  detail: { width: 960, height: 720 },
+  hero: { width: 1440, height: 810 },
+};
+
+/**
+ * Returns stable intrinsic width/height attributes per image variant so the browser
+ * reserves exact aspect-ratio space natively before download completes (zero CLS).
+ */
+export function getIntrinsicDimensionsForVariant(variant: ImageVariant = 'card'): IntrinsicDimensions {
+  return VARIANT_INTRINSIC_DIMENSIONS[variant] ?? VARIANT_INTRINSIC_DIMENSIONS.card;
+}
+
+const NATIVE_PLACEHOLDER_CACHE = new Map<ImageVariant, string>();
+
+/**
+ * Generates an inline zero-network SVG data URI placeholder matching the variant's
+ * aspect ratio with a subtle heavy-vehicle silhouette. Safe for direct <img> rendering.
+ */
+export function buildNativeSvgPlaceholder(variant: ImageVariant = 'card'): string {
+  const cached = NATIVE_PLACEHOLDER_CACHE.get(variant);
+  if (cached) return cached;
+
+  const { width, height } = getIntrinsicDimensionsForVariant(variant);
+  const cx = Math.round(width / 2);
+  const cy = Math.round(height / 2);
+  const scale = variant === 'thumb' ? 0.85 : variant === 'hero' ? 1.8 : 1.35;
+
+  const svg = [
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">`,
+    '<defs>',
+    '<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">',
+    '<stop offset="0%" stop-color="#94a3b8" stop-opacity="0.16"/>',
+    '<stop offset="50%" stop-color="#cbd5e1" stop-opacity="0.08"/>',
+    '<stop offset="100%" stop-color="#94a3b8" stop-opacity="0.18"/>',
+    '</linearGradient>',
+    '</defs>',
+    `<rect width="${width}" height="${height}" fill="url(#bg)"/>`,
+    `<g transform="translate(${cx - Math.round(32 * scale)}, ${cy - Math.round(20 * scale)}) scale(${scale})" fill="none" stroke="#64748b" stroke-opacity="0.34" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">`,
+    '<rect x="4" y="10" width="34" height="20" rx="3"/>',
+    '<path d="M38 16h11l7 7v7H38z"/>',
+    '<circle cx="16" cy="33" r="4.5"/>',
+    '<circle cx="48" cy="33" r="4.5"/>',
+    '</g>',
+    '</svg>',
+  ].join('');
+
+  const dataUri = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  NATIVE_PLACEHOLDER_CACHE.set(variant, dataUri);
+  return dataUri;
+}
+
+export interface LazyLoadingStrategy {
+  loading: 'eager' | 'lazy';
+  decoding: 'async';
+  fetchPriority: 'high' | 'low';
+  applyCvAuto: boolean;
+}
+
+/**
+ * Computes native lazy-loading and `cv-auto` strategy for listing cards/rows.
+ * First `eagerAboveFoldCount` items render eagerly for fast LCP; all remaining items
+ * defer decoding and layout/paint via native `loading="lazy"` + `cv-auto`.
+ */
+export function resolveLazyLoadingConfig(options?: {
+  priority?: boolean;
+  index?: number;
+  eagerAboveFoldCount?: number;
+}): LazyLoadingStrategy {
+  const eagerCount = options?.eagerAboveFoldCount ?? 4;
+  const isPriority =
+    Boolean(options?.priority) ||
+    (typeof options?.index === 'number' && options.index >= 0 && options.index < eagerCount);
+
+  if (isPriority) {
+    return {
+      loading: 'eager',
+      decoding: 'async',
+      fetchPriority: 'high',
+      applyCvAuto: false,
+    };
+  }
+
+  return {
+    loading: 'lazy',
+    decoding: 'async',
+    fetchPriority: 'low',
+    applyCvAuto: true,
+  };
+}
+

@@ -1,5 +1,6 @@
 import { TruckItem } from '../types';
 import { formatCurrencyBRL, formatDateBR, numeroParaExtensoBRL } from './bankValuation';
+import { formatIntegerInWordsPtBr, pluralizePtBr } from './pdfLayoutEngine';
 
 export type PaymentMethodOption =
   | 'PIX'
@@ -185,6 +186,8 @@ export function buildReceiptDeclarationParagraph(receipt: SalesReceiptData): str
         ? 'a título de sinal e reserva de compra, ficando o saldo remanescente condicionado à formalização definitiva'
         : 'conforme plano de pagamento parcelado acordado entre as partes';
 
+  const prazoDias = Math.max(1, Math.round(receipt.prazoTransferenciaDias || 30));
+
   return (
     `Eu, ${vendedor}, inscrito(a) no CPF/CNPJ sob o nº ${vendedorDoc}, na qualidade de VENDEDOR(A), ` +
     `declaro para os devidos fins que recebi de ${comprador}, inscrito(a) no CPF/CNPJ sob o nº ${compradorDoc}, ` +
@@ -192,7 +195,7 @@ export function buildReceiptDeclarationParagraph(receipt: SalesReceiptData): str
     `paga por meio de ${receipt.formaPagamento}, referente à venda do veículo ${veiculoDesc}, ` +
     `ano/modelo ${anoDesc}, ${placaDesc}, em ${dataFmt}, ${quitacaoPhrase}. ` +
     `O(A) comprador(a) compromete-se a providenciar a transferência de propriedade junto ao DETRAN ` +
-    `(ATPV-e / CRV) no prazo legal de ${Math.max(1, Math.round(receipt.prazoTransferenciaDias || 30))} dias.`
+    `(ATPV-e / CRV) no prazo legal de ${prazoDias} (${formatIntegerInWordsPtBr(prazoDias)}) ${pluralizePtBr(prazoDias, 'dia', 'dias')}.`
   );
 }
 

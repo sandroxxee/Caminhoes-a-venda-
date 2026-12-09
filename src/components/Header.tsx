@@ -36,6 +36,8 @@ import {
   type BadgeTone,
   type HeaderIconKey,
 } from '../utils/headerNavConfig';
+import { resolveHeaderIconToSiteIconKey } from '../utils/siteIconEngine';
+import type { SiteSettings } from '../utils/siteAppearance';
 
 export const BrandTruckGraphic: React.FC<{ className?: string }> = memo(
   ({ className = 'w-10 h-8' }) => {
@@ -56,8 +58,26 @@ export const BrandTruckGraphic: React.FC<{ className?: string }> = memo(
 );
 BrandTruckGraphic.displayName = 'BrandTruckGraphic';
 
-const renderGenuineNavIcon = (iconKey: HeaderIconKey, className = 'w-[18px] h-[18px]', filled = false) => {
-  const props = { className, strokeWidth: 2 };
+const renderGenuineNavIcon = (
+  iconKey: HeaderIconKey,
+  className = 'w-[18px] h-[18px]',
+  filled = false,
+  customOverrides?: SiteSettings['customIconOverrides']
+) => {
+  const mappedSiteKey = resolveHeaderIconToSiteIconKey(iconKey);
+  const customOverrideUrl = customOverrides?.[mappedSiteKey];
+  if (customOverrideUrl && iconKey !== 'login' && iconKey !== 'signup' && iconKey !== 'panel') {
+    return (
+      <img
+        src={customOverrideUrl}
+        alt=""
+        aria-hidden="true"
+        referrerPolicy="no-referrer"
+        className={`${className} object-contain shrink-0 select-none pointer-events-none`}
+      />
+    );
+  }
+  const props = { className, strokeWidth: 1.9 };
   switch (iconKey) {
     case 'home':
       return <Home {...props} />;
@@ -306,7 +326,8 @@ export const Header: React.FC = memo(() => {
                 {renderGenuineNavIcon(
                   item.iconKey,
                   'w-[18px] h-[18px] shrink-0',
-                  item.iconKey === 'favorites' && (item.badgeCount || 0) > 0
+                  item.iconKey === 'favorites' && (item.badgeCount || 0) > 0,
+                  siteSettings.customIconOverrides
                 )}
                 {!item.iconOnly && <span className="whitespace-nowrap">{item.label}</span>}
                 {badgeText && (
@@ -581,7 +602,8 @@ export const Header: React.FC = memo(() => {
                     {renderGenuineNavIcon(
                       item.iconKey,
                       'w-4 h-4 shrink-0',
-                      item.iconKey === 'favorites' && (item.badgeCount || 0) > 0
+                      item.iconKey === 'favorites' && (item.badgeCount || 0) > 0,
+                      siteSettings.customIconOverrides
                     )}
                     <span className="truncate">{item.label}</span>
                   </span>

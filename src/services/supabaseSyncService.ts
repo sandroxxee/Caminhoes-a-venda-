@@ -107,7 +107,11 @@ export async function fetchLiveSupabaseListings(params?: {
         typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
           ? AbortSignal.timeout(12_000)
           : undefined;
-      const resp = await fetch(url, { signal });
+      const resp = await fetch(url, {
+        signal,
+        credentials: 'same-origin',
+        headers: getServerAuthHeaders(),
+      });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) {
         return {

@@ -94,6 +94,7 @@ export const PanelPage: React.FC = () => {
     logout,
     updateCurrentUserProfile,
     trucks,
+    partners,
     favorites,
     savedSearches,
     removeSavedSearch,
@@ -2034,8 +2035,12 @@ export const PanelPage: React.FC = () => {
         <TruckDatasheetModal
           truck={datasheetTruck}
           siteSettings={siteSettings}
-          defaultSellerName={currentUser?.empresa_nome || currentUser?.nome}
-          defaultSellerPhone={currentUser?.whatsapp || currentUser?.telefone}
+          partnerStore={
+            datasheetTruck.revenda_id
+              ? partners.find((p) => p.id === datasheetTruck.revenda_id) || null
+              : null
+          }
+          sellerProfile={users.find((u) => u.id === datasheetTruck.user_id) || currentUser}
           onClose={() => setDatasheetTruck(null)}
           onSuccess={(filename) => {
             showToast(`Ficha Técnica (${filename}) baixada em PDF!`, 'success');

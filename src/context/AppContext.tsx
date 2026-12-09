@@ -31,7 +31,6 @@ import {
 } from '../utils/memoryOptimization';
 import { createIdleStorageWriter, IdleStorageWriter } from '../utils/performanceUtils';
 import { prefetchRoute, recordRouteClick } from '../utils/routePrefetch';
-import { recordAttributedChannelAction } from '../services/multichannelService';
 import {
   createInitialHistory,
   getBackDestination,
@@ -48,6 +47,8 @@ import {
 import {
   getAccessMode,
   getRolePermissions,
+  resolvePartnerStoreIdForUser,
+  syncPartnerStoreForUser,
   validateProfileUpdatePayload,
   type ProfileSocialUpdateInput,
   type RegistrationPayloadInput,
@@ -59,9 +60,19 @@ import {
   logoutAccountApi,
   registerAccountApi,
   requestDevSessionApi,
+  restoreSessionApi,
   setServerAuthToken,
   updateMyProfileApi,
 } from '../services/authService';
+import {
+  fetchAdminUsersApi,
+  fetchPlansAndVipApi,
+  fetchPublicPartnersApi,
+  persistAdminPlanUpdateApi,
+  persistAdminUserUpdateApi,
+  persistPartnerVerificationApi,
+  persistUserVipStatusApi,
+} from '../services/adminPersistenceService';
 import {
   mergeWithDefaultSiteSettings,
   type SiteSettings,
@@ -286,7 +297,12 @@ interface AppContextType {
   partners: PartnerStore[];
   togglePartnerVerified: (partnerId: string) => void;
   planos: PlanItem[];
+  updatePlan: (
+    planId: string,
+    patch: Partial<Omit<PlanItem, 'id'>>
+  ) => Promise<{ ok: boolean; error?: string }>;
   vipUserIds: string[];
+  toggleUserVip: (userId: string) => void;
   activatePlanForCurrentUser: (plan: PlanItem) => void;
   favorites: string[];
   toggleFavorite: (truckId: string) => void;
@@ -434,10 +450,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }
   const [trucks, setTrucks] = useState<TruckItem[]>(() => initialCatalogBootRef.current!.trucks);
   const [partners, setPartners] = useState<PartnerStore[]>(INITIAL_PARTNERS);
-  const [planos] = useState<PlanItem[]>(INITIAL_PLANOS);
+  const [planos, setPlanos] = useState<PlanItem[]>(INITIAL_PLANOS);
   const [vipUserIds, setVipUserIds] = useState<string[]>(() =>
     safeStorageRead<string[]>(storage, 'cv_vip_user_ids_v1', [])
   );
+  const planosRef = useRef(planos);
+  planosRef.current = planos;
+  const vipUserIdsRef = useRef(vipUserIds);
+  vipUserIdsRef.current = vipUserIds;
   const [favorites, setFavorites] = useState<string[]>(() =>
     safeStorageRead(storage, 'cv_favorites', [])
   );
@@ -623,6 +643,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   usersRef.current = users;
   const trucksRef = useRef(trucks);
   trucksRef.current = trucks;
+  const partnersRef = useRef(partners);
+  partnersRef.current = partners;
   const campaignsRef = useRef(campaigns);
   campaignsRef.current = campaigns;
   const valuationLettersRef = useRef(valuationLetters);
@@ -649,13 +671,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, []);
 
-  // Hydrate public site-wide banner for all visitors (including anonymous buyers)
+  // Hydrate public site-wide banner & partner verification overlays for all visitors
   useEffect(() => {
     let active = true;
     void fetchPublicGlobalBanner().then((remoteBanner) => {
       if (!active || !remoteBanner) return;
       startTransition(() => {
         setGlobalBanner(remoteBanner);
+      });
+    });
+    void fetchPublicPartnersApi().then((res) => {
+      if (!active || !res.ok || !res.partners) return;
+      const remotePartners = res.partners;
+      const remoteById = new Map(remotePartners.map((p) => [p.id, p]));
+      startTransition(() => {
+        setPartners((prev) => {
+          const merged = prev.map((p) => {
+            const remote = remoteById.get(p.id);
+            return remote ? { ...p, verificado: remote.verificado } : p;
+          });
+          for (const remote of remotePartners) {
+            if (!merged.some((p) => p.id === remote.id)) {
+              merged.push(remote);
+            }
+          }
+          return merged;
+        });
+      });
+    });
+    void fetchPlansAndVipApi().then((res) => {
+      if (!active || !res.ok) return;
+      startTransition(() => {
+        if (Array.isArray(res.plans) && res.plans.length > 0) {
+          setPlanos(res.plans);
+        }
+        if (Array.isArray(res.vipUserIds)) {
+          setVipUserIds(res.vipUserIds);
+          storageWriterRef.current?.enqueue('cv_vip_user_ids_v1', res.vipUserIds);
+        }
       });
     });
     return () => {
@@ -692,6 +745,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setAdSenseConfig(validated.value);
           }
         }
+      });
+    });
+    void fetchAdminUsersApi().then((res) => {
+      if (!active || !res.ok || !res.users) return;
+      const remoteUsers = res.users;
+      startTransition(() => {
+        setUsers((prev) => {
+          const byId = new Map<string, UserProfile>();
+          for (const localUser of prev) {
+            byId.set(localUser.id, localUser);
+          }
+          for (const remoteUser of remoteUsers) {
+            byId.set(remoteUser.id, remoteUser);
+          }
+          return Array.from(byId.values());
+        });
       });
     });
     return () => {
@@ -1054,12 +1123,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setCurrentUser(matched);
 
       const devSession = await requestDevSessionApi(mode);
+      const effectiveUser = devSession.user || matched;
       if (devSession.token) {
         authTokenRef.current = devSession.token;
         setServerAuthToken(devSession.token);
         if (devSession.user) {
           setCurrentUser(devSession.user);
         }
+      }
+      if (effectiveUser?.role === 'revenda') {
+        setPartners((prev) => syncPartnerStoreForUser(prev, effectiveUser));
       }
 
       recordAudit('TROCA_PERFIL', `Perfil alterado para ${mode.toUpperCase()}`);
@@ -1085,6 +1158,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       setCurrentUser(newUser);
       setUserRole(newUser.role);
+      setPartners((prev) => syncPartnerStoreForUser(prev, newUser));
       recordAudit(
         'CADASTRO_CONTA',
         `Nova conta criada (${newUser.role.toUpperCase()}): ${newUser.nome}${newUser.supabase_synced ? ' [Supabase]' : ''}`
@@ -1118,6 +1192,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
         setCurrentUser(apiResp.user);
         setUserRole(apiResp.user.role);
+        setPartners((prev) => syncPartnerStoreForUser(prev, apiResp.user!));
         recordAudit('LOGIN', `Acesso autenticado: ${apiResp.user.email} (${apiResp.user.role})`);
         showToast(`Bem-vindo, ${apiResp.user.nome}!`, 'success');
         return { ok: true, user: apiResp.user };
@@ -1134,6 +1209,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const activeUser = devSession.user || demoMatch;
         setCurrentUser(activeUser);
         setUserRole(activeUser.role);
+        setPartners((prev) => syncPartnerStoreForUser(prev, activeUser));
         recordAudit('LOGIN_DEMO', `Acesso ao perfil de demonstração: ${activeUser.email} (${activeUser.role})`);
         showToast(`Bem-vindo, ${activeUser.nome}!`, 'success');
         return { ok: true, user: activeUser };
@@ -1186,6 +1262,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setCurrentUser(finalUser);
       setUserRole(finalUser.role);
       setUsers((prev) => prev.map((u) => (u.id === finalUser.id ? finalUser : u)));
+      setPartners((prev) => syncPartnerStoreForUser(prev, finalUser));
       recordAudit(
         'ATUALIZACAO_PERFIL',
         `Perfil e redes sociais atualizados (${finalUser.nome})`
@@ -1204,33 +1281,177 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const toggleUserActive = useCallback(
     (userId: string) => {
-      setUsers((prev) =>
-        prev.map((u) => (u.id === userId ? { ...u, ativo: !u.ativo, updated_at: new Date().toISOString() } : u))
-      );
       const target = usersRef.current.find((u) => u.id === userId);
-      recordAudit('STATUS_USUARIO', `Usuário ${target?.nome || userId} teve status alterado`);
-      showToast('Status do usuário atualizado.', 'success');
+      if (!target) return;
+      const previousAtivo = target.ativo;
+      const previousUpdatedAt = target.updated_at;
+      const nextAtivo = !previousAtivo;
+
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.id === userId ? { ...u, ativo: nextAtivo, updated_at: new Date().toISOString() } : u
+        )
+      );
+
+      void persistAdminUserUpdateApi(userId, { ativo: nextAtivo }).then((res) => {
+        if (!res.ok) {
+          setUsers((prev) =>
+            prev.map((u) =>
+              u.id === userId ? { ...u, ativo: previousAtivo, updated_at: previousUpdatedAt } : u
+            )
+          );
+          showToast(
+            res.error || 'Não foi possível salvar a alteração de status no servidor.',
+            'error'
+          );
+          return;
+        }
+        if (res.user) {
+          setUsers((prev) => prev.map((u) => (u.id === userId ? res.user! : u)));
+        }
+        recordAudit(
+          'STATUS_USUARIO',
+          `Usuário ${target.nome || userId} teve status alterado para ${nextAtivo ? 'Ativo' : 'Bloqueado'}`
+        );
+        showToast(
+          nextAtivo ? 'Usuário reativado no servidor.' : 'Usuário bloqueado e sessões revogadas.',
+          'success'
+        );
+      });
     },
     [recordAudit, showToast]
   );
 
   const updateUserRole = useCallback(
     (userId: string, role: UserRole) => {
-      setUsers((prev) =>
-        prev.map((u) => (u.id === userId ? { ...u, role, updated_at: new Date().toISOString() } : u))
-      );
       const target = usersRef.current.find((u) => u.id === userId);
-      recordAudit('PERMISSAO_USUARIO', `Cargo de ${target?.nome || userId} atualizado para ${role}`);
-      showToast(`Permissão atualizada para ${role}.`, 'success');
+      if (!target || target.role === role) return;
+      const previousRole = target.role;
+      const previousUpdatedAt = target.updated_at;
+
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.id === userId ? { ...u, role, updated_at: new Date().toISOString() } : u
+        )
+      );
+
+      void persistAdminUserUpdateApi(userId, { role }).then((res) => {
+        if (!res.ok) {
+          setUsers((prev) =>
+            prev.map((u) =>
+              u.id === userId ? { ...u, role: previousRole, updated_at: previousUpdatedAt } : u
+            )
+          );
+          showToast(
+            res.error || 'Não foi possível salvar a permissão do usuário no servidor.',
+            'error'
+          );
+          return;
+        }
+        if (res.user) {
+          setUsers((prev) => prev.map((u) => (u.id === userId ? res.user! : u)));
+        }
+        recordAudit('PERMISSAO_USUARIO', `Cargo de ${target.nome || userId} atualizado para ${role}`);
+        showToast(`Permissão atualizada para ${role} no servidor.`, 'success');
+      });
     },
     [recordAudit, showToast]
   );
 
   const togglePartnerVerified = useCallback(
     (partnerId: string) => {
-      setPartners((prev) => prev.map((p) => (p.id === partnerId ? { ...p, verificado: !p.verificado } : p)));
-      recordAudit('VERIFICACAO_REVENDA', `Selo de verificação alternado para revenda ${partnerId}`);
-      showToast('Status de verificação da revenda atualizado.', 'success');
+      const target = partnersRef.current.find((p) => p.id === partnerId);
+      if (!target) return;
+      const previousVerificado = target.verificado;
+      const nextVerificado = !previousVerificado;
+
+      setPartners((prev) =>
+        prev.map((p) => (p.id === partnerId ? { ...p, verificado: nextVerificado } : p))
+      );
+
+      void persistPartnerVerificationApi(partnerId, nextVerificado).then((res) => {
+        if (!res.ok) {
+          setPartners((prev) =>
+            prev.map((p) => (p.id === partnerId ? { ...p, verificado: previousVerificado } : p))
+          );
+          showToast(
+            res.error || 'Não foi possível salvar a verificação da revenda no servidor.',
+            'error'
+          );
+          return;
+        }
+        recordAudit(
+          'VERIFICACAO_REVENDA',
+          `Selo de verificação ${nextVerificado ? 'concedido' : 'removido'} para revenda ${partnerId}`
+        );
+        showToast('Status de verificação da revenda salvo no servidor.', 'success');
+      });
+    },
+    [recordAudit, showToast]
+  );
+
+  const updatePlan = useCallback(
+    async (
+      planId: string,
+      patch: Partial<Omit<PlanItem, 'id'>>
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const previousPlans = planosRef.current;
+      const target = previousPlans.find((p) => p.id === planId);
+      if (!target) {
+        return { ok: false, error: 'Plano não encontrado.' };
+      }
+
+      setPlanos((prev) => prev.map((p) => (p.id === planId ? { ...p, ...patch } : p)));
+      const res = await persistAdminPlanUpdateApi(planId, patch);
+      if (!res.ok) {
+        setPlanos(previousPlans);
+        showToast(res.error || 'Não foi possível salvar o plano no servidor.', 'error');
+        return { ok: false, error: res.error };
+      }
+      if (Array.isArray(res.plans)) {
+        setPlanos(res.plans);
+      } else if (res.plan) {
+        setPlanos((prev) => prev.map((p) => (p.id === planId ? res.plan! : p)));
+      }
+      recordAudit('PLANO_ATUALIZADO', `Plano "${res.plan?.nome || target.nome}" atualizado`);
+      showToast(`Plano "${res.plan?.nome || target.nome}" salvo no servidor!`, 'success');
+      return { ok: true };
+    },
+    [recordAudit, showToast]
+  );
+
+  const toggleUserVip = useCallback(
+    (userId: string) => {
+      const previous = vipUserIdsRef.current;
+      const isCurrentlyVip = previous.includes(userId);
+      const nextVip = !isCurrentlyVip;
+      const optimistic = nextVip
+        ? Array.from(new Set([...previous, userId]))
+        : previous.filter((id) => id !== userId);
+
+      setVipUserIds(optimistic);
+      storageWriterRef.current?.enqueue('cv_vip_user_ids_v1', optimistic);
+
+      void persistUserVipStatusApi(userId, nextVip).then((res) => {
+        if (!res.ok) {
+          setVipUserIds(previous);
+          storageWriterRef.current?.enqueue('cv_vip_user_ids_v1', previous);
+          showToast(res.error || 'Não foi possível atualizar o status VIP no servidor.', 'error');
+          return;
+        }
+        const serverIds = Array.isArray(res.vipUserIds) ? res.vipUserIds : optimistic;
+        setVipUserIds(serverIds);
+        storageWriterRef.current?.enqueue('cv_vip_user_ids_v1', serverIds);
+        const target = usersRef.current.find((u) => u.id === userId);
+        recordAudit(
+          'VIP_USUARIO',
+          `Selo VIP ${nextVip ? 'ativado' : 'removido'} para ${target?.nome || userId}`
+        );
+        showToast(
+          nextVip ? 'Selo VIP sem anúncios ativado no servidor!' : 'Selo VIP removido.',
+          'success'
+        );
+      });
     },
     [recordAudit, showToast]
   );
@@ -1459,7 +1680,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
       setChatMessages((prev) => [...prev.slice(-(STORAGE_LIMITS.chatMessages - 1)), newMsg]);
       const matchedTruck = trucksRef.current.find((t) => t.id === truckId);
-      void recordAttributedChannelAction('lead_submitted', matchedTruck || { id: truckId });
+      void import('../services/multichannelService').then((m) =>
+        m.recordAttributedChannelAction('lead_submitted', matchedTruck || { id: truckId })
+      );
       showToast('Mensagem enviada com sucesso!', 'success');
     },
     [navigate, showToast]
@@ -1620,8 +1843,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const user = currentUserRef.current;
       const newId = `truck-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const now = new Date().toISOString();
-      const newTruck: TruckItem = {
+      const resolvedRevendaId =
+        user?.role === 'revenda'
+          ? resolvePartnerStoreIdForUser(partnersRef.current, user)
+          : user?.role === 'admin'
+            ? truckData.revenda_id
+            : undefined;
+      const payloadWithStore = {
         ...truckData,
+        ...(resolvedRevendaId ? { revenda_id: resolvedRevendaId } : {}),
+      };
+      const newTruck: TruckItem = {
+        ...payloadWithStore,
         id: newId,
         views: 0,
         visualizacoes: 0,
@@ -1638,7 +1871,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setTrucks((prev) => [newTruck, ...prev]);
 
       void runListingMutationWithDevRetry(() =>
-        createListingApi({ ...truckData, id: newId })
+        createListingApi({ ...payloadWithStore, id: newId })
       ).then((res) => {
         if (res.ok && res.listing) {
           const persisted = res.listing;
@@ -1989,7 +2222,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setTrucks((prev) => prev.map((t) => (t.id === id ? { ...t, cliques_whatsapp: t.cliques_whatsapp + 1 } : t)));
     });
     const matchedTruck = trucksRef.current.find((t) => t.id === id);
-    void recordAttributedChannelAction('whatsapp_click', matchedTruck || { id });
+    void import('../services/multichannelService').then((m) =>
+      m.recordAttributedChannelAction('whatsapp_click', matchedTruck || { id })
+    );
   }, []);
 
   const importSupabaseProfileForTest = useCallback(
@@ -2292,10 +2527,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [showToast, storage]
   );
 
-  // Automatically load real Supabase listings whenever Supabase secrets are configured on the server
+  const authSyncBootRef = useRef(false);
+
+  // Restore authenticated session across browser refreshes via HttpOnly cookie, then hydrate catalog
   useEffect(() => {
-    void refreshSupabaseCatalog({ silent: true });
+    let active = true;
+    void restoreSessionApi().then((restored) => {
+      if (!active) return;
+      if (restored.authenticated && restored.user && restored.token) {
+        authTokenRef.current = restored.token;
+        setServerAuthToken(restored.token);
+        setUsers((prev) => {
+          const filtered = prev.filter(
+            (u) =>
+              u.id !== restored.user!.id &&
+              u.email.toLowerCase() !== restored.user!.email.toLowerCase()
+          );
+          return [restored.user!, ...filtered];
+        });
+        setCurrentUser(restored.user);
+        setUserRole(restored.user.role);
+        setPartners((prev) => syncPartnerStoreForUser(prev, restored.user!));
+        void refreshSupabaseCatalog({ silent: true, forceRefresh: true });
+      } else {
+        void refreshSupabaseCatalog({ silent: true });
+      }
+      authSyncBootRef.current = true;
+    });
+    return () => {
+      active = false;
+    };
   }, [refreshSupabaseCatalog]);
+
+  // Re-sync catalog when authentication identity changes after initial boot (login/logout/switchRole)
+  useEffect(() => {
+    if (!authSyncBootRef.current) return;
+    void refreshSupabaseCatalog({ silent: true, forceRefresh: true });
+  }, [currentUser?.id, currentUser?.role, refreshSupabaseCatalog]);
 
   // Reflect offline state immediately and re-sync when connectivity returns
   useEffect(() => {
@@ -2360,7 +2628,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const activatePlanForCurrentUser = useCallback(
     (plan: PlanItem) => {
-      if (!currentUser || !plan.destaque_automatico) return;
+      if (!import.meta.env.DEV || !currentUser || !plan.destaque_automatico) return;
       setVipUserIds((prev) => {
         if (prev.includes(currentUser.id)) return prev;
         const next = [...prev, currentUser.id];
@@ -2402,7 +2670,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       partners,
       togglePartnerVerified,
       planos,
+      updatePlan,
       vipUserIds,
+      toggleUserVip,
       activatePlanForCurrentUser,
       favorites,
       toggleFavorite,
@@ -2493,7 +2763,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       partners,
       togglePartnerVerified,
       planos,
+      updatePlan,
       vipUserIds,
+      toggleUserVip,
       activatePlanForCurrentUser,
       favorites,
       toggleFavorite,

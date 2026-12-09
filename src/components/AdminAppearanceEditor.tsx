@@ -51,9 +51,17 @@ const PREVIEW_ICON_KEYS: SiteIconKey[] = [
   'anunciar',
   'favoritos',
   'caminhoes',
+  'carretas',
   'implementos',
-  'pecas',
   'maquinas',
+  'agricola',
+  'onibus',
+  'utilitarios',
+  'pecas',
+  'pdfs',
+  'avaliacao',
+  'proposta',
+  'publicidade',
   'chat',
 ];
 

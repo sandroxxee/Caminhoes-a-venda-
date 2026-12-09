@@ -219,7 +219,9 @@ export type RouteChunkKey =
   | 'admin-divulgacao'
   | 'admin-publicidade'
   | 'admin-carta-avaliacao'
+  | 'admin-pdfs'
   | 'admin-guia-video'
+  | 'admin-planos'
   | 'admin-tools'
   | 'institutional';
 
@@ -242,7 +244,8 @@ export function resolveRoutePrefetchKey(route: string): RouteChunkKey | null {
   }
   if (cleanPath === '/anunciar') return 'publish';
   if (cleanPath === '/animar-video') return 'video-studio';
-  if (cleanPath === '/planos' || cleanPath === '/admin/planos') return 'planos';
+  if (cleanPath === '/planos') return 'planos';
+  if (cleanPath === '/admin/planos') return 'admin-planos';
   if (cleanPath === '/mapa') return 'map';
   if (cleanPath === '/parcerias/revendas' || cleanPath === '/admin/revendas') return 'partners';
   if (cleanPath === '/login') return 'login';
@@ -261,6 +264,7 @@ export function resolveRoutePrefetchKey(route: string): RouteChunkKey | null {
   if (cleanPath === '/admin/divulgacao') return 'admin-divulgacao';
   if (cleanPath === '/admin/publicidade') return 'admin-publicidade';
   if (cleanPath === '/admin/carta-avaliacao') return 'admin-carta-avaliacao';
+  if (cleanPath === '/admin/pdfs') return 'admin-pdfs';
   if (cleanPath === '/admin/guia-video') return 'admin-guia-video';
   if (
     cleanPath === '/admin/anuncios' ||

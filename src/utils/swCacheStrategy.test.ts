@@ -3,12 +3,17 @@ import test from 'node:test';
 import {
   ASSETS_CACHE,
   IMAGES_CACHE,
+  MAX_CACHED_IMAGES,
   SHELL_CACHE,
+  collectCatalogWarmImageUrls,
   handleImageCacheFirst,
   handleStaticAssetRequest,
   isCacheableResponse,
+  isCachedResponseStale,
   isConstrainedConnection,
+  isImageApiRoute,
   isImageRequest,
+  isImmutableImageRequest,
   isImmutableStaticAsset,
   isStaticAssetRequest,
   trimCacheEntries,
@@ -16,6 +21,7 @@ import {
   type CacheLike,
   type CacheStorageLike,
 } from './swCacheStrategy.ts';
+import type { TruckItem } from '../types.ts';
 
 function createMemoryCacheStorage(): {
   storage: CacheStorageLike;
@@ -384,4 +390,121 @@ test('warmImageUrls skips already cached photos, respects constrained connection
   // Trimmed to maxEntries=2: b.webp & c.webp remain
   assert.equal(getStore(IMAGES_CACHE).size, 2);
   assert.equal(getStore(IMAGES_CACHE).has('https://caminhoes.test/bad.html'), false);
+});
+
+test('recognizes Supabase storage URLs, image API routes, stale headers, and 500-entry budget', () => {
+  assert.equal(MAX_CACHED_IMAGES, 500);
+
+  const siteAssetUrl = new URL('https://caminhoes.test/api/site-assets/covers/123-abc.webp');
+  assert.equal(isImageApiRoute(siteAssetUrl), true);
+  assert.equal(isImageRequest(siteAssetUrl, { destination: '' }), true);
+  assert.equal(isImmutableImageRequest(siteAssetUrl), true);
+
+  const proxyUrl = new URL('https://caminhoes.test/api/media/image-proxy?url=https%3A%2F%2Fx.supabase.co%2Fstorage%2Fv1%2Fobject%2Fpublic%2Fa.jpg');
+  assert.equal(isImageApiRoute(proxyUrl), true);
+  assert.equal(isImageRequest(proxyUrl, { destination: '' }), true);
+
+  const sbObject = new URL('https://abc.supabase.co/storage/v1/object/public/truck-images/scania');
+  assert.equal(isImageRequest(sbObject, { destination: '' }), true);
+  assert.equal(isImmutableImageRequest(sbObject), true);
+
+  const freshRes = new Response('ok', {
+    status: 200,
+    headers: { Date: new Date(1_700_000_000_000).toUTCString() },
+  });
+  assert.equal(isCachedResponseStale(freshRes, 1_700_000_000_000 + 1000 * 60 * 60), false);
+
+  const oldRes = new Response('ok', {
+    status: 200,
+    headers: { Date: new Date(1_700_000_000_000).toUTCString() },
+  });
+  assert.equal(isCachedResponseStale(oldRes, 1_700_000_000_000 + 40 * 24 * 60 * 60 * 1000), true);
+});
+
+test('handleImageCacheFirst recovers from QuotaExceededError by evicting oldest entries and retrying put', async () => {
+  const store = new Map<string, Response>();
+  for (let i = 1; i <= 10; i++) {
+    store.set(`https://caminhoes.test/old-${i}.webp`, new Response(`old-${i}`, { status: 200 }));
+  }
+
+  let putAttempts = 0;
+  const quotaStorage: CacheStorageLike = {
+    async open() {
+      return {
+        async match(req) {
+          const key = typeof req === 'string' ? req : req.url;
+          return store.get(key);
+        },
+        async put(req, res) {
+          putAttempts += 1;
+          if (putAttempts === 1) {
+            throw new DOMException('Quota exceeded', 'QuotaExceededError');
+          }
+          const key = typeof req === 'string' ? req : req.url;
+          store.set(key, res);
+        },
+        async keys() {
+          return Array.from(store.keys()).map((u) => new Request(u));
+        },
+        async delete(req) {
+          const key = typeof req === 'string' ? req : req.url;
+          return store.delete(key);
+        },
+      };
+    },
+    async keys() {
+      return [IMAGES_CACHE];
+    },
+    async delete() {
+      return true;
+    },
+  };
+
+  const pending: Promise<unknown>[] = [];
+  const res = await handleImageCacheFirst({
+    request: new Request('https://caminhoes.test/new-truck.webp'),
+    cacheStorage: quotaStorage,
+    maxEntries: 10,
+    waitUntil: (p) => pending.push(p),
+    fetchFn: async () =>
+      new Response('new-bytes', {
+        status: 200,
+        headers: { 'Content-Type': 'image/webp' },
+      }),
+  });
+  await Promise.all(pending);
+
+  assert.equal(res.status, 200);
+  assert.equal(putAttempts, 2);
+  assert.equal(store.has('https://caminhoes.test/new-truck.webp'), true);
+  assert.ok(store.size < 10);
+});
+
+test('collectCatalogWarmImageUrls resolves exact optimized WebP and Supabase render URLs', () => {
+  const sampleTrucks = [
+    {
+      id: 't1',
+      imagens: [
+        { id: '1', image_url: '/src/assets/images/truck_scania_blue_1794670549072.jpg', principal: true, ordem: 0 },
+        { id: '2', image_url: '/src/assets/images/truck_actros_white_1794670547112.jpg', principal: false, ordem: 1 },
+      ],
+    },
+    {
+      id: 't2',
+      imagens: [
+        {
+          id: '3',
+          image_url: 'https://xyz.supabase.co/storage/v1/object/public/truck-images/fh540.jpg',
+          principal: true,
+          ordem: 0,
+        },
+      ],
+    },
+  ] as unknown as TruckItem[];
+
+  const cardUrls = collectCatalogWarmImageUrls(sampleTrucks, { variant: 'card', photosPerTruck: 1 });
+  assert.deepEqual(cardUrls, [
+    '/src/assets/images/truck_scania_blue_1794670549072-480w.webp',
+    'https://xyz.supabase.co/storage/v1/render/image/public/truck-images/fh540.jpg?width=480&quality=76&resize=contain',
+  ]);
 });

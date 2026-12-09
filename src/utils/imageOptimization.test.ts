@@ -121,3 +121,64 @@ test('normalizeSizesAttr respects custom sizes or defaults by variant', () => {
   assert.match(normalizeSizesAttr(undefined, 'thumb'), /128px/);
   assert.equal(normalizeSizesAttr(undefined, 'hero'), '100vw');
 });
+
+test('getIntrinsicDimensionsForVariant and buildNativeSvgPlaceholder return zero-CLS SVG placeholders', async () => {
+  const { getIntrinsicDimensionsForVariant, buildNativeSvgPlaceholder } = await import('./imageOptimization');
+
+  assert.deepEqual(getIntrinsicDimensionsForVariant('card'), { width: 640, height: 480 });
+  assert.deepEqual(getIntrinsicDimensionsForVariant('thumb'), { width: 240, height: 180 });
+  assert.deepEqual(getIntrinsicDimensionsForVariant('hero'), { width: 1440, height: 810 });
+
+  const cardPlaceholder = buildNativeSvgPlaceholder('card');
+  assert.equal(cardPlaceholder.startsWith('data:image/svg+xml;charset=utf-8,'), true);
+  assert.equal(decodeURIComponent(cardPlaceholder).includes('viewBox="0 0 640 480"'), true);
+  assert.equal(decodeURIComponent(cardPlaceholder).includes('<script'), false);
+});
+
+test('resolveLazyLoadingConfig marks above-the-fold cards eager and offscreen cards native lazy with cv-auto', async () => {
+  const { resolveLazyLoadingConfig } = await import('./imageOptimization');
+
+  const firstCard = resolveLazyLoadingConfig({ index: 0, eagerAboveFoldCount: 4 });
+  assert.equal(firstCard.loading, 'eager');
+  assert.equal(firstCard.fetchPriority, 'high');
+  assert.equal(firstCard.applyCvAuto, false);
+
+  const belowFoldCard = resolveLazyLoadingConfig({ index: 4, eagerAboveFoldCount: 4 });
+  assert.equal(belowFoldCard.loading, 'lazy');
+  assert.equal(belowFoldCard.fetchPriority, 'low');
+  assert.equal(belowFoldCard.decoding, 'async');
+  assert.equal(belowFoldCard.applyCvAuto, true);
+
+  const explicitPriority = resolveLazyLoadingConfig({ priority: true, index: 12 });
+  assert.equal(explicitPriority.loading, 'eager');
+  assert.equal(explicitPriority.applyCvAuto, false);
+});
+
+test('resolveImageSources emits 640w/1024w/1440w WebP breakpoints for public portal hero cover preset', () => {
+  const fromPng = resolveImageSources(
+    '/assets/aistudio/O_maior_portal_de_caminh_es_do_Brasil_d2846ab7.png',
+    { variant: 'hero' }
+  );
+  assert.equal(fromPng.canUseWebpSource, true);
+  assert.equal(
+    fromPng.ambientWebpSrc,
+    '/assets/aistudio/O_maior_portal_de_caminh_es_do_Brasil_d2846ab7-640w.webp'
+  );
+  assert.equal(
+    fromPng.webpSrcSet,
+    '/assets/aistudio/O_maior_portal_de_caminh_es_do_Brasil_d2846ab7-640w.webp 640w, /assets/aistudio/O_maior_portal_de_caminh_es_do_Brasil_d2846ab7-1024w.webp 1024w, /assets/aistudio/O_maior_portal_de_caminh_es_do_Brasil_d2846ab7.webp 1440w'
+  );
+
+  const fromWebp = resolveImageSources(
+    '/assets/aistudio/O_maior_portal_de_caminh_es_do_Brasil_d2846ab7.webp',
+    { variant: 'hero' }
+  );
+  assert.equal(fromWebp.canUseWebpSource, true);
+  assert.equal(fromWebp.webpSrcSet, fromPng.webpSrcSet);
+  assert.equal(
+    fromWebp.fallbackSrc,
+    '/assets/aistudio/O_maior_portal_de_caminh_es_do_Brasil_d2846ab7.webp'
+  );
+});
+
+

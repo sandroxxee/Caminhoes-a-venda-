@@ -87,6 +87,7 @@ export interface TruckImage {
 
 export interface PartnerStore {
   id: string;
+  owner_user_id?: string;
   nome: string;
   slug: string;
   logo: string;

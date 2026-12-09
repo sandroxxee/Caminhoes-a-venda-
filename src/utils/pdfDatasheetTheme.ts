@@ -473,6 +473,30 @@ export function drawSiteHorizonRule(
 // Crisp Native Vector Icons (Lucide-style geometry in mm coordinates)
 // ============================================================================
 
+export function drawPdfIconBadge(
+  doc: JsPDFType,
+  icon: DatasheetIconName,
+  x: number,
+  y: number,
+  boxSize: number,
+  bgColor: RgbColor,
+  strokeColor: RgbColor,
+  radius = 1.6,
+  borderColor?: RgbColor
+): void {
+  doc.setFillColor(...bgColor);
+  if (borderColor) {
+    doc.setDrawColor(...borderColor);
+    doc.setLineWidth(0.25);
+    doc.roundedRect(x, y, boxSize, boxSize, radius, radius, 'FD');
+  } else {
+    doc.roundedRect(x, y, boxSize, boxSize, radius, radius, 'F');
+  }
+  const iconSize = boxSize * 0.54;
+  const offset = (boxSize - iconSize) / 2;
+  drawPdfIcon(doc, icon, x + offset, y + offset, iconSize, strokeColor);
+}
+
 export function drawPdfIcon(
   doc: JsPDFType,
   icon: DatasheetIconName,
@@ -487,169 +511,325 @@ export function drawPdfIcon(
 
   doc.setDrawColor(...color);
   doc.setFillColor(...color);
-  doc.setLineWidth(Math.max(0.24, size * 0.085));
+  doc.setLineWidth(Math.max(0.28, size * 0.092));
   doc.setLineCap('round');
   doc.setLineJoin('round');
 
   switch (icon) {
     case 'truck': {
-      doc.roundedRect(px(0.8), py(2.2), 5.6 * u, 4.6 * u, 0.7 * u, 0.7 * u, 'S');
-      doc.line(px(6.4), py(3.4), px(8.4), py(3.4));
-      doc.line(px(8.4), py(3.4), px(9.3), py(5.0));
-      doc.line(px(9.3), py(5.0), px(9.3), py(6.8));
-      doc.line(px(6.4), py(6.8), px(9.3), py(6.8));
-      doc.circle(px(2.8), py(7.6), 1.0 * u, 'S');
-      doc.circle(px(7.6), py(7.6), 1.0 * u, 'S');
+      // Cargo trailer + beveled cab + windshield + dual wheel hubs
+      doc.roundedRect(px(0.7), py(2.0), 5.5 * u, 4.7 * u, 0.7 * u, 0.7 * u, 'S');
+      doc.line(px(6.2), py(3.2), px(8.2), py(3.2));
+      doc.line(px(8.2), py(3.2), px(9.3), py(4.9));
+      doc.line(px(9.3), py(4.9), px(9.3), py(6.7));
+      doc.line(px(6.2), py(6.7), px(9.3), py(6.7));
+      doc.line(px(7.0), py(4.6), px(8.4), py(4.6));
+      doc.circle(px(2.6), py(7.7), 1.05 * u, 'S');
+      doc.circle(px(2.6), py(7.7), 0.3 * u, 'F');
+      doc.circle(px(7.6), py(7.7), 1.05 * u, 'S');
+      doc.circle(px(7.6), py(7.7), 0.3 * u, 'F');
       break;
     }
     case 'calendar': {
-      doc.roundedRect(px(1.2), py(2.1), 7.6 * u, 6.8 * u, 1.0 * u, 1.0 * u, 'S');
-      doc.line(px(1.2), py(4.4), px(8.8), py(4.4));
+      doc.roundedRect(px(1.2), py(2.1), 7.6 * u, 6.8 * u, 1.1 * u, 1.1 * u, 'S');
+      doc.line(px(1.2), py(4.3), px(8.8), py(4.3));
       doc.line(px(3.2), py(1.0), px(3.2), py(2.6));
       doc.line(px(6.8), py(1.0), px(6.8), py(2.6));
-      doc.circle(px(3.4), py(6.3), 0.45 * u, 'F');
-      doc.circle(px(5.0), py(6.3), 0.45 * u, 'F');
-      doc.circle(px(6.6), py(6.3), 0.45 * u, 'F');
+      doc.circle(px(3.3), py(6.1), 0.48 * u, 'F');
+      doc.circle(px(5.0), py(6.1), 0.48 * u, 'F');
+      doc.circle(px(6.7), py(6.1), 0.48 * u, 'F');
+      doc.circle(px(3.3), py(7.5), 0.48 * u, 'F');
+      doc.circle(px(5.0), py(7.5), 0.48 * u, 'F');
       break;
     }
     case 'gauge': {
-      // Half dial + speedometer needle
-      doc.circle(px(5.0), py(5.4), 3.8 * u, 'S');
-      doc.line(px(5.0), py(5.6), px(7.1), py(3.5));
-      doc.circle(px(5.0), py(5.6), 0.75 * u, 'F');
-      doc.line(px(2.6), py(7.3), px(7.4), py(7.3));
+      // Crisp speedometer dial + ticks + needle
+      doc.circle(px(5.0), py(5.3), 3.8 * u, 'S');
+      doc.line(px(2.6), py(5.3), px(3.3), py(5.3));
+      doc.line(px(5.0), py(2.4), px(5.0), py(3.1));
+      doc.line(px(7.4), py(5.3), px(6.7), py(5.3));
+      doc.line(px(5.0), py(5.7), px(7.0), py(3.6));
+      doc.circle(px(5.0), py(5.7), 0.78 * u, 'F');
+      doc.line(px(2.7), py(7.5), px(7.3), py(7.5));
       break;
     }
     case 'box': {
-      doc.roundedRect(px(1.3), py(2.2), 7.4 * u, 6.4 * u, 0.8 * u, 0.8 * u, 'S');
-      doc.line(px(1.3), py(4.6), px(8.7), py(4.6));
-      doc.line(px(5.0), py(2.2), px(5.0), py(8.6));
+      doc.roundedRect(px(1.3), py(2.1), 7.4 * u, 6.6 * u, 0.9 * u, 0.9 * u, 'S');
+      doc.line(px(1.3), py(4.5), px(8.7), py(4.5));
+      doc.line(px(5.0), py(2.1), px(5.0), py(8.7));
+      doc.line(px(3.0), py(3.3), px(4.0), py(3.3));
       break;
     }
     case 'cog': {
-      doc.circle(px(5.0), py(5.0), 3.2 * u, 'S');
-      doc.circle(px(5.0), py(5.0), 1.25 * u, 'S');
-      doc.line(px(5.0), py(0.9), px(5.0), py(1.8));
-      doc.line(px(5.0), py(8.2), px(5.0), py(9.1));
-      doc.line(px(0.9), py(5.0), px(1.8), py(5.0));
-      doc.line(px(8.2), py(5.0), px(9.1), py(5.0));
+      doc.circle(px(5.0), py(5.0), 3.0 * u, 'S');
+      doc.circle(px(5.0), py(5.0), 1.2 * u, 'S');
+      // 8 radial gear teeth
+      doc.line(px(5.0), py(0.9), px(5.0), py(2.0));
+      doc.line(px(5.0), py(8.0), px(5.0), py(9.1));
+      doc.line(px(0.9), py(5.0), px(2.0), py(5.0));
+      doc.line(px(8.0), py(5.0), px(9.1), py(5.0));
+      doc.line(px(2.1), py(2.1), px(2.9), py(2.9));
+      doc.line(px(7.1), py(7.1), px(7.9), py(7.9));
+      doc.line(px(7.9), py(2.1), px(7.1), py(2.9));
+      doc.line(px(2.9), py(7.1), px(2.1), py(7.9));
       break;
     }
     case 'zap': {
-      doc.line(px(5.8), py(1.0), px(2.3), py(5.4));
-      doc.line(px(2.3), py(5.4), px(5.1), py(5.4));
-      doc.line(px(5.1), py(5.4), px(4.2), py(9.0));
-      doc.line(px(4.2), py(9.0), px(7.7), py(4.6));
-      doc.line(px(7.7), py(4.6), px(4.9), py(4.6));
-      doc.line(px(4.9), py(4.6), px(5.8), py(1.0));
+      doc.line(px(5.8), py(1.0), px(2.2), py(5.4));
+      doc.line(px(2.2), py(5.4), px(5.0), py(5.4));
+      doc.line(px(5.0), py(5.4), px(4.2), py(9.0));
+      doc.line(px(4.2), py(9.0), px(7.8), py(4.6));
+      doc.line(px(7.8), py(4.6), px(5.0), py(4.6));
+      doc.line(px(5.0), py(4.6), px(5.8), py(1.0));
       break;
     }
     case 'sliders': {
-      doc.line(px(1.4), py(2.8), px(8.6), py(2.8));
-      doc.line(px(1.4), py(5.2), px(8.6), py(5.2));
-      doc.line(px(1.4), py(7.6), px(8.6), py(7.6));
-      doc.circle(px(3.6), py(2.8), 0.9 * u, 'F');
-      doc.circle(px(6.6), py(5.2), 0.9 * u, 'F');
-      doc.circle(px(4.4), py(7.6), 0.9 * u, 'F');
+      doc.line(px(1.3), py(2.7), px(8.7), py(2.7));
+      doc.line(px(1.3), py(5.1), px(8.7), py(5.1));
+      doc.line(px(1.3), py(7.5), px(8.7), py(7.5));
+      doc.circle(px(3.5), py(2.7), 0.9 * u, 'F');
+      doc.circle(px(6.6), py(5.1), 0.9 * u, 'F');
+      doc.circle(px(4.3), py(7.5), 0.9 * u, 'F');
       break;
     }
     case 'fuel': {
-      doc.roundedRect(px(1.6), py(1.8), 4.6 * u, 7.0 * u, 0.7 * u, 0.7 * u, 'S');
-      doc.line(px(2.4), py(4.2), px(5.4), py(4.2));
-      doc.line(px(6.2), py(3.4), px(7.8), py(3.4));
-      doc.line(px(7.8), py(3.4), px(7.8), py(7.2));
-      doc.line(px(7.8), py(7.2), px(6.8), py(7.8));
-      doc.line(px(1.0), py(8.8), px(6.8), py(8.8));
+      doc.roundedRect(px(1.5), py(1.6), 4.7 * u, 7.2 * u, 0.8 * u, 0.8 * u, 'S');
+      doc.roundedRect(px(2.3), py(2.5), 3.1 * u, 2.0 * u, 0.35 * u, 0.35 * u, 'S');
+      doc.line(px(6.2), py(3.2), px(7.9), py(3.2));
+      doc.line(px(7.9), py(3.2), px(7.9), py(7.0));
+      doc.line(px(7.9), py(7.0), px(6.9), py(7.7));
+      doc.line(px(0.9), py(8.8), px(6.8), py(8.8));
       break;
     }
     case 'palette': {
       doc.circle(px(5.0), py(5.0), 3.7 * u, 'S');
-      doc.circle(px(3.5), py(3.8), 0.65 * u, 'F');
-      doc.circle(px(5.6), py(3.2), 0.65 * u, 'F');
-      doc.circle(px(6.8), py(4.9), 0.65 * u, 'F');
-      doc.circle(px(4.2), py(6.5), 0.75 * u, 'F');
+      doc.circle(px(3.4), py(3.8), 0.65 * u, 'F');
+      doc.circle(px(5.5), py(3.1), 0.65 * u, 'F');
+      doc.circle(px(6.8), py(4.8), 0.65 * u, 'F');
+      doc.circle(px(4.3), py(6.6), 0.78 * u, 'F');
       break;
     }
     case 'tag': {
-      doc.line(px(1.8), py(1.8), px(5.3), py(1.8));
-      doc.line(px(5.3), py(1.8), px(8.6), py(5.2));
-      doc.line(px(8.6), py(5.2), px(5.2), py(8.6));
-      doc.line(px(5.2), py(8.6), px(1.8), py(5.3));
-      doc.line(px(1.8), py(5.3), px(1.8), py(1.8));
-      doc.circle(px(3.6), py(3.6), 0.65 * u, 'F');
+      doc.line(px(1.7), py(1.7), px(5.3), py(1.7));
+      doc.line(px(5.3), py(1.7), px(8.7), py(5.2));
+      doc.line(px(8.7), py(5.2), px(5.2), py(8.7));
+      doc.line(px(5.2), py(8.7), px(1.7), py(5.3));
+      doc.line(px(1.7), py(5.3), px(1.7), py(1.7));
+      doc.circle(px(3.6), py(3.6), 0.68 * u, 'F');
       break;
     }
     case 'mapPin': {
-      doc.circle(px(5.0), py(4.0), 2.7 * u, 'S');
-      doc.circle(px(5.0), py(4.0), 0.9 * u, 'F');
-      doc.line(px(2.7), py(5.6), px(5.0), py(9.0));
-      doc.line(px(7.3), py(5.6), px(5.0), py(9.0));
+      doc.circle(px(5.0), py(3.9), 2.7 * u, 'S');
+      doc.circle(px(5.0), py(3.9), 0.95 * u, 'F');
+      doc.line(px(2.7), py(5.5), px(5.0), py(9.0));
+      doc.line(px(7.3), py(5.5), px(5.0), py(9.0));
       break;
     }
     case 'phone': {
-      doc.roundedRect(px(2.6), py(1.2), 4.8 * u, 7.6 * u, 1.0 * u, 1.0 * u, 'S');
-      doc.line(px(4.3), py(2.3), px(5.7), py(2.3));
-      doc.circle(px(5.0), py(7.4), 0.55 * u, 'F');
+      doc.roundedRect(px(2.5), py(1.1), 5.0 * u, 7.8 * u, 1.1 * u, 1.1 * u, 'S');
+      doc.line(px(4.2), py(2.2), px(5.8), py(2.2));
+      doc.circle(px(5.0), py(7.5), 0.58 * u, 'F');
       break;
     }
     case 'shieldCheck': {
-      doc.line(px(5.0), py(1.1), px(8.4), py(2.4));
-      doc.line(px(8.4), py(2.4), px(8.1), py(5.6));
-      doc.line(px(8.1), py(5.6), px(5.0), py(8.9));
-      doc.line(px(5.0), py(8.9), px(1.9), py(5.6));
-      doc.line(px(1.9), py(5.6), px(1.6), py(2.4));
-      doc.line(px(1.6), py(2.4), px(5.0), py(1.1));
+      doc.line(px(5.0), py(1.0), px(8.4), py(2.3));
+      doc.line(px(8.4), py(2.3), px(8.1), py(5.6));
+      doc.line(px(8.1), py(5.6), px(5.0), py(9.0));
+      doc.line(px(5.0), py(9.0), px(1.9), py(5.6));
+      doc.line(px(1.9), py(5.6), px(1.6), py(2.3));
+      doc.line(px(1.6), py(2.3), px(5.0), py(1.0));
       doc.line(px(3.4), py(5.1), px(4.6), py(6.3));
-      doc.line(px(4.6), py(6.3), px(6.8), py(3.8));
+      doc.line(px(4.6), py(6.3), px(6.9), py(3.7));
       break;
     }
     case 'star': {
-      doc.line(px(5.0), py(1.2), px(6.1), py(3.8));
-      doc.line(px(6.1), py(3.8), px(8.8), py(4.0));
-      doc.line(px(8.8), py(4.0), px(6.7), py(5.9));
-      doc.line(px(6.7), py(5.9), px(7.4), py(8.6));
-      doc.line(px(7.4), py(8.6), px(5.0), py(7.1));
-      doc.line(px(5.0), py(7.1), px(2.6), py(8.6));
-      doc.line(px(2.6), py(8.6), px(3.3), py(5.9));
-      doc.line(px(3.3), py(5.9), px(1.2), py(4.0));
-      doc.line(px(1.2), py(4.0), px(3.9), py(3.8));
-      doc.line(px(3.9), py(3.8), px(5.0), py(1.2));
+      doc.line(px(5.0), py(1.1), px(6.1), py(3.8));
+      doc.line(px(6.1), py(3.8), px(8.9), py(4.0));
+      doc.line(px(8.9), py(4.0), px(6.7), py(5.9));
+      doc.line(px(6.7), py(5.9), px(7.4), py(8.7));
+      doc.line(px(7.4), py(8.7), px(5.0), py(7.1));
+      doc.line(px(5.0), py(7.1), px(2.6), py(8.7));
+      doc.line(px(2.6), py(8.7), px(3.3), py(5.9));
+      doc.line(px(3.3), py(5.9), px(1.1), py(4.0));
+      doc.line(px(1.1), py(4.0), px(3.9), py(3.8));
+      doc.line(px(3.9), py(3.8), px(5.0), py(1.1));
       break;
     }
     case 'trendingDown': {
-      doc.line(px(1.4), py(2.8), px(4.3), py(5.7));
+      doc.line(px(1.3), py(2.8), px(4.3), py(5.7));
       doc.line(px(4.3), py(5.7), px(6.0), py(4.0));
-      doc.line(px(6.0), py(4.0), px(8.6), py(7.2));
-      doc.line(px(6.4), py(7.2), px(8.6), py(7.2));
-      doc.line(px(8.6), py(5.0), px(8.6), py(7.2));
+      doc.line(px(6.0), py(4.0), px(8.7), py(7.2));
+      doc.line(px(6.4), py(7.2), px(8.7), py(7.2));
+      doc.line(px(8.7), py(5.0), px(8.7), py(7.2));
       break;
     }
     case 'fileText': {
-      doc.roundedRect(px(1.8), py(1.2), 6.4 * u, 7.6 * u, 0.8 * u, 0.8 * u, 'S');
-      doc.line(px(3.2), py(3.4), px(6.8), py(3.4));
-      doc.line(px(3.2), py(5.2), px(6.8), py(5.2));
-      doc.line(px(3.2), py(7.0), px(5.5), py(7.0));
+      doc.roundedRect(px(1.8), py(1.1), 6.4 * u, 7.8 * u, 0.9 * u, 0.9 * u, 'S');
+      doc.line(px(3.2), py(3.3), px(6.8), py(3.3));
+      doc.line(px(3.2), py(5.1), px(6.8), py(5.1));
+      doc.line(px(3.2), py(6.9), px(5.5), py(6.9));
       break;
     }
     case 'user': {
-      doc.circle(px(5.0), py(3.3), 1.8 * u, 'S');
-      doc.line(px(2.0), py(8.4), px(3.0), py(6.6));
-      doc.line(px(3.0), py(6.6), px(7.0), py(6.6));
-      doc.line(px(7.0), py(6.6), px(8.0), py(8.4));
+      doc.circle(px(5.0), py(3.2), 1.8 * u, 'S');
+      doc.line(px(1.9), py(8.5), px(2.9), py(6.6));
+      doc.line(px(2.9), py(6.6), px(7.1), py(6.6));
+      doc.line(px(7.1), py(6.6), px(8.1), py(8.5));
       break;
     }
     case 'camera': {
-      doc.roundedRect(px(1.2), py(2.8), 7.6 * u, 5.4 * u, 0.9 * u, 0.9 * u, 'S');
-      doc.line(px(3.4), py(2.8), px(4.0), py(1.7));
-      doc.line(px(4.0), py(1.7), px(6.0), py(1.7));
-      doc.line(px(6.0), py(1.7), px(6.6), py(2.8));
-      doc.circle(px(5.0), py(5.5), 1.45 * u, 'S');
+      doc.roundedRect(px(1.1), py(2.8), 7.8 * u, 5.5 * u, 0.9 * u, 0.9 * u, 'S');
+      doc.line(px(3.3), py(2.8), px(3.9), py(1.7));
+      doc.line(px(3.9), py(1.7), px(6.1), py(1.7));
+      doc.line(px(6.1), py(1.7), px(6.7), py(2.8));
+      doc.circle(px(5.0), py(5.5), 1.5 * u, 'S');
+      break;
+    }
+    case 'building': {
+      // Institutional bank / dealership building
+      doc.roundedRect(px(1.8), py(1.4), 6.4 * u, 7.4 * u, 0.7 * u, 0.7 * u, 'S');
+      doc.line(px(1.0), py(8.8), px(9.0), py(8.8));
+      doc.line(px(3.5), py(3.2), px(4.3), py(3.2));
+      doc.line(px(5.7), py(3.2), px(6.5), py(3.2));
+      doc.line(px(3.5), py(5.0), px(4.3), py(5.0));
+      doc.line(px(5.7), py(5.0), px(6.5), py(5.0));
+      doc.line(px(4.4), py(8.8), px(4.4), py(6.8));
+      doc.line(px(4.4), py(6.8), px(5.6), py(6.8));
+      doc.line(px(5.6), py(6.8), px(5.6), py(8.8));
+      break;
+    }
+    case 'scale': {
+      // Legal balance scale for contracts
+      doc.line(px(5.0), py(1.4), px(5.0), py(8.6));
+      doc.line(px(2.6), py(8.6), px(7.4), py(8.6));
+      doc.line(px(1.6), py(3.0), px(8.4), py(3.0));
+      doc.line(px(2.4), py(3.0), px(1.4), py(5.8));
+      doc.line(px(2.4), py(3.0), px(3.4), py(5.8));
+      doc.line(px(1.2), py(5.8), px(3.6), py(5.8));
+      doc.line(px(7.6), py(3.0), px(6.6), py(5.8));
+      doc.line(px(7.6), py(3.0), px(8.6), py(5.8));
+      doc.line(px(6.4), py(5.8), px(8.8), py(5.8));
+      break;
+    }
+    case 'creditCard': {
+      doc.roundedRect(px(1.1), py(2.2), 7.8 * u, 5.6 * u, 0.9 * u, 0.9 * u, 'S');
+      doc.line(px(1.1), py(4.3), px(8.9), py(4.3));
+      doc.line(px(2.5), py(6.2), px(4.6), py(6.2));
+      break;
+    }
+    case 'award': {
+      // Valuation seal / ribbon medal
+      doc.circle(px(5.0), py(3.8), 2.5 * u, 'S');
+      doc.circle(px(5.0), py(3.8), 0.9 * u, 'F');
+      doc.line(px(3.8), py(6.1), px(3.2), py(9.0));
+      doc.line(px(3.2), py(9.0), px(5.0), py(7.9));
+      doc.line(px(5.0), py(7.9), px(6.8), py(9.0));
+      doc.line(px(6.8), py(9.0), px(6.2), py(6.1));
+      break;
+    }
+    case 'mail': {
+      doc.roundedRect(px(1.2), py(2.1), 7.6 * u, 5.8 * u, 0.8 * u, 0.8 * u, 'S');
+      doc.line(px(1.5), py(2.6), px(5.0), py(5.3));
+      doc.line(px(8.5), py(2.6), px(5.0), py(5.3));
+      break;
+    }
+    case 'truckFront': {
+      // Front-view heavy truck cabin with windshield, grille, headlights & wheels
+      doc.roundedRect(px(2.0), py(1.3), 6.0 * u, 6.2 * u, 1.0 * u, 1.0 * u, 'S');
+      doc.roundedRect(px(2.7), py(2.1), 4.6 * u, 2.2 * u, 0.4 * u, 0.4 * u, 'S');
+      doc.line(px(3.2), py(5.3), px(6.8), py(5.3));
+      doc.line(px(3.5), py(6.1), px(6.5), py(6.1));
+      doc.circle(px(2.9), py(6.6), 0.45 * u, 'F');
+      doc.circle(px(7.1), py(6.6), 0.45 * u, 'F');
+      doc.line(px(2.8), py(7.5), px(2.8), py(8.8));
+      doc.line(px(7.2), py(7.5), px(7.2), py(8.8));
+      doc.line(px(1.2), py(3.0), px(1.2), py(4.6));
+      doc.line(px(8.8), py(3.0), px(8.8), py(4.6));
+      break;
+    }
+    case 'engine': {
+      // Heavy diesel engine block with intake, pulley & flywheel
+      doc.roundedRect(px(2.1), py(3.0), 5.6 * u, 4.5 * u, 0.8 * u, 0.8 * u, 'S');
+      doc.line(px(3.4), py(1.7), px(6.6), py(1.7));
+      doc.line(px(5.0), py(1.7), px(5.0), py(3.0));
+      doc.line(px(1.0), py(4.1), px(1.0), py(6.4));
+      doc.line(px(1.0), py(5.2), px(2.1), py(5.2));
+      doc.line(px(7.7), py(4.3), px(8.9), py(4.3));
+      doc.line(px(8.9), py(3.6), px(8.9), py(7.0));
+      doc.line(px(7.7), py(6.3), px(8.9), py(6.3));
+      doc.circle(px(4.9), py(5.3), 1.15 * u, 'S');
+      doc.circle(px(4.9), py(5.3), 0.45 * u, 'F');
+      break;
+    }
+    case 'axle': {
+      // H-shaped 4-wheel drivetrain / traction chassis icon
+      doc.roundedRect(px(1.2), py(1.6), 1.6 * u, 2.8 * u, 0.4 * u, 0.4 * u, 'F');
+      doc.roundedRect(px(1.2), py(5.6), 1.6 * u, 2.8 * u, 0.4 * u, 0.4 * u, 'F');
+      doc.roundedRect(px(7.2), py(1.6), 1.6 * u, 2.8 * u, 0.4 * u, 0.4 * u, 'F');
+      doc.roundedRect(px(7.2), py(5.6), 1.6 * u, 2.8 * u, 0.4 * u, 0.4 * u, 'F');
+      doc.line(px(2.0), py(4.4), px(2.0), py(5.6));
+      doc.line(px(8.0), py(4.4), px(8.0), py(5.6));
+      doc.line(px(2.0), py(5.0), px(8.0), py(5.0));
+      doc.circle(px(5.0), py(5.0), 0.85 * u, 'F');
+      break;
+    }
+    case 'clipboardCheck': {
+      // Rounded checkbox / clipboard verification badge
+      doc.roundedRect(px(1.7), py(1.4), 6.6 * u, 7.2 * u, 1.1 * u, 1.1 * u, 'S');
+      doc.line(px(3.5), py(1.4), px(6.5), py(1.4));
+      doc.line(px(3.2), py(5.3), px(4.5), py(6.6));
+      doc.line(px(4.5), py(6.6), px(7.0), py(3.6));
+      break;
+    }
+    case 'steeringWheel': {
+      // Steering wheel with center hub & 3 spokes
+      doc.circle(px(5.0), py(5.0), 3.7 * u, 'S');
+      doc.circle(px(5.0), py(5.0), 1.1 * u, 'S');
+      doc.line(px(1.4), py(4.5), px(3.9), py(4.9));
+      doc.line(px(8.6), py(4.5), px(6.1), py(4.9));
+      doc.line(px(5.0), py(6.1), px(5.0), py(8.6));
+      break;
+    }
+    case 'suspension': {
+      // Diagonal coil-over shock absorber
+      doc.circle(px(2.2), py(7.8), 0.85 * u, 'S');
+      doc.circle(px(7.8), py(2.2), 0.85 * u, 'S');
+      doc.line(px(2.8), py(7.2), px(7.2), py(2.8));
+      doc.line(px(3.2), py(5.2), px(4.8), py(6.8));
+      doc.line(px(4.2), py(4.2), px(5.8), py(5.8));
+      doc.line(px(5.2), py(3.2), px(6.8), py(4.8));
+      break;
+    }
+    case 'info': {
+      doc.circle(px(5.0), py(5.0), 3.9 * u, 'S');
+      doc.circle(px(5.0), py(3.1), 0.55 * u, 'F');
+      doc.line(px(5.0), py(4.5), px(5.0), py(7.3));
+      break;
+    }
+    case 'handshake': {
+      // Stylized business handshake
+      doc.line(px(1.2), py(4.6), px(3.4), py(2.8));
+      doc.line(px(3.4), py(2.8), px(5.4), py(4.2));
+      doc.line(px(8.8), py(4.6), px(6.6), py(2.8));
+      doc.line(px(6.6), py(2.8), px(4.6), py(4.2));
+      doc.line(px(1.6), py(5.4), px(4.6), py(7.6));
+      doc.line(px(4.6), py(7.6), px(8.4), py(5.4));
+      doc.line(px(3.6), py(5.4), px(5.6), py(6.6));
+      doc.line(px(4.6), py(4.8), px(6.4), py(6.0));
+      break;
+    }
+    case 'whatsapp': {
+      doc.circle(px(5.0), py(4.8), 3.7 * u, 'S');
+      doc.line(px(2.2), py(7.6), px(1.4), py(8.9));
+      doc.line(px(1.4), py(8.9), px(3.3), py(8.3));
+      doc.line(px(3.5), py(3.6), px(4.3), py(5.4));
+      doc.line(px(4.3), py(5.4), px(6.3), py(6.3));
       break;
     }
     case 'check':
     default: {
-      doc.line(px(1.8), py(5.4), px(4.1), py(7.6));
-      doc.line(px(4.1), py(7.6), px(8.4), py(2.6));
+      doc.line(px(1.7), py(5.4), px(4.1), py(7.7));
+      doc.line(px(4.1), py(7.7), px(8.4), py(2.5));
       break;
     }
   }

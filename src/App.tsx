@@ -3,6 +3,7 @@ import { AppProvider, useApp } from './context/AppContext';
 import { Header } from './components/Header';
 import { Navbar } from './components/Navbar';
 import { NavigationBackBar } from './components/NavigationBackBar';
+import { AdminWorkspaceBar } from './components/AdminWorkspaceBar';
 import { GestureNavigationLayer } from './components/GestureNavigationLayer';
 import { Footer } from './components/Footer';
 import { ToastContainer } from './components/ToastContainer';
@@ -15,10 +16,12 @@ import { applyDynamicSeoMeta, resolveRouteSeoMeta } from './utils/dynamicSeo';
 import { COOKIE_CONSENT_EVENT, ensureAdSenseScriptLoaded } from './utils/adSenseLoader';
 import { isValidAdSlotId, isValidPublisherId } from './utils/adSenseSlots';
 import { DetailPrerenderBoundary } from './components/DetailPrerenderBoundary';
-import { SellerOnboardingForm } from './components/SellerOnboardingForm';
 import { findTruckBySlugOrId } from './utils/smartShare';
 import { shouldShowCategoryNavbar } from './utils/workspaceChrome';
-import { captureUtmVisitFromUrl } from './services/multichannelService';
+
+const SellerOnboardingForm = lazy(() =>
+  import('./components/SellerOnboardingForm').then((m) => ({ default: m.SellerOnboardingForm }))
+);
 
 // Keep Home eager for fastest initial paint; lazy-load all other routes on demand
 import { Home } from './pages/Home';
@@ -59,8 +62,17 @@ const AdminPublicidade = lazy(() =>
 const AdminCartaAvaliacao = lazy(() =>
   routeLoaders['admin-carta-avaliacao']().then((m) => ({ default: m.AdminCartaAvaliacao }))
 );
+const AdminPdfsPage = lazy(() =>
+  routeLoaders['admin-pdfs']().then((m) => ({ default: m.AdminPdfsPage }))
+);
+const AdminGuiaVideoPage = lazy(() =>
+  routeLoaders['admin-guia-video']().then((m) => ({ default: m.AdminGuiaVideoPage }))
+);
 const AdminPropostaRevendas = lazy(() =>
   import('./pages/AdminPropostaRevendas').then((m) => ({ default: m.AdminPropostaRevendas }))
+);
+const AdminPlanosPage = lazy(() =>
+  routeLoaders['admin-planos']().then((m) => ({ default: m.AdminPlanosPage }))
 );
 const AdminAnunciosPage = lazy(() =>
   routeLoaders['admin-tools']().then((m) => ({ default: m.AdminAnunciosPage }))
@@ -79,6 +91,9 @@ const AdminSegurancaPage = lazy(() =>
 );
 const InstitutionalPage = lazy(() =>
   routeLoaders.institutional().then((m) => ({ default: m.InstitutionalPage }))
+);
+const PublicDocumentFillPage = lazy(() =>
+  import('./pages/PublicDocumentFillPage').then((m) => ({ default: m.PublicDocumentFillPage }))
 );
 
 // Route-aware skeleton fallback replaces the generic spinner during lazy page loading
@@ -124,7 +139,9 @@ const RouterContent: React.FC = () => {
     const search = qIdx >= 0 ? route.slice(qIdx) : window.location.search;
     const path = qIdx >= 0 ? route.slice(0, qIdx) : window.location.pathname;
     if (search && search.includes('utm_source=')) {
-      void captureUtmVisitFromUrl(search, path);
+      void import('./services/multichannelService').then((m) =>
+        m.captureUtmVisitFromUrl(search, path)
+      );
     }
   }, [activeRoute]);
 
@@ -258,13 +275,15 @@ const RouterContent: React.FC = () => {
             >
               <ArrowLeft className="w-3.5 h-3.5" /> Voltar ao Meu Painel
             </button>
-            <SellerOnboardingForm
-              title="Complete seus Dados para Anunciar"
-              subtitle="Você entrou com o cadastro rápido de Usuário Comum. Informe agora seu WhatsApp, cidade e escolha se deseja anunciar como Vendedor Particular ou Loja / Revenda."
-              submitLabel="Salvar Dados e Liberar Publicação"
-              onSuccess={() => navigate('/anunciar', { skipClickTracking: true })}
-              onCancel={() => navigate('/painel')}
-            />
+            <Suspense fallback={<RouteLoadingSkeleton pathname="/anunciar" />}>
+              <SellerOnboardingForm
+                title="Complete seus Dados para Anunciar"
+                subtitle="Você entrou com o cadastro rápido de Usuário Comum. Informe agora seu WhatsApp, cidade e escolha se deseja anunciar como Vendedor Particular ou Loja / Revenda."
+                submitLabel="Salvar Dados e Liberar Publicação"
+                onSuccess={() => navigate('/anunciar', { skipClickTracking: true })}
+                onCancel={() => navigate('/painel')}
+              />
+            </Suspense>
           </div>
         );
       }
@@ -350,7 +369,10 @@ const RouterContent: React.FC = () => {
       currentPath === '/caminhoes' ||
       currentPath === '/carretas' ||
       currentPath === '/implementos' ||
+      currentPath === '/onibus' ||
+      currentPath === '/utilitarios' ||
       currentPath === '/maquinas' ||
+      currentPath === '/agricola' ||
       currentPath === '/pecas'
     ) {
       return <ListingsPage />;
@@ -363,7 +385,14 @@ const RouterContent: React.FC = () => {
     if (currentPath === '/cadastro') return <RegisterPage />;
     if (currentPath === '/painel') return <PanelPage />;
     if (currentPath === '/painel/anuncios') return <PanelAnunciosPage />;
-    if (currentPath === '/painel/estudio-ia' || currentPath === '/laboratorio-ia') {
+    if (
+      currentPath === '/painel/estudio-ia' ||
+      currentPath === '/laboratorio-ia' ||
+      currentPath === '/painel/artes' ||
+      currentPath === '/estudio-artes' ||
+      currentPath === '/artes-reels' ||
+      currentPath === '/animar-video'
+    ) {
       return <PanelAiImageLabPage />;
     }
     if (currentPath === '/painel/divulgacao') return <AdminDivulgacao mode="panel" />;
@@ -380,9 +409,18 @@ const RouterContent: React.FC = () => {
     if (currentPath === '/admin/desenvolvedor') return <AdminDesenvolvedor />;
     if (currentPath === '/admin/divulgacao') return <AdminDivulgacao />;
     if (currentPath === '/admin/publicidade') return <AdminPublicidade />;
+    if (currentPath === '/admin/pdfs') return <AdminPdfsPage />;
+    if (currentPath === '/admin/guia-video') return <AdminGuiaVideoPage />;
     if (currentPath === '/admin/carta-avaliacao') return <AdminCartaAvaliacao />;
-    if (currentPath === '/admin/proposta-revendas' || currentPath === '/admin/planos') {
+    if (currentPath === '/admin/proposta-revendas') {
       return <AdminPropostaRevendas />;
+    }
+    if (currentPath === '/admin/planos') {
+      return <AdminPlanosPage />;
+    }
+    if (currentPath.startsWith('/preencher-documento/')) {
+      const token = currentPath.split('/')[2] || '';
+      return <PublicDocumentFillPage token={decodeURIComponent(token)} />;
     }
     if (currentPath.startsWith('/institucional/')) {
       const sub = currentPath.split('/')[2];
@@ -446,6 +484,9 @@ const RouterContent: React.FC = () => {
       {Boolean(currentUser) && showCategoryNavbar && (
         <Navbar onCollapse={handleCollapseCategories} />
       )}
+      {permissions.canAccessAdmin &&
+        currentPath.startsWith('/admin') &&
+        currentPath !== '/admin' && <AdminWorkspaceBar />}
       <main className="flex-1">
         <Suspense fallback={<RouteLoadingSkeleton pathname={currentPath} />}>{renderPage()}</Suspense>
       </main>

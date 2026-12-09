@@ -1,6 +1,10 @@
 import express from 'express';
 import http from 'node:http';
 import { createServer as createViteServer } from 'vite';
+import {
+  buildNoopViteClientStub,
+  resolveViteDevServerSettings,
+} from './src/utils/viteDevServerConfig';
 import path from 'path';
 import os from 'os';
 import crypto from 'crypto';
@@ -9,7 +13,13 @@ import { gzipSync } from 'zlib';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import {
+  validateAttachmentPayload,
+  sanitizeSvgMarkup,
+  normalizePdfBlueprint,
+  normalizeHexColor,
+} from './src/utils/aiStudioFreeTools';
 import {
   validateAnimateVideoRequest,
   classifyGeminiVideoError,
@@ -113,6 +123,18 @@ import {
   registerMultichannelRoutes,
 } from './src/utils/multichannelServerHandler';
 import { registerPartnerLeadRoutes } from './src/utils/partnerLeadsServerHandler';
+import { registerCommercialInspectionRoutes } from './src/utils/commercialInspectionServerHandler';
+import { registerDocumentFillRoutes } from './src/utils/documentFillServerHandler';
+import {
+  createGeminiRouteHandlers,
+  enforceRateLimitForActor,
+  paidMediaAiUsageLimiter,
+  recordGeminiDiagnostic,
+} from './src/utils/geminiServerHandler';
+import {
+  AdminPersistenceStore,
+  registerAdminPersistenceRoutes,
+} from './src/utils/adminPersistenceHandler';
 import { buildMetaAiaCsvFeed, buildMetaAiaXmlFeed } from './src/utils/multichannelQueueHelpers';
 import {
   buildSupabaseListingRow,
@@ -128,7 +150,9 @@ import {
 import {
   BoundedTtlCache,
   applyHttpConnectionOptimizations,
+  applyStaticCacheHeaders,
   compressPayloadBuffer,
+  computeWeakEtag,
   createDynamicCompressionMiddleware,
   createPrecompressedStaticMiddleware,
   selectBestEncoding,
@@ -550,7 +574,65 @@ interface StoredServerAccount {
 
 const serverAccountsByEmail = new Map<string, StoredServerAccount>();
 const serverAccountsById = new Map<string, StoredServerAccount>();
+const sessionProfilesById = new Map<string, UserProfile>();
 const activeServerSessions = new ActiveSessionRegistry();
+const SESSION_COOKIE_NAME = 'cv_session';
+const adminPersistenceStore = new AdminPersistenceStore(path.resolve(__dirname, 'data'));
+void adminPersistenceStore.ensureLoaded();
+
+function rememberSessionProfile(profile: UserProfile): void {
+  const effective = adminPersistenceStore.applyUserOverrideSync(profile);
+  if (sessionProfilesById.size >= 500 && !sessionProfilesById.has(effective.id)) {
+    const oldestKey = sessionProfilesById.keys().next().value;
+    if (oldestKey) sessionProfilesById.delete(oldestKey);
+  }
+  sessionProfilesById.set(effective.id, effective);
+}
+
+function parseCookieValue(cookieHeader: string | undefined, name: string): string | null {
+  if (!cookieHeader) return null;
+  const parts = cookieHeader.split(';');
+  for (const part of parts) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const key = part.slice(0, eqIdx).trim();
+    if (key === name) {
+      const val = part.slice(eqIdx + 1).trim();
+      return val ? decodeURIComponent(val) : null;
+    }
+  }
+  return null;
+}
+
+function isSecureCookieRequest(req: express.Request): boolean {
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  return req.secure || forwardedProto === 'https' || process.env.NODE_ENV === 'production';
+}
+
+function setSessionCookie(res: express.Response, req: express.Request, token: string): void {
+  const maxAgeSec = Math.floor(SESSION_TTL_MS / 1000);
+  const attrs = [
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${maxAgeSec}`,
+  ];
+  if (isSecureCookieRequest(req)) attrs.push('Secure');
+  res.setHeader('Set-Cookie', attrs.join('; '));
+}
+
+function clearSessionCookie(res: express.Response, req: express.Request): void {
+  const attrs = [
+    `${SESSION_COOKIE_NAME}=`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    'Max-Age=0',
+  ];
+  if (isSecureCookieRequest(req)) attrs.push('Secure');
+  res.setHeader('Set-Cookie', attrs.join('; '));
+}
 
 function hashPasswordScrypt(plain: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -600,6 +682,7 @@ interface SessionPayload {
 }
 
 function issueSessionToken(user: UserProfile): string | null {
+  rememberSessionProfile(user);
   const expiresAt = Date.now() + SESSION_TTL_MS;
   const payload: SessionPayload = {
     uid: user.id,
@@ -617,9 +700,9 @@ function issueSessionToken(user: UserProfile): string | null {
   return `${encodedPayload}.${signature}`;
 }
 
-function verifySessionToken(authHeader: string | undefined): SessionPayload | null {
-  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
-  const token = authHeader.slice(7).trim();
+function verifyRawSessionToken(rawToken: string | undefined | null): SessionPayload | null {
+  if (!rawToken) return null;
+  const token = rawToken.trim();
   const dotIdx = token.indexOf('.');
   if (dotIdx <= 0) return null;
   const encodedPayload = token.slice(0, dotIdx);
@@ -647,16 +730,40 @@ function verifySessionToken(authHeader: string | undefined): SessionPayload | nu
     ) return null;
     if (Date.now() > parsed.exp) return null;
     if (!activeServerSessions.isActive(parsed.sid, parsed.uid)) return null;
+    const adminOverride = adminPersistenceStore.getUserOverrideSync(parsed.uid);
+    if (adminOverride) {
+      if (adminOverride.ativo === false) return null;
+      if (adminOverride.role && adminOverride.role !== parsed.role) return null;
+    }
     const localAccount = serverAccountsById.get(parsed.uid);
     if (localAccount && (!localAccount.profile.ativo || localAccount.profile.role !== parsed.role)) return null;
+    const cachedSessionProfile = sessionProfilesById.get(parsed.uid);
+    if (cachedSessionProfile && (!cachedSessionProfile.ativo || cachedSessionProfile.role !== parsed.role)) return null;
     return parsed;
   } catch {
     return null;
   }
 }
 
+function verifySessionToken(authHeader: string | undefined): SessionPayload | null {
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+  return verifyRawSessionToken(authHeader.slice(7));
+}
+
+function extractRequestToken(req: express.Request): string | null {
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+    return authHeader.slice(7).trim() || null;
+  }
+  return parseCookieValue(req.headers.cookie, SESSION_COOKIE_NAME);
+}
+
+function verifySessionFromRequest(req: express.Request): SessionPayload | null {
+  return verifyRawSessionToken(extractRequestToken(req));
+}
+
 const requireRoles = (...allowedRoles: UserRole[]): express.RequestHandler => (req, res, next) => {
-  const auth = verifySessionToken(req.headers.authorization || undefined);
+  const auth = verifySessionFromRequest(req);
   if (!auth) {
     return res.status(401).json({ error: 'Sessão expirada ou não autenticada. Faça login novamente.' });
   }
@@ -783,6 +890,12 @@ async function startServer() {
       return res.json({ text: response.text || 'Veículo anunciado para consulta e negociação direta com o anunciante.' });
     } catch (error: any) {
       console.error('Erro ao gerar descrição com Gemini:', error);
+      recordGeminiDiagnostic({
+        err: error,
+        route: '/api/gemini/description',
+        model: 'gemini-4-hydrogen',
+        httpStatus: 500,
+      });
       return res.status(500).json({
         error: error?.message || 'Erro ao gerar descrição com Gemini.',
         text: 'Veículo anunciado para consulta direta com o anunciante. Confirme disponibilidade, documentação e condições pessoalmente.',
@@ -859,6 +972,12 @@ async function startServer() {
       });
     } catch (error: any) {
       console.error('Erro ao extrair dados do anúncio com Gemini:', error);
+      recordGeminiDiagnostic({
+        err: error,
+        route: '/api/gemini/extract-listing',
+        model: 'gemini-4-hydrogen',
+        httpStatus: 500,
+      });
       return res.status(500).json({
         error: error?.message || 'Não foi possível extrair os dados com IA no momento.',
       });
@@ -1234,28 +1353,417 @@ async function startServer() {
     }
   });
 
-  // Executive AI Assistant
+  // Executive AI Strategist Assistant (100% Free-Tier Gemini 4 Flash: gemini-4-hydrogen)
+  // Supports deep thinking (LOW/MEDIUM/HIGH/XHIGH), multi-turn context, Google Search grounding, and PDF/Image analysis
   app.post('/api/gemini/assistant', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
     try {
-      const { question } = req.body;
-      const ai = getAiClient();
-      if (!ai) {
-        return res.json({
-          text: 'Como administrador do portal Caminhões à Venda, recomendo revisar a fila de moderação editorial diariamente, destacar anúncios com fotos nítidas e informações completas e manter o atendimento do portal atualizado.',
+      const rawQuestion = typeof req.body?.question === 'string' ? req.body.question.trim() : '';
+      if (!rawQuestion || rawQuestion.length > 6000) {
+        return res.status(400).json({
+          error: 'Digite uma pergunta ou instrução (entre 1 e 6.000 caracteres).',
         });
       }
 
+      const attachmentCheck = validateAttachmentPayload(req.body?.attachment);
+      if (!attachmentCheck.ok) {
+        return res.status(400).json({ error: attachmentCheck.error });
+      }
+
+      const ai = getAiClient();
+      if (!ai) {
+        return res.status(400).json({
+          error:
+            'Chave gratuita GEMINI_API_KEY não configurada no servidor. Configure sua chave gratuita do Google AI Studio em Settings > Secrets para ativar a Central de Inteligência.',
+          requiresApiKey: true,
+        });
+      }
+
+      const mode = typeof req.body?.mode === 'string' ? req.body.mode : 'geral';
+      const useWebSearch = Boolean(req.body?.useWebSearch);
+      const rawDepth = typeof req.body?.thinkingLevel === 'string' ? req.body.thinkingLevel.toUpperCase() : 'HIGH';
+      const thinkingLevel =
+        rawDepth === 'XHIGH'
+          ? ThinkingLevel.XHIGH
+          : rawDepth === 'MEDIUM'
+            ? ThinkingLevel.MEDIUM
+            : rawDepth === 'LOW'
+              ? ThinkingLevel.LOW
+              : ThinkingLevel.HIGH;
+
+      const modeInstructions: Record<string, string> = {
+        monetizacao:
+          'Atue como Diretor Comercial e Especialista em Monetização de Marketplaces Automotivos no Brasil. Entregue planos práticos com números realistas, estrutura de planos para revendas, pacotes de destaque, patrocínio direto (bancos, seguradoras, rastreadores, peças), AdSense, precificação, argumentos de venda e metas executáveis de baixo custo.',
+        textos:
+          'Atue como Copywriter Sênior especializado no mercado brasileiro de caminhões e transporte pesado. Escreva textos claros, persuasivos, diretos e prontos para copiar (WhatsApp, anúncios, páginas de planos, e-mails de prospecção de revendas e SEO).',
+        pdf:
+          'Atue como Estrategista Editorial e Designer de Documentos Comerciais. Estruture o conteúdo em títulos claros, resumo executivo, KPIs, seções numeradas e tópicos objetivos prontos para virar PDF executivo A4 ou PDF mobile para WhatsApp.',
+        icones:
+          'Atue como Diretor de UI/UX e Design System Android/Material 3. Sugira conceitos objetivos de ícones, hierarquia visual, paletas com códigos hexadecimais, metáforas visuais fáceis de reconhecer em telas pequenas e prompts claros para gerar ícones vetoriais SVG.',
+        analise:
+          'Atue como Analista Sênior de Documentos e Negócios. Analise cuidadosamente o PDF ou imagem anexada, extraia informações-chave, aponte pontos fortes, lacunas, riscos e recomendações práticas em português do Brasil.',
+        geral:
+          'Atue como Conselheiro Executivo multidisciplinar do portal brasileiro Caminhões à Venda (classificados de veículos pesados, revendas, divulgação, monetização, SEO, textos e materiais comerciais).',
+      };
+
+      const systemInstruction = [
+        'Você é a Central de Inteligência Estratégica do portal brasileiro Caminhões à Venda.',
+        'Regra de verdade operacional: o portal atua na divulgação de anúncios de terceiros e revendas parceiras (não é dono dos veículos nem garante procedência ou venda direta).',
+        modeInstructions[mode] || modeInstructions.geral,
+        'Responda em português do Brasil com estrutura limpa (títulos ##, listas com - e negrito ** em pontos-chave), sem enrolação e com passos acionáveis.',
+      ].join(' ');
+
+      const rawHistory = Array.isArray(req.body?.history) ? req.body.history.slice(-10) : [];
+      const contents: Array<{
+        role: 'user' | 'model';
+        parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }>;
+      }> = [];
+
+      for (const item of rawHistory) {
+        if (!item || typeof item !== 'object') continue;
+        const role = item.role === 'model' || item.role === 'ai' ? 'model' : 'user';
+        const text = typeof item.text === 'string' ? item.text.trim().slice(0, 3000) : '';
+        if (text) {
+          contents.push({ role, parts: [{ text }] });
+        }
+      }
+
+      const currentParts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
+      if (attachmentCheck.attachment) {
+        currentParts.push({
+          inlineData: {
+            mimeType: attachmentCheck.attachment.mimeType,
+            data: attachmentCheck.attachment.dataBase64,
+          },
+        });
+      }
+      currentParts.push({ text: rawQuestion });
+      contents.push({ role: 'user', parts: currentParts });
+
       const response = await ai.models.generateContent({
         model: 'gemini-4-hydrogen',
-        contents: `Você é o Assistente IA Executivo do portal brasileiro de classificados Caminhões à Venda (plataforma de divulgação de anúncios de terceiros, que não vende nem garante veículos anunciados). Responda à pergunta do administrador ou usuário de forma objetiva, profissional e útil: ${question}`,
+        contents,
+        config: {
+          systemInstruction,
+          thinkingConfig: { thinkingLevel },
+          ...(useWebSearch ? { tools: [{ googleSearch: {} }] } : {}),
+        },
       });
 
-      return res.json({ text: response.text || 'Operação normalizada.' });
+      const rawChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks;
+      const sources: Array<{ title: string; uri: string }> = [];
+      if (Array.isArray(rawChunks)) {
+        const seen = new Set<string>();
+        for (const chunk of rawChunks) {
+          const uri = typeof chunk?.web?.uri === 'string' ? chunk.web.uri.trim() : '';
+          const title = typeof chunk?.web?.title === 'string' ? chunk.web.title.trim() : uri;
+          if (uri && /^https?:\/\//i.test(uri) && !seen.has(uri)) {
+            seen.add(uri);
+            sources.push({ title: title || uri, uri });
+          }
+        }
+      }
+
+      return res.json({
+        text: response.text || 'Análise concluída.',
+        model: 'gemini-4-hydrogen',
+        thinkingLevel: rawDepth,
+        usedWebSearch: useWebSearch,
+        usedAttachment: Boolean(attachmentCheck.attachment),
+        sources,
+      });
     } catch (error: any) {
+      const status = Number(error?.status || error?.statusCode || 500);
+      const httpStatus = status >= 400 && status < 600 ? status : 500;
       console.error('Erro no assistente Gemini:', error);
-      return res.status(500).json({
-        error: error?.message || 'Erro ao consultar assistente Gemini.',
-        text: 'Desculpe, ocorreu um erro ao consultar a inteligência artificial.',
+      recordGeminiDiagnostic({
+        err: error,
+        route: '/api/gemini/assistant',
+        model: 'gemini-4-hydrogen',
+        httpStatus,
+      });
+      return res.status(httpStatus).json({
+        error:
+          status === 403 || status === 400
+            ? 'Chave da API Gemini inválida ou sem permissão. Verifique sua chave gratuita em Settings > Secrets.'
+            : status === 429
+              ? 'Limite temporário da API gratuita Gemini atingido. Aguarde alguns segundos e tente novamente.'
+              : error?.message || 'Erro ao consultar a Central de Inteligência Gemini.',
+      });
+    }
+  });
+
+  // Free-Tier AI PDF Blueprint Generator (gemini-4-hydrogen -> rendered locally via jsPDF)
+  app.post('/api/gemini/pdf-blueprint', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
+    try {
+      const topic = typeof req.body?.topic === 'string' ? req.body.topic.trim() : '';
+      const audience = typeof req.body?.audience === 'string' ? req.body.audience.trim().slice(0, 180) : '';
+      const format = req.body?.format === 'mobile' ? 'mobile' : 'a4';
+      const accentColor = normalizeHexColor(req.body?.accentColor, '#1d4ed8');
+      const deepReasoning = Boolean(req.body?.deepReasoning);
+
+      if (!topic || topic.length > 4000) {
+        return res.status(400).json({
+          error: 'Descreva o tema ou objetivo do PDF (entre 1 e 4.000 caracteres).',
+        });
+      }
+
+      const attachmentCheck = validateAttachmentPayload(req.body?.attachment);
+      if (!attachmentCheck.ok) {
+        return res.status(400).json({ error: attachmentCheck.error });
+      }
+
+      const ai = getAiClient();
+      if (!ai) {
+        return res.status(400).json({
+          error:
+            'Chave gratuita GEMINI_API_KEY não configurada no servidor. Você ainda pode editar o modelo abaixo manualmente e baixar o PDF gratuito, ou configurar a chave em Settings > Secrets.',
+          requiresApiKey: true,
+        });
+      }
+
+      const promptParts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
+      if (attachmentCheck.attachment) {
+        promptParts.push({
+          inlineData: {
+            mimeType: attachmentCheck.attachment.mimeType,
+            data: attachmentCheck.attachment.dataBase64,
+          },
+        });
+      }
+
+      promptParts.push({
+        text: [
+          'Crie a estrutura completa de um documento PDF profissional em português do Brasil para o portal Caminhões à Venda.',
+          `Tema/Objetivo: ${topic}`,
+          audience ? `Público-alvo: ${audience}` : '',
+          `Formato final do PDF: ${format === 'mobile' ? 'Mobile Android Minimalista (textos curtos, diretos, fácil de ler no celular)' : 'A4 Executivo (completo, estratégico, pronto para enviar por e-mail ou imprimir)'}.`,
+          `Cor principal sugerida: ${accentColor}.`,
+          'Regras: 3 a 4 KPIs objetivos, 3 a 6 seções práticas com 3 a 5 tópicos cada, tabela resumo útil quando fizer sentido e um bloco de próximo passo (CTA). Não invente números falsos como se fossem resultados já realizados — quando for simulação, deixe claro que é estimativa/meta.',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      });
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: { parts: promptParts },
+        config: {
+          thinkingConfig: {
+            thinkingLevel: deepReasoning ? ThinkingLevel.XHIGH : ThinkingLevel.HIGH,
+          },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              subtitle: { type: Type.STRING },
+              badge: { type: Type.STRING },
+              accentColor: { type: Type.STRING },
+              executiveSummary: { type: Type.STRING },
+              kpis: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    label: { type: Type.STRING },
+                    value: { type: Type.STRING },
+                    note: { type: Type.STRING },
+                  },
+                  required: ['label', 'value'],
+                },
+              },
+              sections: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    heading: { type: Type.STRING },
+                    summary: { type: Type.STRING },
+                    bullets: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  },
+                  required: ['heading', 'summary', 'bullets'],
+                },
+              },
+              table: {
+                type: Type.OBJECT,
+                properties: {
+                  title: { type: Type.STRING },
+                  headers: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  rows: {
+                    type: Type.ARRAY,
+                    items: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  },
+                },
+                required: ['title', 'headers', 'rows'],
+              },
+              ctaTitle: { type: Type.STRING },
+              ctaText: { type: Type.STRING },
+              footerNote: { type: Type.STRING },
+            },
+            required: ['title', 'subtitle', 'badge', 'executiveSummary', 'kpis', 'sections'],
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text || '{}').trim());
+      const blueprint = normalizePdfBlueprint({ ...parsed, accentColor });
+
+      return res.json({
+        blueprint,
+        model: 'gemini-4-hydrogen',
+      });
+    } catch (error: any) {
+      const status = Number(error?.status || error?.statusCode || 500);
+      const httpStatus = status >= 400 && status < 600 ? status : 500;
+      console.error('Erro ao estruturar PDF com Gemini:', error);
+      recordGeminiDiagnostic({
+        err: error,
+        route: '/api/gemini/pdf-blueprint',
+        model: 'gemini-4-hydrogen',
+        httpStatus,
+      });
+      return res.status(httpStatus).json({
+        error:
+          status === 403 || status === 400
+            ? 'Chave da API Gemini inválida ou sem permissão. Verifique em Settings > Secrets.'
+            : status === 429
+              ? 'Limite temporário da API gratuita Gemini atingido. Tente novamente em instantes.'
+              : 'Não foi possível estruturar o PDF com a IA Gemini agora.',
+      });
+    }
+  });
+
+  // Free-Tier AI Vector SVG Icon Generator (gemini-4-hydrogen -> 3 sanitized SVG icons, zero paid image API)
+  app.post('/api/gemini/svg-icons', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
+    try {
+      const concept = typeof req.body?.concept === 'string' ? req.body.concept.trim() : '';
+      const style =
+        req.body?.style === 'duotone' ||
+        req.body?.style === 'gradiente-3d' ||
+        req.body?.style === 'selo-badge'
+          ? req.body.style
+          : 'material-minimal';
+      const primaryColor = normalizeHexColor(req.body?.primaryColor, '#1d4ed8');
+      const secondaryColor = normalizeHexColor(req.body?.secondaryColor, '#0ea5e9');
+
+      if (!concept || concept.length > 500) {
+        return res.status(400).json({
+          error: 'Descreva o ícone desejado (entre 1 e 500 caracteres).',
+        });
+      }
+
+      const ai = getAiClient();
+      if (!ai) {
+        return res.status(400).json({
+          error:
+            'Chave gratuita GEMINI_API_KEY não configurada no servidor. Configure sua chave gratuita em Settings > Secrets para gerar ícones vetoriais com IA.',
+          requiresApiKey: true,
+        });
+      }
+
+      const styleGuide: Record<string, string> = {
+        'material-minimal':
+          'Estilo Android Material 3 minimalista: fundo squircle suave opcional, traços limpos arredondados (stroke-linecap="round", stroke-linejoin="round"), geometria equilibrada e legível em 24px.',
+        duotone:
+          'Estilo Duotone moderno: formas sólidas com duas camadas de opacidade (ex: 0.2 e 1.0) combinando cor primária e secundária com alto contraste.',
+        'gradiente-3d':
+          'Estilo 3D Gradiente Premium: use <defs><linearGradient> local com IDs únicos (ex: g1, g2) para brilho suave, volume moderno e destaque em cards.',
+        'selo-badge':
+          'Estilo Selo / Emblema comercial: escudo, medalha ou badge circular geométrico limpo, ideal para selos de verificação, planos VIP ou destaque de anúncio.',
+      };
+
+      const prompt = [
+        'Você é um Designer Sênior de Ícones Vetoriais SVG.',
+        `Crie EXATAMENTE 3 variações distintas de ícone vetorial SVG para: "${concept}".`,
+        styleGuide[style],
+        `Paleta: cor primária ${primaryColor}, cor secundária ${secondaryColor}, neutros limpos (#ffffff, #0f172a, #e2e8f0).`,
+        'REGRAS TÉCNICAS OBRIGATÓRIAS PARA CADA SVG:',
+        '- Deve começar com <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"> e terminar com </svg>.',
+        '- Use APENAS elementos vetoriais geométricos puros: svg, g, path, circle, ellipse, rect, line, polyline, polygon, defs, linearGradient, radialGradient, stop.',
+        '- NÃO use <text>, <script>, <style>, <image>, <foreignObject>, eventos on*, nem URLs externas.',
+        '- Desenhe ícones bem centralizados dentro da área segura 6..58 do viewBox 0 0 64 64, visualmente caprichados e reconhecíveis.',
+        'Responda estritamente no JSON estruturado em português do Brasil.',
+      ].join('\n');
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              icons: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    name: { type: Type.STRING },
+                    description: { type: Type.STRING },
+                    palette: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    svg: { type: Type.STRING },
+                  },
+                  required: ['name', 'description', 'svg'],
+                },
+              },
+            },
+            required: ['icons'],
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text || '{}').trim());
+      const rawIcons = Array.isArray(parsed?.icons) ? parsed.icons : [];
+      const icons = rawIcons
+        .slice(0, 3)
+        .map((item: any, idx: number) => {
+          const cleanSvg = sanitizeSvgMarkup(String(item?.svg || ''));
+          if (!cleanSvg) return null;
+          const palette = Array.isArray(item?.palette)
+            ? item.palette
+                .map((c: unknown) => (typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c.trim()) ? c.trim() : ''))
+                .filter(Boolean)
+                .slice(0, 4)
+            : [primaryColor, secondaryColor];
+          return {
+            id: `svg-${Date.now()}-${idx + 1}`,
+            name: String(item?.name || `Ícone ${idx + 1}`).trim().slice(0, 60),
+            description: String(item?.description || '').trim().slice(0, 140),
+            style,
+            palette: palette.length > 0 ? palette : [primaryColor, secondaryColor],
+            svg: cleanSvg,
+          };
+        })
+        .filter(Boolean);
+
+      if (icons.length === 0) {
+        return res.status(500).json({
+          error: 'A IA retornou SVGs fora do padrão geométrico seguro. Tente reformular a descrição do ícone.',
+        });
+      }
+
+      return res.json({
+        icons,
+        model: 'gemini-4-hydrogen',
+      });
+    } catch (error: any) {
+      const status = Number(error?.status || error?.statusCode || 500);
+      const httpStatus = status >= 400 && status < 600 ? status : 500;
+      console.error('Erro ao gerar ícones SVG com Gemini:', error);
+      recordGeminiDiagnostic({
+        err: error,
+        route: '/api/gemini/svg-icons',
+        model: 'gemini-4-hydrogen',
+        httpStatus,
+      });
+      return res.status(httpStatus).json({
+        error:
+          status === 403 || status === 400
+            ? 'Chave da API Gemini inválida ou sem permissão. Verifique em Settings > Secrets.'
+            : status === 429
+              ? 'Limite temporário da API gratuita Gemini atingido. Tente novamente em instantes.'
+              : 'Não foi possível gerar os ícones vetoriais agora.',
       });
     }
   });
@@ -1378,8 +1886,15 @@ async function startServer() {
       });
     } catch (error: any) {
       const status = Number(error?.status || error?.statusCode || 500);
+      const httpStatus = status >= 400 && status < 600 ? status : 500;
       console.error('Erro ao gerar legenda social com Gemini:', error);
-      return res.status(status >= 400 && status < 600 ? status : 500).json({
+      recordGeminiDiagnostic({
+        err: error,
+        route: '/api/gemini/social-copy',
+        model: 'gemini-4-hydrogen',
+        httpStatus,
+      });
+      return res.status(httpStatus).json({
         error:
           status === 403 || status === 400
             ? 'Chave da API Gemini sem permissão ou inválida. Verifique Settings > Secrets.'
@@ -1511,6 +2026,14 @@ async function startServer() {
         model: 'gemini-4-hydrogen',
       });
     } catch (err: any) {
+      const status = Number(err?.status || err?.statusCode || 502);
+      const httpStatus = status >= 400 && status < 600 ? status : 502;
+      recordGeminiDiagnostic({
+        err,
+        route: '/api/gemini/creative-studio',
+        model: 'gemini-4-hydrogen',
+        httpStatus,
+      });
       const msg = err?.message || 'Não foi possível gerar o pacote criativo com a IA agora.';
       return res.status(502).json({ error: msg });
     }
@@ -1557,9 +2080,17 @@ async function startServer() {
       if (buf.length > 10 * 1024 * 1024) {
         return res.status(413).json({ error: 'Imagem excede o limite de 10 MB.' });
       }
+      const etag = computeWeakEtag(buf);
       res.setHeader('Content-Type', contentType);
-      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.setHeader('ETag', etag);
       res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      applyStaticCacheHeaders(res, '/api/media/image-proxy', {
+        isProd: process.env.NODE_ENV === 'production',
+      });
+      if (req.headers['if-none-match'] === etag) {
+        return res.status(304).end();
+      }
       return res.send(buf);
     } catch {
       return res.status(502).end();
@@ -1706,8 +2237,15 @@ async function startServer() {
       });
     } catch (error: any) {
       const status = Number(error?.status || error?.statusCode || 500);
+      const httpStatus = status >= 400 && status < 600 ? status : 500;
       console.error('Erro ao gerar Pacote de Divulgação com Gemini:', error);
-      return res.status(status >= 400 && status < 600 ? status : 500).json({
+      recordGeminiDiagnostic({
+        err: error,
+        route: '/api/gemini/promo-kit',
+        model: 'gemini-4-hydrogen',
+        httpStatus,
+      });
+      return res.status(httpStatus).json({
         error:
           status === 403 || status === 400
             ? 'Chave da API Gemini sem permissão ou inválida. Verifique Settings > Secrets.'
@@ -1935,8 +2473,15 @@ async function startServer() {
       });
     } catch (error: any) {
       const status = Number(error?.status || error?.statusCode || 500);
+      const httpStatus = status >= 400 && status < 600 ? status : 500;
       console.error('Erro ao gerar campanha de tráfego pago com Gemini:', error);
-      return res.status(status >= 400 && status < 600 ? status : 500).json({
+      recordGeminiDiagnostic({
+        err: error,
+        route: '/api/gemini/paid-ads',
+        model: 'gemini-4-hydrogen',
+        httpStatus,
+      });
+      return res.status(httpStatus).json({
         error:
           status === 403 || status === 400
             ? 'Chave da API Gemini sem permissão ou inválida. Verifique Settings > Secrets.'
@@ -1949,8 +2494,20 @@ async function startServer() {
     }
   });
 
-  // Image Generation using Gemini Image Model (gemini-3.1-flash-lite-image)
-  app.post('/api/gemini/generate-image', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
+  // Image Generation using Gemini Image Model (gemini-3.1-flash-lite-image) with strict seller/admin access & usage quota
+  app.post('/api/gemini/generate-image', requireRoles('vendedor', 'revenda', 'admin'), async (req, res) => {
+    const auth = verifySessionFromRequest(req);
+    const actorKey = auth?.uid || req.ip || 'anon';
+    if (
+      !enforceRateLimitForActor(
+        paidMediaAiUsageLimiter,
+        `paid-media:${actorKey}`,
+        res,
+        'Limite de segurança de uso (5 gerações/hora por conta) atingido para geração de imagens.'
+      )
+    ) {
+      return;
+    }
     try {
       const { prompt, aspectRatio = '16:9', model = 'gemini-3.1-flash-lite-image' } = req.body;
       if (!prompt) {
@@ -2012,6 +2569,14 @@ async function startServer() {
       });
     } catch (error: any) {
       console.error('Erro ao gerar imagem com Gemini:', error);
+      const status = Number(error?.status || error?.statusCode || 500);
+      const httpStatus = status >= 400 && status < 600 ? status : 500;
+      recordGeminiDiagnostic({
+        err: error,
+        route: '/api/gemini/generate-image',
+        model: String(req.body?.model || 'gemini-3.1-flash-lite-image'),
+        httpStatus,
+      });
       return res.status(500).json({
         error:
           error?.message ||
@@ -2042,8 +2607,20 @@ async function startServer() {
   });
 
   // Image-to-Video Animation using Gemini Interactions API (gemini-omni-1.2-flash)
-  // with automatic multi-account rotation and instant failover on quota/auth/server errors
-  app.post('/api/gemini/animate-video', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
+  // with strict seller/admin access, per-user usage quota, multi-account rotation & failover
+  app.post('/api/gemini/animate-video', requireRoles('vendedor', 'revenda', 'admin'), async (req, res) => {
+    const auth = verifySessionFromRequest(req);
+    const actorKey = auth?.uid || req.ip || 'anon';
+    if (
+      !enforceRateLimitForActor(
+        paidMediaAiUsageLimiter,
+        `paid-media:${actorKey}`,
+        res,
+        'Limite de segurança de uso (5 gerações/hora por conta) atingido para geração de vídeos IA.'
+      )
+    ) {
+      return;
+    }
     const validation = validateAnimateVideoRequest(req.body || {});
     if (!validation.ok) {
       return res.status(400).json({
@@ -2189,6 +2766,14 @@ async function startServer() {
         ? ` (${failoverTrail.length} contas testadas automaticamente sem sucesso.)`
         : '';
 
+    recordGeminiDiagnostic({
+      err: new Error(lastErrorMessage || baseMessage),
+      route: '/api/gemini/animate-video',
+      model: 'gemini-omni-1.2-flash',
+      httpStatus: lastStatus,
+      accountId: failoverTrail[failoverTrail.length - 1]?.accountId,
+    });
+
     return res.status(lastStatus).json({
       error: `${baseMessage}${multiAccountNote}`,
       attemptsCount: failoverTrail.length,
@@ -2196,6 +2781,34 @@ async function startServer() {
       pool: videoAccountPool.getPublicSnapshot(),
     });
   });
+
+  // Diagnostics, pool connectivity check, free-tier visual lab & local video director routes
+  const geminiHandlers = createGeminiRouteHandlers({
+    getAiClient,
+    createAiClientForKey,
+    videoAccountPool,
+    getActorKey: (req) => verifySessionFromRequest(req)?.uid || req.ip || 'anonymous',
+  });
+
+  app.get('/api/gemini/diagnostics', requireAdmin, geminiHandlers.handleGetDiagnostics);
+  app.get('/api/gemini/video-diagnostics', requireAdmin, geminiHandlers.handleGetDiagnostics);
+  app.get('/api/gemini/video-accounts/check', requireAdmin, geminiHandlers.handleCheckVideoPool);
+  app.post('/api/gemini/video-accounts/check', requireAdmin, geminiHandlers.handleCheckVideoPool);
+  app.post(
+    '/api/gemini/analyze-vehicle-image',
+    requireRoles('vendedor', 'revenda', 'admin'),
+    geminiHandlers.handleAnalyzeVehicleImage
+  );
+  app.post(
+    '/api/gemini/refine-vehicle-art',
+    requireRoles('vendedor', 'revenda', 'admin'),
+    geminiHandlers.handleRefineVehicleArt
+  );
+  app.post(
+    '/api/gemini/direct-video-4k',
+    requireRoles('vendedor', 'revenda', 'admin'),
+    geminiHandlers.handleDirectVideo4k
+  );
 
   // Zero-API local MP4 (H.264 yuv420p + AAC + faststart) finalizer.
   // Guarantees exact container duration and universal compatibility with Facebook,
@@ -2931,6 +3544,7 @@ async function startServer() {
     if (!token) {
       return res.status(503).json({ error: 'Capacidade de sessões temporariamente esgotada. Tente fazer login novamente em instantes.' });
     }
+    setSessionCookie(res, req, token);
     return res.status(201).json({
       user: profile,
       token,
@@ -2962,17 +3576,20 @@ async function startServer() {
       return res.status(400).json({ error: 'Informe e-mail e senha para entrar.' });
     }
 
+    await adminPersistenceStore.ensureLoaded();
+
     // 1. Verify against server-registered accounts first
     const localAcc = serverAccountsByEmail.get(email);
     if (localAcc) {
       if (!verifyPasswordScrypt(senha, localAcc.passwordHash)) {
         return res.status(401).json({ error: 'E-mail ou senha incorretos.' });
       }
-      if (!localAcc.profile.ativo) {
+      const effectiveLocal = adminPersistenceStore.applyUserOverrideSync(localAcc.profile);
+      if (!effectiveLocal.ativo) {
         return res.status(403).json({ error: 'Esta conta está temporariamente desativada.' });
       }
       const updated: UserProfile = {
-        ...localAcc.profile,
+        ...effectiveLocal,
         ultimo_acesso: 'Agora',
       };
       localAcc.profile = updated;
@@ -2981,6 +3598,7 @@ async function startServer() {
       if (!token) {
         return res.status(503).json({ error: 'Capacidade de sessões temporariamente esgotada. Tente novamente em instantes.' });
       }
+      setSessionCookie(res, req, token);
       return res.json({
         user: updated,
         token,
@@ -3036,6 +3654,7 @@ async function startServer() {
           if (!token) {
             return res.status(503).json({ error: 'Capacidade de sessões temporariamente esgotada. Tente novamente em instantes.' });
           }
+          setSessionCookie(res, req, token);
           return res.json({
             user: mapped,
             token,
@@ -3051,19 +3670,48 @@ async function startServer() {
     });
   });
 
-  // Auth: Revoke this server-side session; subsequent use of its bearer token is rejected.
+  // Auth: Restore authenticated session across browser refreshes via HttpOnly cookie
+  app.get('/api/auth/me', async (req, res) => {
+    await adminPersistenceStore.ensureLoaded();
+    const rawToken = extractRequestToken(req);
+    const auth = verifyRawSessionToken(rawToken);
+    if (!auth || !rawToken) {
+      if (parseCookieValue(req.headers.cookie, SESSION_COOKIE_NAME)) {
+        clearSessionCookie(res, req);
+      }
+      return res.json({ authenticated: false, user: null });
+    }
+    const baseProfile =
+      serverAccountsById.get(auth.uid)?.profile ||
+      sessionProfilesById.get(auth.uid);
+    const profile = baseProfile ? adminPersistenceStore.applyUserOverrideSync(baseProfile) : null;
+    if (!profile || !profile.ativo || profile.role !== auth.role) {
+      activeServerSessions.revoke(auth.sid);
+      clearSessionCookie(res, req);
+      return res.json({ authenticated: false, user: null });
+    }
+    return res.json({
+      authenticated: true,
+      user: profile,
+      token: rawToken,
+    });
+  });
+
+  // Auth: Revoke this server-side session; subsequent use of its bearer token or cookie is rejected.
   app.post('/api/auth/logout', (req, res) => {
-    const auth = verifySessionToken(req.headers.authorization);
+    const auth = verifySessionFromRequest(req);
     if (auth) activeServerSessions.revoke(auth.sid);
+    clearSessionCookie(res, req);
     return res.status(204).end();
   });
 
   // Auth (DEV ONLY): Issue a real signed server session for local quick-profile testing.
   // Strictly disabled in production so demo buttons can NEVER grant privileges in production.
-  app.post('/api/auth/dev-session', (req, res) => {
+  app.post('/api/auth/dev-session', async (req, res) => {
     if (process.env.NODE_ENV === 'production') {
       return res.status(404).json({ error: 'Endpoint indisponível em produção.' });
     }
+    await adminPersistenceStore.ensureLoaded();
     const requestedRole = typeof req.body?.role === 'string' ? req.body.role.trim().toLowerCase() : '';
     const allowedDevRoles: Record<
       UserRole,
@@ -3105,25 +3753,29 @@ async function startServer() {
     }
 
     const nowIso = new Date().toISOString();
-    const devUser: UserProfile = {
+    const devUser: UserProfile = adminPersistenceStore.applyUserOverrideSync({
       ...devTemplate,
       ativo: true,
       created_at: nowIso,
       updated_at: nowIso,
       ultimo_acesso: 'Agora',
-    };
+    });
+
+    if (!devUser.ativo) {
+      return res.status(403).json({ error: 'Esta conta está temporariamente desativada.' });
+    }
 
     const token = issueSessionToken(devUser);
     if (!token) {
       return res.status(503).json({ error: 'Capacidade de sessões temporariamente esgotada.' });
     }
-
+    setSessionCookie(res, req, token);
     return res.json({ user: devUser, token, devSession: true });
   });
 
   // Profile: Authenticated user updates own profile & social links (owner-only, blocks role escalation)
   app.put('/api/profile/me', async (req, res) => {
-    const auth = verifySessionToken(req.headers.authorization);
+    const auth = verifySessionFromRequest(req);
     if (!auth) {
       return res.status(401).json({ error: 'Sessão expirada ou não autenticada. Faça login novamente.' });
     }
@@ -3173,6 +3825,9 @@ async function startServer() {
     }
 
     const token = issueSessionToken(nextProfile);
+    if (token) {
+      setSessionCookie(res, req, token);
+    }
     return res.json({
       user: nextProfile,
       ...(token ? { token } : {}),
@@ -3664,34 +4319,62 @@ async function startServer() {
         forceRefresh,
       });
 
-      res.setHeader('ETag', payload.etag);
-      res.setHeader('Vary', 'Accept-Encoding');
-      res.setHeader('X-Catalog-Cache', cacheState);
+      const auth = verifySessionFromRequest(req);
+      const isAdmin = auth?.role === 'admin';
+      const allListings = payload.result.listings || [];
+      const visibleListings = isAdmin
+        ? allListings
+        : allListings.filter((item) => {
+            const pubStatus = (item.status_publicacao || 'aprovado').toLowerCase();
+            if (pubStatus === 'aprovado') return true;
+            return Boolean(auth && item.user_id && item.user_id === auth.uid);
+          });
+
+      const hasFilteredHiddenItems = visibleListings.length !== allListings.length;
+      const isPrivateScope = Boolean(auth);
+
+      if (!hasFilteredHiddenItems && !isPrivateScope) {
+        res.setHeader('ETag', payload.etag);
+        res.setHeader('Vary', 'Accept-Encoding, Authorization, Cookie');
+        res.setHeader('X-Catalog-Cache', cacheState);
+        res.setHeader(
+          'Cache-Control',
+          forceRefresh ? 'no-cache' : 'public, max-age=30, stale-while-revalidate=300'
+        );
+
+        if (!forceRefresh && req.headers['if-none-match'] === payload.etag) {
+          return res.status(304).end();
+        }
+
+        const acceptEncoding = String(req.headers['accept-encoding'] || '');
+        const negotiated = selectBestEncoding(acceptEncoding);
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        if (negotiated === 'br' && payload.brBuffer) {
+          res.setHeader('Content-Encoding', 'br');
+          res.setHeader('Content-Length', String(payload.brBuffer.length));
+          return res.status(200).send(payload.brBuffer);
+        }
+        if (negotiated === 'gzip' || acceptEncoding.includes('gzip')) {
+          res.setHeader('Content-Encoding', 'gzip');
+          res.setHeader('Content-Length', String(payload.gzipBuffer.length));
+          return res.status(200).send(payload.gzipBuffer);
+        }
+
+        res.setHeader('Content-Length', String(payload.jsonBuffer.length));
+        return res.status(200).send(payload.jsonBuffer);
+      }
+
+      const scopedResult: LiveCatalogResult = {
+        ...payload.result,
+        totalCount: visibleListings.length,
+        listings: visibleListings,
+      };
+      res.setHeader('Vary', 'Accept-Encoding, Authorization, Cookie');
       res.setHeader(
         'Cache-Control',
-        forceRefresh ? 'no-cache' : 'public, max-age=30, stale-while-revalidate=300'
+        isPrivateScope ? 'private, no-store' : forceRefresh ? 'no-cache' : 'public, max-age=30, stale-while-revalidate=300'
       );
-
-      if (!forceRefresh && req.headers['if-none-match'] === payload.etag) {
-        return res.status(304).end();
-      }
-
-      const acceptEncoding = String(req.headers['accept-encoding'] || '');
-      const negotiated = selectBestEncoding(acceptEncoding);
-      res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      if (negotiated === 'br' && payload.brBuffer) {
-        res.setHeader('Content-Encoding', 'br');
-        res.setHeader('Content-Length', String(payload.brBuffer.length));
-        return res.status(200).send(payload.brBuffer);
-      }
-      if (negotiated === 'gzip' || acceptEncoding.includes('gzip')) {
-        res.setHeader('Content-Encoding', 'gzip');
-        res.setHeader('Content-Length', String(payload.gzipBuffer.length));
-        return res.status(200).send(payload.gzipBuffer);
-      }
-
-      res.setHeader('Content-Length', String(payload.jsonBuffer.length));
-      return res.status(200).send(payload.jsonBuffer);
+      return res.json(scopedResult);
     } catch (err: any) {
       return res.status(500).json({
         error: err?.message || 'Falha ao consultar anúncios no Supabase.',
@@ -3782,7 +4465,7 @@ async function startServer() {
 
   // POST /api/listings — Create listing (Supabase primary DB + local server store fallback)
   app.post('/api/listings', requireRoles('vendedor', 'revenda', 'admin'), async (req, res) => {
-    const auth = verifySessionToken(req.headers.authorization || undefined);
+    const auth = verifySessionFromRequest(req);
     if (!auth) {
       return res.status(401).json({ ok: false, error: 'Sessão inválida ou expirada.' });
     }
@@ -3888,7 +4571,7 @@ async function startServer() {
 
   // PATCH /api/listings/:id — Update listing with strict server-side ownership & privilege checks
   app.patch('/api/listings/:id', requireRoles('vendedor', 'revenda', 'admin'), async (req, res) => {
-    const auth = verifySessionToken(req.headers.authorization || undefined);
+    const auth = verifySessionFromRequest(req);
     if (!auth) {
       return res.status(401).json({ ok: false, error: 'Sessão inválida ou expirada.' });
     }
@@ -4037,7 +4720,7 @@ async function startServer() {
 
   // DELETE /api/listings/:id — Permanently delete listing (Supabase primary DB + local tombstone)
   app.delete('/api/listings/:id', requireRoles('vendedor', 'revenda', 'admin'), async (req, res) => {
-    const auth = verifySessionToken(req.headers.authorization || undefined);
+    const auth = verifySessionFromRequest(req);
     if (!auth) {
       return res.status(401).json({ ok: false, error: 'Sessão inválida ou expirada.' });
     }
@@ -4154,16 +4837,32 @@ async function startServer() {
   });
 
   app.post('/api/listings/sync', requireRoles('vendedor', 'revenda', 'admin'), async (req, res) => {
-    const truck = req.body?.truck as Partial<TruckItem> | undefined;
-    if (!truck || !truck.id || !truck.titulo) {
+    const rawTruck = req.body?.truck as Partial<TruckItem> | undefined;
+    if (!rawTruck || !rawTruck.id || !isValidListingId(rawTruck.id) || !rawTruck.titulo) {
       return res.status(400).json({ error: 'Dados do anúncio inválidos para sincronização.' });
     }
-    const auth = verifySessionToken(req.headers.authorization || undefined);
-    if (!auth || (auth.role !== 'admin' && truck.user_id !== auth.uid)) {
+    const auth = verifySessionFromRequest(req);
+    if (!auth || (auth.role !== 'admin' && rawTruck.user_id && rawTruck.user_id !== auth.uid)) {
       return res.status(auth ? 403 : 401).json({
         error: auth ? 'Você só pode sincronizar anúncios da sua própria conta.' : 'Sessão inválida.',
       });
     }
+
+    const dbListingId = stripSupabaseIdPrefix(rawTruck.id);
+    const localStore = await readLocalListingsStore();
+    const existingLocal = localStore.upserted[rawTruck.id] || localStore.upserted[`sb-${dbListingId}`];
+    if (existingLocal && auth.role !== 'admin' && existingLocal.user_id !== auth.uid) {
+      return res.status(403).json({ error: 'Você só pode sincronizar anúncios da sua própria conta.' });
+    }
+
+    const sanitizedResult = existingLocal
+      ? validateUpdateListingPayload(rawTruck, existingLocal, auth)
+      : validateCreateListingPayload(rawTruck, auth);
+    if (!sanitizedResult.ok) {
+      return res.status(400).json({ error: sanitizedResult.error });
+    }
+    const safeTruck = 'updated' in sanitizedResult ? sanitizedResult.updated : sanitizedResult.truck;
+
     const cfg = getServerSupabaseConfig();
     if (!cfg.configured || !cfg.client) {
       return res.json({
@@ -4188,40 +4887,34 @@ async function startServer() {
         });
       }
 
-      const { error } = await cfg.client.from(resolved.table).upsert(
-        {
-          id: truck.id,
-          user_id: truck.user_id,
-          revenda_id: truck.revenda_id || null,
-          titulo: truck.titulo,
-          perfil: truck.perfil || 'caminhoes',
-          marca: truck.marca || '',
-          modelo: truck.modelo || '',
-          ano_fabricacao: truck.ano_fabricacao || 2023,
-          ano_modelo: truck.ano_modelo || truck.ano_fabricacao || 2023,
-          preco: truck.preco || 0,
-          preco_fipe: truck.preco_fipe || null,
-          quilometragem: truck.quilometragem || 0,
-          combustivel: truck.combustivel || 'Diesel S10',
-          cambio: truck.cambio || 'Automático',
-          tracao: truck.tracao || '6x2',
-          carroceria: truck.carroceria || null,
-          cor: truck.cor || null,
-          cidade: truck.cidade || '',
-          estado: truck.estado || 'SP',
-          descricao: truck.descricao || '',
-          whatsapp: truck.whatsapp || '',
-          status_publicacao: truck.status_publicacao || 'pendente',
-          status_negociacao: truck.status_negociacao || 'disponivel',
-          vendido: Boolean(truck.vendido),
-          reservado: Boolean(truck.reservado),
-          destaque: Boolean(truck.destaque),
-          verificado: Boolean(truck.verificado),
-          abaixo_fipe: Boolean(truck.abaixo_fipe),
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'id' }
-      );
+      const schemaInfo = await inspectSupabaseListingTableSchema(cfg.client, resolved.table);
+      let effectiveTruck = safeTruck;
+      if (isUuidString(dbListingId)) {
+        const currentDb = await cfg.client
+          .from(resolved.table)
+          .select('*')
+          .eq('id', dbListingId)
+          .maybeSingle();
+        if (!currentDb.error && currentDb.data) {
+          const mapped = mapSupabaseRowToTruckItem(currentDb.data as Record<string, unknown>, null, 0);
+          if (auth.role !== 'admin' && mapped.user_id !== auth.uid) {
+            return res.status(403).json({ error: 'Você só pode sincronizar anúncios da sua própria conta.' });
+          }
+          const revalidated = validateUpdateListingPayload(rawTruck, mapped, auth);
+          if (!revalidated.ok) {
+            return res.status(400).json({ error: revalidated.error });
+          }
+          effectiveTruck = revalidated.updated;
+        }
+      }
+
+      const row = buildSupabaseListingRow(effectiveTruck, {
+        tableName: resolved.table,
+        knownColumns: schemaInfo.columns,
+        fallbackOwnerUuid: schemaInfo.sampleUserId,
+      });
+
+      const { error } = await cfg.client.from(resolved.table).upsert(row, { onConflict: 'id' });
 
       if (error) {
         return res.status(502).json({ synced: false, error: error.message });
@@ -4232,6 +4925,7 @@ async function startServer() {
       return res.json({
         synced: true,
         table: resolved.table,
+        listing: effectiveTruck,
         message: 'Anúncio sincronizado com o banco Supabase!',
       });
     } catch (err: any) {
@@ -4950,9 +5644,16 @@ async function startServer() {
       const ext = path.extname(filename).toLowerCase();
       const contentType =
         ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+      const etag = computeWeakEtag(bytes);
       res.setHeader('Content-Type', contentType);
-      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('ETag', etag);
       res.setHeader('X-Content-Type-Options', 'nosniff');
+      applyStaticCacheHeaders(res, `/api/site-assets/${folder}/${filename}`, {
+        isProd: process.env.NODE_ENV === 'production',
+      });
+      if (req.headers['if-none-match'] === etag) {
+        return res.status(304).end();
+      }
       return res.send(bytes);
     } catch {
       return res.status(404).end();
@@ -5422,19 +6123,59 @@ async function startServer() {
     getCatalog: loadPublicCatalogForServer,
   });
 
-  // Cache static images and 3D WebP icons so browsing doesn't re-download media
+  // Gerador Inteligente de Laudo de Inspeção Comercial (Persistência, Versionamento, Permissões e Assistente IA)
+  registerCommercialInspectionRoutes(app, {
+    dataDir: path.resolve(__dirname, 'data'),
+    requireBroadcastUser,
+    verifySessionToken,
+    getCatalog: loadPublicCatalogForServer,
+    getAiClient,
+  });
+
+  // Coleta de Dados via WhatsApp para Documentos PDF (Contrato, Recibo, Autorização e Carta Bancária)
+  registerDocumentFillRoutes(app, {
+    dataDir: path.resolve(__dirname, 'data'),
+    requireBroadcastUser,
+    verifySessionToken,
+    getCatalog: loadPublicCatalogForServer,
+  });
+
+  // Persistência Administrativa Real de Usuários (/admin/usuarios) e Selo de Revendas (/admin/revendas)
+  registerAdminPersistenceRoutes(app, {
+    store: adminPersistenceStore,
+    requireAdmin,
+    verifyAuth: (req) => verifySessionFromRequest(req),
+    activeServerSessions,
+    listServerProfiles: () => {
+      const map = new Map<string, UserProfile>();
+      for (const p of sessionProfilesById.values()) map.set(p.id, p);
+      for (const acc of serverAccountsById.values()) map.set(acc.profile.id, acc.profile);
+      return Array.from(map.values());
+    },
+    applyProfileMutationInMemory: (userId, patch) => {
+      const acc = serverAccountsById.get(userId);
+      const cached = sessionProfilesById.get(userId);
+      const base = acc?.profile || cached;
+      if (!base) return null;
+      const updated: UserProfile = {
+        ...base,
+        ...(patch.role ? { role: patch.role } : {}),
+        ...(typeof patch.ativo === 'boolean' ? { ativo: patch.ativo } : {}),
+        updated_at: new Date().toISOString(),
+      };
+      if (acc) acc.profile = updated;
+      sessionProfilesById.set(userId, updated);
+      return updated;
+    },
+    syncUserToSupabase: (profile) => persistProfileToSupabase(profile),
+  });
+
+  const isProduction = process.env.NODE_ENV === 'production';
+
+  // Apply aggressive HTTP cache headers for catalog photos, hashed bundles, and fonts
   app.use((req, res, next) => {
-    if (
-      req.path.startsWith('/assets/') ||
-      req.path.startsWith('/src/assets/images/') ||
-      req.path.endsWith('.webp')
-    ) {
-      res.setHeader(
-        'Cache-Control',
-        process.env.NODE_ENV === 'production'
-          ? 'public, max-age=2592000, immutable'
-          : 'public, max-age=3600'
-      );
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      applyStaticCacheHeaders(res, req.path, { isProd: isProduction });
     }
     next();
   });
@@ -5444,26 +6185,63 @@ async function startServer() {
 
   let viteDevServer: Awaited<ReturnType<typeof createViteServer>> | null = null;
 
-  if (process.env.NODE_ENV !== 'production') {
-    const hmrDisabled = process.env.DISABLE_HMR === 'true';
-    const hmrClientPort = Number(process.env.VITE_HMR_CLIENT_PORT) || undefined;
-    const hmrProtocol = process.env.VITE_HMR_PROTOCOL || undefined;
-    const hmrHost = process.env.VITE_HMR_HOST || undefined;
+  if (!isProduction) {
+    const devServer = resolveViteDevServerSettings(process.env, { httpServer });
+
+    // Serve direct truck photo & font requests with ETag + Cache-Control before Vite's no-cache static handler
+    const serveDirectStaticMediaInDev = (
+      mountPrefix: string,
+      targetDir: string
+    ): express.RequestHandler => {
+      const staticHandler = express.static(targetDir, {
+        etag: true,
+        lastModified: true,
+        fallthrough: true,
+        setHeaders: (res, filePath) => {
+          const rel = `/${path.relative(targetDir, filePath).replace(/\\/g, '/')}`;
+          const logicalPath = `${mountPrefix}${rel}`;
+          applyStaticCacheHeaders(res, logicalPath, { isProd: false });
+        },
+      });
+      return (req, res, next) => {
+        if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+        const q = req.query as Record<string, unknown> | undefined;
+        if (q && ('import' in q || 'url' in q || 'raw' in q || 'inline' in q)) {
+          return next();
+        }
+        return staticHandler(req, res, next);
+      };
+    };
+
+    app.use(
+      '/src/assets/images',
+      serveDirectStaticMediaInDev('/src/assets/images', path.join(__dirname, 'src/assets/images'))
+    );
+    app.use(
+      '/assets/aistudio',
+      serveDirectStaticMediaInDev('/assets/aistudio', path.join(__dirname, 'public/assets/aistudio'))
+    );
+    app.use('/fonts', serveDirectStaticMediaInDev('/fonts', path.join(__dirname, 'public/fonts')));
 
     viteDevServer = await createViteServer({
       server: {
         middlewareMode: true,
-        hmr: hmrDisabled ? false : { overlay: false },
-        ws: {
-          server: httpServer,
-          timeout: 30000,
-          ...(hmrClientPort ? { clientPort: hmrClientPort } : {}),
-          ...(hmrProtocol ? { protocol: hmrProtocol } : {}),
-          ...(hmrHost ? { host: hmrHost } : {}),
-        },
+        hmr: devServer.hmr,
+        ws: devServer.ws,
+        watch: devServer.watch,
       },
       appType: 'spa',
     });
+
+    if (devServer.hmrDisabled) {
+      const noopViteClientStub = buildNoopViteClientStub();
+      app.get('/@vite/client', (_req, res) => {
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store');
+        return res.status(200).send(noopViteClientStub);
+      });
+    }
+
     app.use(viteDevServer.middlewares);
   } else {
     const distPath = path.join(__dirname, 'dist');
@@ -5485,8 +6263,14 @@ async function startServer() {
     app.use(
       '/src/assets/images',
       express.static(path.join(__dirname, 'src/assets/images'), {
-        maxAge: '30d',
+        maxAge: '365d',
         immutable: true,
+        etag: true,
+        lastModified: true,
+        setHeaders: (res, filePath) => {
+          const rel = `/${path.relative(path.join(__dirname, 'src/assets/images'), filePath).replace(/\\/g, '/')}`;
+          applyStaticCacheHeaders(res, `/src/assets/images${rel}`, { isProd: true });
+        },
       })
     );
     app.use(
@@ -5494,12 +6278,22 @@ async function startServer() {
       express.static(path.join(distPath, 'assets'), {
         maxAge: '365d',
         immutable: true,
+        etag: true,
+        lastModified: true,
+        setHeaders: (res, filePath) => {
+          const rel = `/${path.relative(path.join(distPath, 'assets'), filePath).replace(/\\/g, '/')}`;
+          applyStaticCacheHeaders(res, `/assets${rel}`, { isProd: true });
+        },
       })
     );
     app.use(
       express.static(distPath, {
-        maxAge: '1d',
         etag: true,
+        lastModified: true,
+        setHeaders: (res, filePath) => {
+          const rel = `/${path.relative(distPath, filePath).replace(/\\/g, '/')}`;
+          applyStaticCacheHeaders(res, rel, { isProd: true });
+        },
       })
     );
     app.get('*', async (req, res) => {

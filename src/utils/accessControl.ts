@@ -1,4 +1,4 @@
-import type { AccessMode, UserProfile, UserRole } from '../types';
+import type { AccessMode, PartnerStore, UserProfile, UserRole } from '../types';
 
 export interface RolePermissions {
   mode: AccessMode;
@@ -298,6 +298,8 @@ export function checkRouteAccess(
   if (
     cleanPath === '/anunciar' ||
     cleanPath === '/animar-video' ||
+    cleanPath === '/estudio-artes' ||
+    cleanPath === '/artes-reels' ||
     cleanPath === '/painel/divulgacao' ||
     cleanPath === '/painel/artes' ||
     cleanPath === '/painel/estudio-ia' ||
@@ -730,4 +732,82 @@ export function validateSellerActivationRequirements(profile: {
     };
   }
   return { ok: true };
+}
+
+export function buildPartnerSlug(name: string, fallbackId: string): string {
+  const slug = String(name || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return slug || fallbackId;
+}
+
+export function resolvePartnerStoreIdForUser(
+  partners: readonly PartnerStore[],
+  user: Pick<UserProfile, 'id' | 'role'> | null
+): string | undefined {
+  if (!user || user.role !== 'revenda') return undefined;
+  const matched = partners.find((p) => p.owner_user_id === user.id);
+  if (matched) return matched.id;
+  if (user.id === 'user-revenda-1') return 'rev-1';
+  return `rev-${user.id}`;
+}
+
+export function syncPartnerStoreForUser(
+  partners: readonly PartnerStore[],
+  user: UserProfile | null
+): PartnerStore[] {
+  if (!user) return partners as PartnerStore[];
+
+  const existingIdx = partners.findIndex(
+    (p) => p.owner_user_id === user.id || (user.id === 'user-revenda-1' && p.id === 'rev-1')
+  );
+
+  if (user.role !== 'revenda' || !user.ativo) {
+    if (existingIdx === -1) return partners as PartnerStore[];
+    return partners.map((p, idx) => (idx === existingIdx ? { ...p, ativo: false } : p));
+  }
+
+  const storeName = (user.empresa_nome || user.nome || 'Revenda Parceira').trim();
+  const normalizedWhatsapp = normalizeWhatsappNumber(user.whatsapp || user.telefone || '') || '';
+
+  if (existingIdx !== -1) {
+    const existing = partners[existingIdx];
+    const updated: PartnerStore = {
+      ...existing,
+      owner_user_id: user.id,
+      nome: storeName,
+      slug: existing.slug || buildPartnerSlug(storeName, existing.id),
+      cidade: user.cidade || existing.cidade || 'Curitiba',
+      estado: user.estado || existing.estado || 'PR',
+      telefone: user.telefone || existing.telefone || '',
+      whatsapp: normalizedWhatsapp || existing.whatsapp || '',
+      ativo: true,
+    };
+    return partners.map((p, idx) => (idx === existingIdx ? updated : p));
+  }
+
+  const storeId = user.id === 'user-revenda-1' ? 'rev-1' : `rev-${user.id}`;
+  const created: PartnerStore = {
+    id: storeId,
+    owner_user_id: user.id,
+    nome: storeName,
+    slug: buildPartnerSlug(storeName, storeId),
+    logo: user.avatar_url || '/src/assets/images/truck_actros_white_1794670547112.jpg',
+    banner: '/src/assets/images/hero_actros_highway_1794670548233.jpg',
+    cidade: user.cidade || 'Curitiba',
+    estado: user.estado || 'PR',
+    telefone: user.telefone || '',
+    whatsapp: normalizedWhatsapp,
+    ativo: true,
+    verificado: false,
+    nota: 5.0,
+    avaliacoes_count: 0,
+    tipo: 'revenda',
+    created_at: user.created_at || new Date().toISOString(),
+  };
+
+  return [created, ...partners];
 }

@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState, memo } from 'react';
 import {
   DEFAULT_TRUCK_FALLBACK_IMAGE,
   ImageVariant,
+  buildNativeSvgPlaceholder,
+  getIntrinsicDimensionsForVariant,
   resolveImageSources,
 } from '../utils/imageOptimization';
 import {
@@ -29,12 +31,24 @@ export interface OptimizedImageProps {
   ambientBackdrop?: boolean;
   sizes?: string;
   priority?: boolean;
+  /**
+   * Uses native browser `<img loading="lazy" decoding="async">` directly with an inline
+   * SVG zero-CLS placeholder (default: true). Set false to gate mounting via IntersectionObserver.
+   */
+  nativeLazy?: boolean;
+  /**
+   * Applies `cv-auto cv-auto-media` (CSS `content-visibility: auto`) on offscreen image wrappers
+   * so the browser skips offscreen layout/paint during initial render. Defaults to `!priority`.
+   */
+  useCvAuto?: boolean;
+  width?: number;
+  height?: number;
   fallbackSrc?: string;
   /** Classes applied to the outer container wrapper */
   wrapperClassName?: string;
   /** Classes applied to the rendered <img> element */
   className?: string;
-  /** Margin around the viewport to start preloading lazy images */
+  /** Margin around the viewport to start preloading observer-gated lazy images */
   rootMargin?: string;
 }
 
@@ -56,11 +70,11 @@ function normalizeImageFitClass(className: string, fit: ImageFitMode): string {
 
 /**
  * Optimized image loader with:
+ * - Native browser lazy loading (`loading="lazy"`, `decoding="async"`, intrinsic `width`/`height`)
+ *   paired with an instant zero-network inline SVG placeholder + GPU shimmer (0 CLS)
+ * - CSS `cv-auto` (`content-visibility: auto`) on non-priority media slots to accelerate initial render
  * - Robust `object-fit: contain` by default for listing cards, galleries, and thumbnails
- *   (preventing cropping or excessive zoom regardless of original aspect ratio)
- * - Optional blurred ambient studio backdrop for portrait/square photos in landscape frames
  * - Automatic WebP <picture> + responsive srcSet + fallback chain (optimized -> original -> default)
- * - Shared singleton IntersectionObserver pool + native lazy loading with zero-CLS placeholder
  */
 export const OptimizedImage: React.FC<OptimizedImageProps> = memo(
   ({
@@ -71,6 +85,10 @@ export const OptimizedImage: React.FC<OptimizedImageProps> = memo(
     ambientBackdrop,
     sizes,
     priority = false,
+    nativeLazy = true,
+    useCvAuto,
+    width,
+    height,
     fallbackSrc = DEFAULT_TRUCK_FALLBACK_IMAGE,
     wrapperClassName = 'w-full h-full',
     className = 'w-full h-full',
@@ -80,13 +98,22 @@ export const OptimizedImage: React.FC<OptimizedImageProps> = memo(
     const showAmbientBackdrop =
       effectiveFit === 'contain' && (ambientBackdrop ?? variant !== 'thumb');
     const hasExplicitPositionClass = /\b(?:[a-z0-9-]+:)?(?:absolute|fixed)\b/.test(wrapperClassName);
+    const shouldApplyCvAuto =
+      useCvAuto ?? (!priority && (variant === 'card' || variant === 'thumb'));
+
+    const intrinsic = getIntrinsicDimensionsForVariant(variant);
+    const imgWidth = width ?? intrinsic.width;
+    const imgHeight = height ?? intrinsic.height;
+    const nativePlaceholderUri = useMemo(() => buildNativeSvgPlaceholder(variant), [variant]);
 
     const containerRef = useRef<HTMLDivElement | null>(null);
     const imgRef = useRef<HTMLImageElement | null>(null);
     const cacheKey = `${variant}:${src || fallbackSrc}`;
     const initiallyCached = isImageUrlCached(cacheKey);
 
-    const [shouldLoad, setShouldLoad] = useState<boolean>(priority || initiallyCached);
+    // When `nativeLazy` is true, mount `<picture>` + `<img loading="lazy">` right away so the
+    // browser's native lazy loader and `content-visibility: auto` handle scheduling without JS delay.
+    const [shouldLoad, setShouldLoad] = useState<boolean>(priority || nativeLazy || initiallyCached);
     const [loaded, setLoaded] = useState<boolean>(initiallyCached);
     const [disableWebp, setDisableWebp] = useState<boolean>(false);
     const [disableOptimized, setDisableOptimized] = useState<boolean>(false);
@@ -99,14 +126,14 @@ export const OptimizedImage: React.FC<OptimizedImageProps> = memo(
       setDisableOptimized(false);
       setUseDefaultFallback(false);
       setLoaded(cached);
-      if (priority || cached) {
+      if (priority || nativeLazy || cached) {
         setShouldLoad(true);
       }
-    }, [cacheKey, priority]);
+    }, [cacheKey, priority, nativeLazy]);
 
-    // Register with shared IntersectionObserver pool when lazy loading
+    // Optional IntersectionObserver fallback when nativeLazy is explicitly disabled
     useEffect(() => {
-      if (priority || shouldLoad) return;
+      if (priority || nativeLazy || shouldLoad) return;
 
       const node = containerRef.current;
       if (!node) {
@@ -117,7 +144,7 @@ export const OptimizedImage: React.FC<OptimizedImageProps> = memo(
       return observeOnce(node, rootMargin, () => {
         setShouldLoad(true);
       });
-    }, [priority, shouldLoad, rootMargin]);
+    }, [priority, nativeLazy, shouldLoad, rootMargin]);
 
     const resolved = useMemo(
       () =>
@@ -172,14 +199,29 @@ export const OptimizedImage: React.FC<OptimizedImageProps> = memo(
       <div
         ref={containerRef}
         data-fit={effectiveFit}
-        className={`${hasExplicitPositionClass ? '' : 'relative'} overflow-hidden bg-slate-100 dark:bg-[#060f24] ${wrapperClassName}`}
+        data-lazy={priority ? 'eager' : nativeLazy ? 'native' : 'observer'}
+        data-loaded={loaded ? 'true' : 'false'}
+        className={`${hasExplicitPositionClass ? '' : 'relative'} ${
+          shouldApplyCvAuto ? 'cv-auto cv-auto-media' : ''
+        } overflow-hidden cv-auto-img-placeholder ${wrapperClassName}`}
       >
-        {/* Static zero-animation placeholder until decoded */}
+        {/* Native zero-network inline SVG placeholder + GPU shimmer until image is decoded */}
         {!loaded && (
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-br from-slate-200/80 via-slate-100 to-slate-200/70 dark:from-[#060f24] dark:via-[#0b1836] dark:to-[#060f24] pointer-events-none"
-          />
+            data-testid="native-image-placeholder"
+            className="absolute inset-0 z-0 cv-auto-img-placeholder skeleton-shimmer pointer-events-none select-none flex items-center justify-center"
+          >
+            <img
+              src={nativePlaceholderUri}
+              alt=""
+              width={imgWidth}
+              height={imgHeight}
+              aria-hidden="true"
+              decoding="sync"
+              className="w-full h-full object-cover opacity-90"
+            />
+          </div>
         )}
 
         {/* Subtle ambient blurred fill for portrait/square photos displayed with object-contain */}
@@ -192,6 +234,8 @@ export const OptimizedImage: React.FC<OptimizedImageProps> = memo(
             }
             alt=""
             aria-hidden="true"
+            width={imgWidth}
+            height={imgHeight}
             decoding="async"
             loading="lazy"
             referrerPolicy="no-referrer"
@@ -214,9 +258,11 @@ export const OptimizedImage: React.FC<OptimizedImageProps> = memo(
               srcSet={activeImgSrcSet}
               sizes={activeImgSrcSet ? resolved.sizes : undefined}
               alt={alt}
+              width={imgWidth}
+              height={imgHeight}
               loading={priority ? 'eager' : 'lazy'}
               decoding="async"
-              fetchPriority={priority ? 'high' : 'auto'}
+              fetchPriority={priority ? 'high' : 'low'}
               referrerPolicy="no-referrer"
               onLoad={handleLoad}
               onError={handleError}

@@ -5,6 +5,7 @@ import { Icon3DTerminal } from '../components/Icons3D';
 import { SupabaseProfileImporter } from '../components/SupabaseProfileImporter';
 import { GeminiErrorDiagnosticPanel } from '../components/GeminiErrorDiagnosticPanel';
 import { fetchGeminiDiagnostics } from '../services/geminiService';
+import { getServerAuthHeaders } from '../services/authService';
 import type { GeminiBackendErrorDiagnostic } from '../utils/videoDebugLogger';
 import type { ProductionReadinessReport } from '../utils/runtimeMode';
 
@@ -12,19 +13,29 @@ export const AdminDesenvolvedor: React.FC = () => {
   const { navigate, showToast } = useApp();
   const [readiness, setReadiness] = useState<ProductionReadinessReport | null>(null);
   const [loadingReadiness, setLoadingReadiness] = useState(false);
+  const [readinessError, setReadinessError] = useState<string | null>(null);
   const [geminiErrors, setGeminiErrors] = useState<GeminiBackendErrorDiagnostic[]>([]);
   const [loadingDiagnostics, setLoadingDiagnostics] = useState(false);
 
   const fetchReadiness = async () => {
     setLoadingReadiness(true);
+    setReadinessError(null);
     try {
-      const resp = await fetch('/api/system/readiness');
+      const resp = await fetch('/api/system/readiness', {
+        credentials: 'same-origin',
+        headers: getServerAuthHeaders(),
+      });
       if (resp.ok) {
         const data = (await resp.json()) as ProductionReadinessReport;
         setReadiness(data);
+      } else {
+        const errData = await resp.json().catch(() => ({}));
+        setReadinessError(
+          errData?.error || `Não foi possível carregar o checklist (HTTP ${resp.status}).`
+        );
       }
     } catch {
-      // Ignore network error in fallback mode
+      setReadinessError('Erro de conexão ao consultar /api/system/readiness.');
     } finally {
       setLoadingReadiness(false);
     }
@@ -94,6 +105,13 @@ export const AdminDesenvolvedor: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {readinessError && (
+          <div className="p-4 rounded-2xl bg-red-50/80 dark:bg-red-950/30 border border-red-200 dark:border-red-500/30 text-xs text-red-800 dark:text-red-200 flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0" />
+            <span>{readinessError}</span>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
           {(readiness?.items || []).map((item) => (
@@ -185,7 +203,7 @@ export const AdminDesenvolvedor: React.FC = () => {
               <Zap className="w-5 h-5 text-purple-600 dark:text-[#c084fc] shrink-0" />
               <div>
                 <p className="font-bold text-slate-900 dark:text-white">Google Gemini AI API (@google/genai)</p>
-                <p className="text-slate-600 dark:text-slate-300">Modelos ativos: gemini-4-hydrogen (texto) e gemini-3.1-flash-lite-image / gemini-nano-banana-2.1 (imagens)</p>
+                <p className="text-slate-600 dark:text-slate-300">Modo gratuito ativo: gemini-4-hydrogen (raciocínio XHIGH, Pesquisa Web, leitura/criação de PDFs e ícones SVG/PNG)</p>
               </div>
             </div>
             <span className="bg-emerald-50 text-emerald-700 dark:bg-emerald-500/20 dark:text-[#4ade80] font-bold px-3 py-1 rounded-full flex items-center gap-1 shrink-0">

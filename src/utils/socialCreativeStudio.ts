@@ -945,6 +945,10 @@ function loadImgElement(src: string, useCors: boolean): Promise<HTMLImageElement
  */
 export async function loadCreativeImage(src: string): Promise<HTMLImageElement | null> {
   if (!src) return null;
+  if (src === DEFAULT_BRAND_STICKER_LOGO_URL) {
+    const webpLogo = await loadImgElement('/assets/brand-logo-3d-sticker.webp', false);
+    if (webpLogo) return webpLogo;
+  }
   if (src.startsWith('data:image/') || src.startsWith('blob:') || src.startsWith('/')) {
     return loadImgElement(src, false);
   }

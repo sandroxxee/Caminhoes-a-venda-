@@ -22,8 +22,8 @@ const PARTNER_TYPE_LABEL: Record<string, string> = {
 };
 
 export const PartnerDirectoryPage: React.FC = () => {
-  const { partners, trucks, navigate, goBack, backDestination, activeRoute } = useApp();
-  const isAdminRevendas = activeRoute.split('?')[0] === '/admin/revendas';
+  const { partners, trucks, navigate, activeRoute, permissions, togglePartnerVerified } = useApp();
+  const isAdminRevendas = activeRoute.split('?')[0] === '/admin/revendas' && permissions.canAccessAdmin;
 
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedUf, setSelectedUf] = useState('todos');
@@ -62,12 +62,33 @@ export const PartnerDirectoryPage: React.FC = () => {
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white dark:bg-[#09132b] p-5 sm:p-6 rounded-3xl shadow-sm dark:shadow-lg border border-slate-200 dark:border-blue-500/30">
         <div>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white flex items-center gap-2">
-            <Store className="w-6 h-6 text-blue-600 dark:text-[#38bdf8]" /> Revendas e Lojas Parceiras
+            <Store className="w-6 h-6 text-blue-600 dark:text-[#38bdf8]" />{' '}
+            {isAdminRevendas ? 'Gestão Administrativa de Revendas e Parceiros' : 'Revendas e Lojas Parceiras'}
           </h1>
           <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-            {filteredPartners.length} loja(s) parceira(s) encontrada(s) — consulte o estoque anunciado por cada parceiro e negocie diretamente pelo WhatsApp.
+            {isAdminRevendas
+              ? `${filteredPartners.length} loja(s) cadastrada(s) · ${partners.filter((p) => p.verificado).length} com cadastro conferido. Gerencie selos cadastrais e acesse propostas comerciais.`
+              : `${filteredPartners.length} loja(s) parceira(s) encontrada(s) — consulte o estoque anunciado por cada parceiro e negocie diretamente pelo WhatsApp.`}
           </p>
         </div>
+        {isAdminRevendas && (
+          <div className="flex flex-wrap gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => navigate('/admin/proposta-revendas')}
+              className="px-3.5 py-2 rounded-xl bg-[#1877f2] hover:bg-[#0f5fc8] text-white text-xs font-extrabold cursor-pointer"
+            >
+              Proposta Comercial PDF
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/admin/usuarios')}
+              className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-[#050c1d] border border-slate-200 dark:border-blue-500/30 text-slate-800 dark:text-slate-200 text-xs font-extrabold cursor-pointer"
+            >
+              Gerenciar Usuários
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Filters Bar */}
@@ -229,6 +250,21 @@ export const PartnerDirectoryPage: React.FC = () => {
                     <span>Ver Estoque Anunciado</span>
                     <ExternalLink className="w-3.5 h-3.5" />
                   </button>
+
+                  {isAdminRevendas && (
+                    <button
+                      type="button"
+                      onClick={() => togglePartnerVerified(rev.id)}
+                      className={`sm:col-span-2 py-2 px-3 rounded-xl text-xs font-extrabold border transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                        rev.verificado
+                          ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-300 dark:border-amber-400/40 text-amber-800 dark:text-amber-300'
+                          : 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-300 dark:border-emerald-400/40 text-emerald-800 dark:text-emerald-300'
+                      }`}
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>{rev.verificado ? 'Remover Selo Conferido' : 'Conferir Cadastro da Loja'}</span>
+                    </button>
+                  )}
                 </div>
               </article>
             );

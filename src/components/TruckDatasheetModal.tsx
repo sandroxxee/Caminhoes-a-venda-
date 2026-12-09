@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FileText,
   Download,
@@ -8,150 +8,141 @@ import {
   Check,
   AlertCircle,
   Loader2,
-  Phone,
-  MapPin,
-  Sparkles,
-  Type,
   RotateCcw,
+  Image as ImageIcon,
+  Smartphone,
+  Sliders,
+  Eye,
+  ChevronDown,
+  ChevronUp,
   Sun,
   Moon,
-  Truck,
-  Calendar,
-  Gauge,
-  Box,
-  Cog,
-  Zap,
-  SlidersHorizontal,
-  Fuel,
-  Palette,
-  Tag,
-  ShieldCheck,
-  Star,
-  User,
-  TrendingDown,
+  Sparkles,
+  Phone,
 } from 'lucide-react';
-import type { TruckItem } from '../types';
+import type { PartnerStore, TruckItem, UserProfile } from '../types';
 import { generateTruckListingPdf } from '../utils/pdfDocuments';
+import { OFFICIAL_BRAND_LOGO_PATH } from '../utils/pdfOfertaTheme';
+import {
+  DATASHEET_IMAGE_RESOLUTIONS,
+  DATASHEET_IMAGE_SIZE_PRESETS,
+  DatasheetExportFormat,
+  DatasheetImageResolutionId,
+  DatasheetImageSizeId,
+  buildDatasheetAssetFilename,
+  computeExportPixelDimensions,
+  generateTruckDatasheetImage,
+  generateTruckDatasheetMobilePdf,
+  getDatasheetImageSizePreset,
+  renderTruckDatasheetPreviewDataUrl,
+} from '../utils/truckDatasheetImage';
 import {
   DATASHEET_FONT_PRESETS,
-  DATASHEET_FONT_SCALES,
   DatasheetFontFamily,
-  DatasheetFontScale,
-  DatasheetIconName,
+  DatasheetLayoutStyle,
   DatasheetThemeMode,
-  DatasheetTitleCase,
-  applyTitleCase,
   buildTruckDatasheetModel,
   formatDatasheetPriceSummary,
-  generateTruckQrCodeDataUrl,
   orderTruckPhotosForDatasheet,
+  resolveTruckDatasheetContact,
 } from '../utils/truckDatasheet';
+import {
+  buildSmartVehicleTitleParts,
+  renderBrandEmblemPreviewDataUrl,
+} from '../utils/truckBrandEmblems';
 
 interface TruckDatasheetModalProps {
   truck: TruckItem;
   siteSettings: { phone: string; email: string };
+  partnerStore?: PartnerStore | null;
+  sellerProfile?: UserProfile | null;
   defaultSellerName?: string;
   defaultSellerPhone?: string;
+  initialLayoutStyle?: DatasheetLayoutStyle;
+  initialExportFormat?: DatasheetExportFormat;
+  modalTitle?: string;
   onClose: () => void;
   onSuccess?: (filename: string) => void;
   onError?: (message: string) => void;
 }
 
-const DEFAULT_HEADER_TITLE = 'Ficha Técnica do Veículo';
-
-function PreviewLucideIcon({
-  name,
-  className = 'w-3.5 h-3.5',
-}: {
-  name: DatasheetIconName;
-  className?: string;
-}) {
-  switch (name) {
-    case 'truck':
-      return <Truck className={className} />;
-    case 'calendar':
-      return <Calendar className={className} />;
-    case 'gauge':
-      return <Gauge className={className} />;
-    case 'box':
-      return <Box className={className} />;
-    case 'cog':
-      return <Cog className={className} />;
-    case 'zap':
-      return <Zap className={className} />;
-    case 'sliders':
-      return <SlidersHorizontal className={className} />;
-    case 'fuel':
-      return <Fuel className={className} />;
-    case 'palette':
-      return <Palette className={className} />;
-    case 'tag':
-      return <Tag className={className} />;
-    case 'mapPin':
-      return <MapPin className={className} />;
-    case 'phone':
-      return <Phone className={className} />;
-    case 'shieldCheck':
-      return <ShieldCheck className={className} />;
-    case 'star':
-      return <Star className={className} />;
-    case 'trendingDown':
-      return <TrendingDown className={className} />;
-    case 'fileText':
-      return <FileText className={className} />;
-    case 'user':
-      return <User className={className} />;
-    case 'camera':
-      return <Camera className={className} />;
-    case 'check':
-    default:
-      return <Check className={className} />;
-  }
-}
+const DEFAULT_HEADER_TITLE = 'Caminhões à Venda';
 
 export const TruckDatasheetModal: React.FC<TruckDatasheetModalProps> = ({
   truck,
   siteSettings,
+  partnerStore,
+  sellerProfile,
   defaultSellerName,
   defaultSellerPhone,
+  initialLayoutStyle = 'vitrine',
+  initialExportFormat = 'pdf_a4',
+  modalTitle,
   onClose,
   onSuccess,
   onError,
 }) => {
   const allPhotos = useMemo(() => orderTruckPhotosForDatasheet(truck, undefined, 8), [truck]);
+  const resolvedContact = useMemo(
+    () =>
+      resolveTruckDatasheetContact({
+        truck,
+        partnerStore,
+        sellerProfile,
+        siteSettings,
+        defaultSellerName,
+        defaultSellerPhone,
+      }),
+    [truck, partnerStore, sellerProfile, siteSettings, defaultSellerName, defaultSellerPhone]
+  );
 
-  const [selectedPhotos, setSelectedPhotos] = useState<string[]>(() => allPhotos.slice(0, 5));
+  const [selectedPhotos, setSelectedPhotos] = useState<string[]>(() => allPhotos.slice(0, 3));
   const [includeGallery, setIncludeGallery] = useState(true);
   const [includePrice, setIncludePrice] = useState(true);
   const [includeWhatsappQr, setIncludeWhatsappQr] = useState(false);
 
-  // Typography & visual theme controls (default: official site identity)
+  // Format & Mobile Size controls
+  const [exportFormat, setExportFormat] = useState<DatasheetExportFormat>(initialExportFormat);
+  const [imageSizeId, setImageSizeId] = useState<DatasheetImageSizeId>(
+    initialLayoutStyle === 'vitrine' ? 'a4_portrait' : 'stories_9_16'
+  );
+  const [imageResolutionId, setImageResolutionId] = useState<DatasheetImageResolutionId>('hd');
+  const [mobilePane, setMobilePane] = useState<'preview' | 'controls'>('preview');
+  const [showTextEditor, setShowTextEditor] = useState(false);
+
+  // Visual model & typography controls
+  const [layoutStyle, setLayoutStyle] = useState<DatasheetLayoutStyle>(initialLayoutStyle);
   const [themeMode, setThemeMode] = useState<DatasheetThemeMode>('claro');
   const [fontFamily, setFontFamily] = useState<DatasheetFontFamily>('site');
-  const [fontScale, setFontScale] = useState<DatasheetFontScale>('padrao');
-  const [titleCase, setTitleCase] = useState<DatasheetTitleCase>('normal');
 
-  // Editable PDF text fields (affect only the exported PDF, never the published ad)
+  // Editable text fields (affect only exported file, never the published listing)
   const [customHeaderTitle, setCustomHeaderTitle] = useState(DEFAULT_HEADER_TITLE);
   const [customTitle, setCustomTitle] = useState(truck.titulo || '');
   const [customDescription, setCustomDescription] = useState(truck.descricao || '');
-  const [sellerName, setSellerName] = useState(defaultSellerName || '');
-  const [sellerPhone, setSellerPhone] = useState(
-    defaultSellerPhone || truck.whatsapp || truck.telefone || siteSettings.phone || ''
-  );
+  const [customHeroHighlightTop, setCustomHeroHighlightTop] = useState('');
+  const [customHeroHighlightBottom, setCustomHeroHighlightBottom] = useState('');
+  const [sellerName, setSellerName] = useState(() => resolvedContact.sellerName);
+  const [sellerPhone, setSellerPhone] = useState(() => resolvedContact.sellerPhone);
   const [customNotes, setCustomNotes] = useState('');
 
-  const [waQrPreviewUrl, setWaQrPreviewUrl] = useState<string | null>(null);
+  // Pixel-exact live canvas preview state
+  const [livePreviewUrl, setLivePreviewUrl] = useState<string | null>(null);
+  const [isRenderingPreview, setIsRenderingPreview] = useState(true);
+  const renderSeqRef = useRef(0);
+
   const [isGenerating, setIsGenerating] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    setSelectedPhotos(allPhotos.slice(0, 5));
+    setSelectedPhotos(allPhotos.slice(0, 3));
+    setIncludeGallery(true);
     setCustomHeaderTitle(DEFAULT_HEADER_TITLE);
     setCustomTitle(truck.titulo || '');
     setCustomDescription(truck.descricao || '');
-    setSellerName(defaultSellerName || '');
-    setSellerPhone(defaultSellerPhone || truck.whatsapp || truck.telefone || siteSettings.phone || '');
+    setCustomHeroHighlightTop('');
+    setCustomHeroHighlightBottom('');
+    setSellerName(resolvedContact.sellerName);
+    setSellerPhone(resolvedContact.sellerPhone);
     setCustomNotes('');
     setIncludeWhatsappQr(false);
     setErrorMsg(null);
@@ -159,35 +150,32 @@ export const TruckDatasheetModal: React.FC<TruckDatasheetModalProps> = ({
     truck.id,
     truck.titulo,
     truck.descricao,
-    defaultSellerName,
-    defaultSellerPhone,
     allPhotos,
-    siteSettings.phone,
-    truck.whatsapp,
-    truck.telefone,
+    resolvedContact.sellerName,
+    resolvedContact.sellerPhone,
   ]);
 
-  const model = useMemo(
-    () =>
-      buildTruckDatasheetModel(truck, siteSettings, {
-        includeGallery,
-        includePrice,
-        includeWhatsappQr,
-        sellerName,
-        sellerPhone,
-        customHeaderTitle,
-        customTitle,
-        customDescription,
-        customNotes,
-        selectedPhotoUrls: selectedPhotos.length > 0 ? selectedPhotos : undefined,
-        fontFamily,
-        fontScale,
-        titleCase,
-        themeMode,
-      }),
+  const currentOptions = useMemo(
+    () => ({
+      includeGallery,
+      includePrice,
+      includeWhatsappQr,
+      sellerName: sellerName.trim() || undefined,
+      sellerPhone: sellerPhone.trim() || undefined,
+      customHeaderTitle: customHeaderTitle.trim() || undefined,
+      customTitle: customTitle.trim() || undefined,
+      customDescription,
+      customNotes: customNotes.trim() || undefined,
+      customHeroHighlightTop: customHeroHighlightTop.trim() || undefined,
+      customHeroHighlightBottom: customHeroHighlightBottom.trim() || undefined,
+      selectedPhotoUrls: selectedPhotos.length > 0 ? selectedPhotos : undefined,
+      fontFamily,
+      fontScale: 'padrao' as const,
+      titleCase: 'normal' as const,
+      themeMode,
+      layoutStyle,
+    }),
     [
-      truck,
-      siteSettings,
       includeGallery,
       includePrice,
       includeWhatsappQr,
@@ -197,43 +185,108 @@ export const TruckDatasheetModal: React.FC<TruckDatasheetModalProps> = ({
       customTitle,
       customDescription,
       customNotes,
+      customHeroHighlightTop,
+      customHeroHighlightBottom,
       selectedPhotos,
       fontFamily,
-      fontScale,
-      titleCase,
       themeMode,
+      layoutStyle,
     ]
   );
 
-  const priceSummary = useMemo(() => formatDatasheetPriceSummary(truck), [truck]);
-
-  const activeFontPreset = useMemo(
-    () => DATASHEET_FONT_PRESETS.find((preset) => preset.id === fontFamily) || DATASHEET_FONT_PRESETS[0],
-    [fontFamily]
+  const model = useMemo(
+    () => buildTruckDatasheetModel(truck, siteSettings, currentOptions),
+    [truck, siteSettings, currentOptions]
   );
 
-  const activeScaleMeta = DATASHEET_FONT_SCALES[fontScale];
-  const isDarkSheet = themeMode === 'escuro';
+  const smartBrandPreview = useMemo(
+    () =>
+      buildSmartVehicleTitleParts({
+        marca: truck.marca,
+        modelo: truck.modelo,
+        titulo: model.vehicleTitle,
+        tracao: truck.tracao,
+        ano_fabricacao: truck.ano_fabricacao,
+        ano_modelo: truck.ano_modelo,
+      }),
+    [
+      truck.marca,
+      truck.modelo,
+      truck.tracao,
+      truck.ano_fabricacao,
+      truck.ano_modelo,
+      model.vehicleTitle,
+    ]
+  );
 
-  const previewPhotos = useMemo(() => {
-    if (!model.primaryPhoto) return [];
-    if (!includeGallery) return [model.primaryPhoto];
-    return [model.primaryPhoto, ...model.galleryPhotos].slice(0, 5);
-  }, [model.primaryPhoto, model.galleryPhotos, includeGallery]);
+  const detectedBrandEmblemUrl = useMemo(
+    () =>
+      renderBrandEmblemPreviewDataUrl(
+        smartBrandPreview.brandKey,
+        truck.marca || '',
+        88,
+        layoutStyle === 'vitrine' ? 'light' : 'dark'
+      ),
+    [smartBrandPreview.brandKey, truck.marca, layoutStyle]
+  );
 
+  const priceSummary = useMemo(() => formatDatasheetPriceSummary(truck), [truck]);
+  const isImageOrMobileExport = exportFormat !== 'pdf_a4';
+  const effectivePreviewSizeId: DatasheetImageSizeId = isImageOrMobileExport
+    ? imageSizeId
+    : 'a4_portrait';
+
+  const activeSizePreset = useMemo(
+    () => getDatasheetImageSizePreset(effectivePreviewSizeId),
+    [effectivePreviewSizeId]
+  );
+  const exportDims = useMemo(
+    () => computeExportPixelDimensions(imageSizeId, imageResolutionId),
+    [imageSizeId, imageResolutionId]
+  );
+  const effectiveFilename = useMemo(() => {
+    const base =
+      layoutStyle === 'vitrine'
+        ? model.filename.replace(/^ficha-tecnica-/, 'anuncio-visual-')
+        : model.filename;
+    return buildDatasheetAssetFilename(base, exportFormat, imageSizeId);
+  }, [model.filename, layoutStyle, exportFormat, imageSizeId]);
+
+  const useClassicPreview = exportFormat === 'pdf_a4' && layoutStyle === 'classico';
+
+  // Generate pixel-exact live preview directly from the real canvas renderer
   useEffect(() => {
-    let active = true;
-    if (!includeWhatsappQr || !model.whatsappContactUrl) {
-      setWaQrPreviewUrl(null);
+    if (useClassicPreview) {
+      setIsRenderingPreview(false);
       return;
     }
-    generateTruckQrCodeDataUrl(model.whatsappContactUrl, 200).then((dataUrl) => {
-      if (active) setWaQrPreviewUrl(dataUrl);
-    });
+
+    const seq = ++renderSeqRef.current;
+    setIsRenderingPreview(true);
+
+    const timer = window.setTimeout(async () => {
+      try {
+        const dataUrl = await renderTruckDatasheetPreviewDataUrl(
+          truck,
+          siteSettings,
+          currentOptions,
+          effectivePreviewSizeId
+        );
+        if (renderSeqRef.current === seq) {
+          setLivePreviewUrl(dataUrl);
+          setIsRenderingPreview(false);
+        }
+      } catch {
+        if (renderSeqRef.current === seq) {
+          setIsRenderingPreview(false);
+        }
+      }
+    }, 120);
+
     return () => {
-      active = false;
+      window.clearTimeout(timer);
     };
-  }, [includeWhatsappQr, model.whatsappContactUrl]);
+  }, [truck, siteSettings, currentOptions, effectivePreviewSizeId, useClassicPreview]);
 
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
@@ -243,57 +296,81 @@ export const TruckDatasheetModal: React.FC<TruckDatasheetModalProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
+  const maxSelectablePhotos = layoutStyle === 'vitrine' ? 4 : 5;
+
   const togglePhotoSelection = (url: string) => {
     setSelectedPhotos((prev) => {
       if (prev.includes(url)) {
-        if (prev.length <= 1) return prev; // keep at least 1 primary photo
-        return prev.filter((item) => item !== url);
+        if (prev.length <= 1) return prev;
+        const next = prev.filter((item) => item !== url);
+        if (next.length <= 1) setIncludeGallery(false);
+        return next;
       }
-      if (prev.length >= 5) {
-        return [...prev.slice(0, 4), url];
+      setIncludeGallery(true);
+      if (prev.length >= maxSelectablePhotos) {
+        return [...prev.slice(0, maxSelectablePhotos - 1), url];
       }
       return [...prev, url];
     });
   };
 
-  const handleResetTextAndStyle = () => {
+  const applyPhotoCountPreset = (count: number) => {
+    const safeCount = Math.max(1, Math.min(allPhotos.length, count));
+    setSelectedPhotos(allPhotos.slice(0, safeCount));
+    setIncludeGallery(safeCount > 1);
+  };
+
+  const handleResetDefaults = () => {
+    setExportFormat(initialExportFormat);
+    setImageSizeId(initialLayoutStyle === 'vitrine' ? 'a4_portrait' : 'stories_9_16');
+    setImageResolutionId('hd');
+    setLayoutStyle(initialLayoutStyle);
     setThemeMode('claro');
     setFontFamily('site');
-    setFontScale('padrao');
-    setTitleCase('normal');
+    setSelectedPhotos(allPhotos.slice(0, 3));
+    setIncludeGallery(true);
+    setIncludePrice(true);
+    setSellerName(resolvedContact.sellerName);
+    setSellerPhone(resolvedContact.sellerPhone);
     setCustomHeaderTitle(DEFAULT_HEADER_TITLE);
     setCustomTitle(truck.titulo || '');
     setCustomDescription(truck.descricao || '');
+    setCustomHeroHighlightTop('');
+    setCustomHeroHighlightBottom('');
     setCustomNotes('');
   };
 
-  const handleDownloadPdf = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const runExport = async (targetFormat: DatasheetExportFormat) => {
     setIsGenerating(true);
     setErrorMsg(null);
     try {
-      const filename = await generateTruckListingPdf(truck, siteSettings, {
-        includeGallery,
-        includePrice,
-        includeWhatsappQr,
-        sellerName: sellerName.trim() || undefined,
-        sellerPhone: sellerPhone.trim() || undefined,
-        customHeaderTitle: customHeaderTitle.trim() || undefined,
-        customTitle: customTitle.trim() || undefined,
-        customDescription,
-        customNotes: customNotes.trim() || undefined,
-        selectedPhotoUrls: selectedPhotos.length > 0 ? selectedPhotos : undefined,
-        fontFamily,
-        fontScale,
-        titleCase,
-        themeMode,
-      });
+      let filename: string;
+      if (targetFormat === 'image_png' || targetFormat === 'image_jpg') {
+        filename = await generateTruckDatasheetImage(
+          truck,
+          siteSettings,
+          currentOptions,
+          imageSizeId,
+          imageResolutionId,
+          targetFormat
+        );
+      } else if (targetFormat === 'pdf_mobile') {
+        filename = await generateTruckDatasheetMobilePdf(
+          truck,
+          siteSettings,
+          currentOptions,
+          imageSizeId,
+          imageResolutionId
+        );
+      } else {
+        filename = await generateTruckListingPdf(truck, siteSettings, currentOptions);
+      }
       onSuccess?.(filename);
     } catch (err) {
       const msg =
         err instanceof Error
           ? err.message
-          : 'Não foi possível gerar a Ficha Técnica em PDF.';
+          : 'Não foi possível gerar a Ficha Técnica agora.';
       setErrorMsg(msg);
       onError?.(msg);
     } finally {
@@ -301,24 +378,36 @@ export const TruckDatasheetModal: React.FC<TruckDatasheetModalProps> = ({
     }
   };
 
-  const heading = (text: string) => applyTitleCase(text, titleCase);
-
-  const previewTitleCls =
-    fontScale === 'grande'
-      ? 'text-base sm:text-lg'
-      : fontScale === 'compacta'
-        ? 'text-xs sm:text-sm'
-        : 'text-sm sm:text-base';
-
-  const previewBodyCls = activeScaleMeta.previewTextClass;
+  const handleDownloadSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await runExport(exportFormat);
+  };
 
   const inputCls =
-    'w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/25 rounded-xl px-3 py-2 text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#1877f2]';
-  const labelCls = 'block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1';
+    'w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-slate-700/80 rounded-xl px-3 py-2.5 text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#1877f2]';
+  const labelCls = 'block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5';
+
+  const primaryCtaLabel =
+    exportFormat === 'image_png'
+      ? `Salvar PNG (${activeSizePreset.ratioLabel})`
+      : exportFormat === 'image_jpg'
+        ? `Salvar JPG (${activeSizePreset.ratioLabel})`
+        : exportFormat === 'pdf_mobile'
+          ? `Salvar PDF Mobile (${activeSizePreset.ratioLabel})`
+          : 'Salvar PDF A4';
+
+  const previewFrameMaxWidth =
+    effectivePreviewSizeId === 'stories_9_16'
+      ? 'max-w-[330px]'
+      : effectivePreviewSizeId === 'feed_4_5'
+        ? 'max-w-[400px]'
+        : effectivePreviewSizeId === 'quadrado_1_1'
+          ? 'max-w-[440px]'
+          : 'max-w-[430px]';
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="truck-datasheet-modal-title"
@@ -326,26 +415,29 @@ export const TruckDatasheetModal: React.FC<TruckDatasheetModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="bg-white dark:bg-[#0b162f] border border-slate-200 dark:border-blue-500/30 rounded-3xl shadow-2xl w-full max-w-6xl max-h-[92vh] flex flex-col overflow-hidden"
+        className="bg-white dark:bg-[#091329] border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl w-full max-w-6xl max-h-[94vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Modal Header */}
-        <div className="px-5 py-4 bg-[#040a18] text-white border-b border-blue-500/25 flex items-center justify-between gap-3 shrink-0">
+        {/* Clean Top Modal Header */}
+        <div className="px-4 sm:px-6 py-3.5 bg-[#040b1a] text-white border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <img
-              src="/icon.svg"
+              src={OFFICIAL_BRAND_LOGO_PATH}
               alt="Caminhões à Venda"
-              className="w-10 h-10 rounded-xl shrink-0 border border-blue-500/40"
+              className="w-10 h-10 object-contain shrink-0"
             />
             <div className="min-w-0">
               <h2
                 id="truck-datasheet-modal-title"
-                className="text-sm sm:text-base font-black font-display truncate"
+                className="text-sm sm:text-base font-bold font-display truncate"
               >
-                Ficha Técnica em PDF (A4)
+                {modalTitle ||
+                  (layoutStyle === 'vitrine'
+                    ? 'Anúncio Visual Universal · PDF & Imagem'
+                    : 'Ficha Técnica · Imagem Mobile & PDF')}
               </h2>
-              <p className="text-[11px] text-slate-300 truncate">
-                {truck.titulo} · Tema, ícones e fontes oficiais do site, sem link do anúncio
+              <p className="text-xs text-slate-400 truncate">
+                {truck.titulo} · Prévia real do arquivo final
               </p>
             </div>
           </div>
@@ -354,262 +446,296 @@ export const TruckDatasheetModal: React.FC<TruckDatasheetModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Fechar Ficha Técnica"
-            className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition cursor-pointer shrink-0"
+            className="min-w-[40px] min-h-[40px] rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Scrollable Body */}
+        {/* Mobile Tab Switcher (< lg) */}
+        <div className="lg:hidden px-4 py-2 bg-slate-100 dark:bg-[#060e20] border-b border-slate-200 dark:border-slate-800 grid grid-cols-2 gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMobilePane('preview')}
+            className={`min-h-[42px] rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+              mobilePane === 'preview'
+                ? 'bg-[#1877f2] text-white'
+                : 'bg-white dark:bg-[#0c1a36] text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-800'
+            }`}
+          >
+            <Eye className="w-4 h-4" />
+            <span>Prévia Real</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobilePane('controls')}
+            className={`min-h-[42px] rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+              mobilePane === 'controls'
+                ? 'bg-[#1877f2] text-white'
+                : 'bg-white dark:bg-[#0c1a36] text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-800'
+            }`}
+          >
+            <Sliders className="w-4 h-4" />
+            <span>Tamanho e Textos</span>
+          </button>
+        </div>
+
+        {/* Main Scrollable Content */}
         <form
-          onSubmit={handleDownloadPdf}
-          className="flex-1 overflow-y-auto p-5 grid grid-cols-1 lg:grid-cols-12 gap-6"
+          onSubmit={handleDownloadSubmit}
+          className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12"
         >
-          {/* Left Column: Theme + Typography + Editable Texts + Options */}
-          <div className="lg:col-span-5 space-y-4">
-            {/* Theme & Typography Section */}
-            <div className="rounded-2xl bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/20 p-4 space-y-3">
+          {/* Left Column: Clean Streamlined Controls */}
+          <div
+            className={`lg:col-span-5 p-4 sm:p-5 space-y-5 lg:border-r border-slate-200 dark:border-slate-800 ${
+              mobilePane === 'preview' ? 'hidden lg:block' : 'block'
+            }`}
+          >
+            {/* 0. Visual Model Switcher (Universal Light Poster vs Mobile Navy vs Classic Print) */}
+            <section className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-[#38bdf8] flex items-center gap-1.5">
-                  <Type className="w-3.5 h-3.5" />
-                  Tema do Site, Fontes e Letras
+                <h3 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-[#1877f2]" />
+                  Modelo Visual do Anúncio
                 </h3>
-                <button
-                  type="button"
-                  onClick={handleResetTextAndStyle}
-                  className="text-[10px] font-bold text-slate-500 hover:text-[#1877f2] dark:text-slate-400 dark:hover:text-[#38bdf8] inline-flex items-center gap-1 cursor-pointer"
-                  title="Restaurar tema, fontes e textos padrão"
-                >
-                  <RotateCcw className="w-3 h-3" />
-                  Restaurar
-                </button>
+                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  Neutro · Qualquer caminhão
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Modelo visual do documento">
+                {(
+                  [
+                    { id: 'vitrine', label: 'Anúncio Claro', sub: 'Universal' },
+                    { id: 'oferta', label: 'Mobile Navy', sub: 'Escuro HD' },
+                    { id: 'classico', label: 'Clássico A4', sub: 'Impressão' },
+                  ] as const
+                ).map((item) => {
+                  const active = layoutStyle === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setLayoutStyle(item.id);
+                        if (item.id === 'classico') {
+                          setExportFormat('pdf_a4');
+                        }
+                      }}
+                      aria-pressed={active}
+                      className={`min-h-[48px] px-2.5 py-2 rounded-xl border text-center transition cursor-pointer ${
+                        active
+                          ? 'bg-[#0b1f47] border-[#38bdf8] text-white'
+                          : 'bg-slate-50 dark:bg-[#060f24] border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-slate-400'
+                      }`}
+                    >
+                      <div className="text-xs font-bold leading-tight truncate">{item.label}</div>
+                      <div
+                        className={`text-[10.5px] mt-0.5 truncate ${
+                          active ? 'text-sky-300' : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {item.sub}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
 
-              {/* Theme Mode Selector */}
-              <div>
-                <span className={labelCls}>Tema Visual do PDF</span>
-                <div className="grid grid-cols-2 gap-1.5">
+              {layoutStyle === 'classico' && (
+                <div className="grid grid-cols-2 gap-2 pt-1">
                   <button
                     type="button"
                     onClick={() => setThemeMode('claro')}
-                    aria-pressed={themeMode === 'claro'}
-                    className={`px-2.5 py-2 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                    className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
                       themeMode === 'claro'
-                        ? 'bg-[#1877f2] border-[#1877f2] text-white shadow-xs'
-                        : 'bg-white dark:bg-[#0b162f] border-slate-200 dark:border-blue-500/20 text-slate-700 dark:text-slate-200 hover:border-[#1877f2]/60'
+                        ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900'
+                        : 'bg-slate-50 dark:bg-[#060f24] border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
                     }`}
                   >
-                    <Sun className="w-3.5 h-3.5" />
-                    <span>Claro (Impressão)</span>
+                    <Sun className="w-3.5 h-3.5" /> Claro
                   </button>
                   <button
                     type="button"
                     onClick={() => setThemeMode('escuro')}
-                    aria-pressed={themeMode === 'escuro'}
-                    className={`px-2.5 py-2 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                    className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
                       themeMode === 'escuro'
-                        ? 'bg-[#040a18] border-[#38bdf8] text-[#38bdf8] shadow-xs'
-                        : 'bg-white dark:bg-[#0b162f] border-slate-200 dark:border-blue-500/20 text-slate-700 dark:text-slate-200 hover:border-[#1877f2]/60'
+                        ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900'
+                        : 'bg-slate-50 dark:bg-[#060f24] border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
                     }`}
                   >
-                    <Moon className="w-3.5 h-3.5" />
-                    <span>Escuro (Site Navy)</span>
+                    <Moon className="w-3.5 h-3.5" /> Escuro
                   </button>
                 </div>
-              </div>
+              )}
 
-              {/* Font Family Selector */}
-              <div>
-                <span className={labelCls}>Fonte do PDF</span>
-                <div className="grid grid-cols-4 gap-1.5" role="radiogroup" aria-label="Fonte do PDF">
-                  {DATASHEET_FONT_PRESETS.map((preset) => {
-                    const active = fontFamily === preset.id;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => setFontFamily(preset.id)}
-                        aria-pressed={active}
-                        className={`px-1.5 py-2 rounded-xl border text-center transition cursor-pointer ${
-                          active
-                            ? 'bg-[#1877f2] border-[#1877f2] text-white shadow-xs'
-                            : 'bg-white dark:bg-[#0b162f] border-slate-200 dark:border-blue-500/20 text-slate-700 dark:text-slate-200 hover:border-[#1877f2]/60'
-                        }`}
-                        title={preset.description}
-                      >
-                        <span className={`block text-xs font-bold leading-tight ${preset.previewDisplayClass}`}>
-                          Aa
-                        </span>
-                        <span className="block text-[10px] font-bold mt-0.5 truncate">
-                          {preset.shortLabel}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Font Scale & Title Case */}
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <span className={labelCls}>Tamanho da Letra</span>
-                  <div className="grid grid-cols-3 gap-1">
-                    {(['compacta', 'padrao', 'grande'] as DatasheetFontScale[]).map((scaleKey) => {
-                      const active = fontScale === scaleKey;
-                      const shortLabel =
-                        scaleKey === 'compacta' ? 'P' : scaleKey === 'padrao' ? 'M' : 'G';
-                      return (
-                        <button
-                          key={scaleKey}
-                          type="button"
-                          onClick={() => setFontScale(scaleKey)}
-                          aria-pressed={active}
-                          title={DATASHEET_FONT_SCALES[scaleKey].label}
-                          className={`py-1.5 rounded-lg border text-[11px] font-extrabold transition cursor-pointer ${
-                            active
-                              ? 'bg-[#1877f2] border-[#1877f2] text-white'
-                              : 'bg-white dark:bg-[#0b162f] border-slate-200 dark:border-blue-500/20 text-slate-700 dark:text-slate-200 hover:border-[#1877f2]/60'
-                          }`}
-                        >
-                          {shortLabel}
-                        </button>
-                      );
-                    })}
+              {/* Live auto-detected 3D brand emblem & deduplicated model headline */}
+              <div className="flex items-center gap-3 rounded-xl bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-slate-800 px-3 py-2">
+                {detectedBrandEmblemUrl && (
+                  <img
+                    src={detectedBrandEmblemUrl}
+                    alt={`Logo ${smartBrandPreview.brandDisplayName}`}
+                    className="w-10 h-10 object-contain shrink-0"
+                  />
+                )}
+                <div className="min-w-0 leading-tight">
+                  <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate">
+                    Marca reconhecida:{' '}
+                    <span className="font-bold text-slate-800 dark:text-slate-100">
+                      {smartBrandPreview.brandDisplayName}
+                    </span>
                   </div>
-                </div>
-
-                <div>
-                  <span className={labelCls}>Caixa dos Títulos</span>
-                  <div className="grid grid-cols-2 gap-1">
-                    {(
-                      [
-                        { id: 'normal', label: 'Normal' },
-                        { id: 'maiusculas', label: 'CAIXA ALTA' },
-                      ] as { id: DatasheetTitleCase; label: string }[]
-                    ).map((opt) => {
-                      const active = titleCase === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => setTitleCase(opt.id)}
-                          aria-pressed={active}
-                          className={`py-1.5 px-1.5 rounded-lg border text-[10px] font-extrabold transition cursor-pointer truncate ${
-                            active
-                              ? 'bg-[#1877f2] border-[#1877f2] text-white'
-                              : 'bg-white dark:bg-[#0b162f] border-slate-200 dark:border-blue-500/20 text-slate-700 dark:text-slate-200 hover:border-[#1877f2]/60'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
+                  <div className="text-xs font-extrabold text-slate-900 dark:text-white truncate mt-0.5">
+                    {smartBrandPreview.modelTitle}
+                    {smartBrandPreview.yearLabel ? ` | ${smartBrandPreview.yearLabel}` : ''}
                   </div>
                 </div>
               </div>
-            </div>
+            </section>
 
-            {/* Editable PDF Texts */}
-            <div className="rounded-2xl bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/20 p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-[#38bdf8]">
-                  Textos da Ficha PDF
+            <hr className="border-slate-200 dark:border-slate-800" />
+
+            {/* 1. Export Format & Mobile Size */}
+            <section className="space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <Smartphone className="w-4 h-4 text-[#1877f2]" />
+                  Formato e Tamanho
                 </h3>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-sky-300">
-                  Formato A4
+                <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                  {isImageOrMobileExport
+                    ? `${exportDims.width}×${exportDims.height} px`
+                    : 'A4 · 210×297 mm'}
                 </span>
               </div>
 
-              <div>
-                <label htmlFor="datasheet-header-title" className={labelCls}>
-                  Título do Cabeçalho
-                </label>
-                <input
-                  id="datasheet-header-title"
-                  type="text"
-                  value={customHeaderTitle}
-                  onChange={(e) => setCustomHeaderTitle(e.target.value)}
-                  placeholder={DEFAULT_HEADER_TITLE}
-                  className={inputCls}
-                />
+              {/* Format Segmented Grid */}
+              <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Formato de exportação">
+                {(
+                  [
+                    { id: 'pdf_a4', label: 'PDF A4', sub: 'Folha completa', icon: FileText },
+                    { id: 'image_png', label: 'Imagem PNG', sub: 'Máxima nitidez', icon: ImageIcon },
+                    { id: 'image_jpg', label: 'Imagem JPG', sub: 'Leve p/ WhatsApp', icon: ImageIcon },
+                    { id: 'pdf_mobile', label: 'PDF Mobile', sub: 'Tela cheia celular', icon: Smartphone },
+                  ] as const
+                ).map((opt) => {
+                  const Icon = opt.icon;
+                  const active = exportFormat === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setExportFormat(opt.id);
+                        if (opt.id !== 'pdf_a4' && layoutStyle === 'classico') {
+                          setLayoutStyle('vitrine');
+                        }
+                      }}
+                      aria-pressed={active}
+                      className={`min-h-[48px] px-3 py-2 rounded-xl border text-left transition cursor-pointer flex items-center gap-2.5 ${
+                        active
+                          ? 'bg-[#0b1f47] border-[#38bdf8] text-white'
+                          : 'bg-slate-50 dark:bg-[#060f24] border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-slate-400 dark:hover:border-slate-600'
+                      }`}
+                    >
+                      <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#fbbf24]' : 'text-[#1877f2]'}`} />
+                      <div className="min-w-0 leading-tight">
+                        <div className="text-xs font-bold truncate">{opt.label}</div>
+                        <div className={`text-[11px] truncate ${active ? 'text-slate-300' : 'text-slate-500 dark:text-slate-400'}`}>
+                          {opt.sub}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
 
-              <div>
-                <label htmlFor="datasheet-vehicle-title" className={labelCls}>
-                  Título do Veículo no PDF
-                </label>
-                <input
-                  id="datasheet-vehicle-title"
-                  type="text"
-                  value={customTitle}
-                  onChange={(e) => setCustomTitle(e.target.value)}
-                  placeholder={truck.titulo}
-                  className={inputCls}
-                />
-              </div>
+              {/* Mobile Image Size Selector */}
+              {isImageOrMobileExport && (
+                <div className="space-y-3 pt-1">
+                  <div>
+                    <span className={labelCls}>Tamanho da arte</span>
+                    <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Tamanho da imagem">
+                      {DATASHEET_IMAGE_SIZE_PRESETS.map((preset) => {
+                        const active = imageSizeId === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => setImageSizeId(preset.id)}
+                            aria-pressed={active}
+                            className={`min-h-[48px] px-3 py-2 rounded-xl border text-left transition cursor-pointer ${
+                              active
+                                ? 'bg-[#1877f2] border-[#1877f2] text-white'
+                                : 'bg-slate-50 dark:bg-[#060f24] border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-[#1877f2]/60'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-xs font-bold truncate">{preset.shortLabel}</span>
+                              <span
+                                className={`text-[10px] font-bold tabular-nums ${
+                                  active ? 'text-blue-100' : 'text-slate-400'
+                                }`}
+                              >
+                                {preset.ratioLabel}
+                              </span>
+                            </div>
+                            <div
+                              className={`text-[10.5px] mt-0.5 truncate ${
+                                active ? 'text-blue-100' : 'text-slate-500 dark:text-slate-400'
+                              }`}
+                            >
+                              {preset.recommendedFor}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-              <div>
-                <label htmlFor="datasheet-vehicle-description" className={labelCls}>
-                  Descrição no PDF
-                </label>
-                <textarea
-                  id="datasheet-vehicle-description"
-                  rows={3}
-                  value={customDescription}
-                  onChange={(e) => setCustomDescription(e.target.value)}
-                  placeholder="Descrição técnica, histórico de manutenção e diferenciais do veículo..."
-                  className={inputCls}
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div>
-                  <label htmlFor="datasheet-seller-name" className={labelCls}>
-                    Anunciante / Revenda
-                  </label>
-                  <input
-                    id="datasheet-seller-name"
-                    type="text"
-                    value={sellerName}
-                    onChange={(e) => setSellerName(e.target.value)}
-                    placeholder="Ex: Paraná Caminhões"
-                    className={inputCls}
-                  />
+                  <div>
+                    <span className={labelCls}>Qualidade / Resolução</span>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(Object.keys(DATASHEET_IMAGE_RESOLUTIONS) as DatasheetImageResolutionId[]).map(
+                        (resKey) => {
+                          const meta = DATASHEET_IMAGE_RESOLUTIONS[resKey];
+                          const active = imageResolutionId === resKey;
+                          const dims = computeExportPixelDimensions(imageSizeId, resKey);
+                          return (
+                            <button
+                              key={resKey}
+                              type="button"
+                              onClick={() => setImageResolutionId(resKey)}
+                              aria-pressed={active}
+                              title={meta.hint}
+                              className={`min-h-[44px] py-1.5 px-2 rounded-xl border text-center transition cursor-pointer ${
+                                active
+                                  ? 'bg-[#0b1f47] border-[#38bdf8] text-white'
+                                  : 'bg-slate-50 dark:bg-[#060f24] border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-slate-400'
+                              }`}
+                            >
+                              <span className="block text-xs font-bold">{meta.shortLabel}</span>
+                              <span className={`block text-[10px] tabular-nums ${active ? 'text-sky-300' : 'text-slate-400'}`}>
+                                {dims.width}×{dims.height}
+                              </span>
+                            </button>
+                          );
+                        }
+                      )}
+                    </div>
+                  </div>
                 </div>
+              )}
 
-                <div>
-                  <label htmlFor="datasheet-seller-phone" className={labelCls}>
-                    WhatsApp / Telefone
-                  </label>
-                  <input
-                    id="datasheet-seller-phone"
-                    type="text"
-                    value={sellerPhone}
-                    onChange={(e) => setSellerPhone(e.target.value)}
-                    placeholder="(41) 99988-7766"
-                    className={inputCls}
-                  />
-                </div>
-              </div>
+            </section>
 
-              <div>
-                <label htmlFor="datasheet-custom-notes" className={labelCls}>
-                  Observações Comerciais (opcional)
-                </label>
-                <textarea
-                  id="datasheet-custom-notes"
-                  rows={2}
-                  value={customNotes}
-                  onChange={(e) => setCustomNotes(e.target.value)}
-                  placeholder="Ex: Condições informadas pelo anunciante (ex.: aceita proposta, agendamento de visita)"
-                  className={inputCls}
-                />
-              </div>
+            {/* Hairline Divider */}
+            <hr className="border-slate-200 dark:border-slate-800" />
 
-              {/* Toggles */}
-              <div className="space-y-2 pt-1">
-                <label className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-white dark:bg-[#0b162f] border border-slate-200 dark:border-blue-500/20 cursor-pointer">
-                  <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+            {/* 2. Quick Toggles, WhatsApp & 3-Photo Picker */}
+            <section className="space-y-3">
+              <div className="space-y-2">
+                <label className="flex items-center justify-between gap-3 py-1.5 cursor-pointer">
+                  <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
                     Exibir preço e referência FIPE
                   </span>
                   <input
@@ -620,26 +746,36 @@ export const TruckDatasheetModal: React.FC<TruckDatasheetModalProps> = ({
                   />
                 </label>
 
-                <label className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-white dark:bg-[#0b162f] border border-slate-200 dark:border-blue-500/20 cursor-pointer">
-                  <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                    Incluir galeria de fotos extras ({Math.max(0, selectedPhotos.length - 1)})
+                <label className="flex items-center justify-between gap-3 py-1.5 cursor-pointer">
+                  <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                    Mostrar fotos extras no anúncio (
+                    {includeGallery && selectedPhotos.length > 1
+                      ? `${Math.min(selectedPhotos.length, maxSelectablePhotos)} fotos`
+                      : 'só capa'}
+                    )
                   </span>
                   <input
                     type="checkbox"
                     checked={includeGallery}
-                    onChange={(e) => setIncludeGallery(e.target.checked)}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setIncludeGallery(next);
+                      if (next && selectedPhotos.length <= 1 && allPhotos.length >= 2) {
+                        setSelectedPhotos(allPhotos.slice(0, Math.min(3, allPhotos.length)));
+                      }
+                    }}
                     className="w-4 h-4 accent-[#1877f2] rounded cursor-pointer"
                   />
                 </label>
 
                 <label
-                  className={`flex items-center justify-between gap-3 p-2.5 rounded-xl bg-white dark:bg-[#0b162f] border border-slate-200 dark:border-blue-500/20 ${
-                    model.whatsappContactUrl ? 'cursor-pointer' : 'opacity-55 cursor-not-allowed'
+                  className={`flex items-center justify-between gap-3 py-1.5 ${
+                    model.whatsappContactUrl ? 'cursor-pointer' : 'opacity-50 cursor-not-allowed'
                   }`}
                 >
-                  <span className="text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
-                    <QrCode className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                    <span>Incluir QR Code do WhatsApp (sem link do anúncio)</span>
+                  <span className="text-xs font-semibold text-slate-800 dark:text-slate-100 inline-flex items-center gap-1.5">
+                    <QrCode className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                    <span>Incluir QR Code do WhatsApp</span>
                   </span>
                   <input
                     type="checkbox"
@@ -650,57 +786,278 @@ export const TruckDatasheetModal: React.FC<TruckDatasheetModalProps> = ({
                   />
                 </label>
               </div>
-            </div>
 
-            {/* Photo selector */}
-            {allPhotos.length > 0 && (
-              <div className="rounded-2xl bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/20 p-4 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold text-slate-800 dark:text-white flex items-center gap-1.5">
-                    <Camera className="w-3.5 h-3.5 text-[#1877f2] dark:text-[#38bdf8]" />
-                    Fotos na Ficha ({selectedPhotos.length}/5)
-                  </span>
-                  <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                    1ª selecionada = Capa
-                  </span>
+              {/* Direct WhatsApp & Advertiser Fields (always visible for instant verification) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                <div>
+                  <label
+                    htmlFor="datasheet-seller-phone"
+                    className={`${labelCls} inline-flex items-center gap-1.5`}
+                  >
+                    <Phone className="w-3 h-3 text-emerald-500 shrink-0" />
+                    <span>WhatsApp no cartão</span>
+                  </label>
+                  <input
+                    id="datasheet-seller-phone"
+                    type="text"
+                    value={sellerPhone}
+                    onChange={(e) => setSellerPhone(e.target.value)}
+                    placeholder="(49) 99936-2681"
+                    className={inputCls}
+                  />
                 </div>
-                <div className="grid grid-cols-4 gap-2">
-                  {allPhotos.map((url, idx) => {
-                    const orderIdx = selectedPhotos.indexOf(url);
-                    const isSelected = orderIdx !== -1;
-                    return (
-                      <button
-                        key={`${url}-${idx}`}
-                        type="button"
-                        onClick={() => togglePhotoSelection(url)}
-                        className={`relative aspect-[4/3] rounded-xl overflow-hidden border-2 transition cursor-pointer ${
-                          isSelected
-                            ? 'border-[#1877f2] ring-2 ring-blue-500/25'
-                            : 'border-slate-200 dark:border-slate-700 opacity-55 hover:opacity-90'
-                        }`}
-                        title={isSelected ? 'Clique para remover da ficha' : 'Clique para incluir na ficha'}
-                      >
-                        <img
-                          src={url}
-                          alt={`Foto ${idx + 1} de ${truck.titulo}`}
-                          className="w-full h-full object-cover"
-                        />
-                        {isSelected && (
-                          <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded-md bg-[#1877f2] text-white text-[9px] font-black flex items-center gap-0.5 shadow">
-                            {orderIdx === 0 ? 'Capa' : `#${orderIdx + 1}`}
-                          </span>
-                        )}
-                        {isSelected && (
-                          <span className="absolute bottom-1 right-1 w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow">
-                            <Check className="w-2.5 h-2.5" />
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
+                <div>
+                  <label htmlFor="datasheet-seller-name" className={labelCls}>
+                    Anunciante / Loja
+                  </label>
+                  <input
+                    id="datasheet-seller-name"
+                    type="text"
+                    value={sellerName}
+                    onChange={(e) => setSellerName(e.target.value)}
+                    placeholder="Opcional (ex: Paraná Caminhões)"
+                    className={inputCls}
+                  />
                 </div>
               </div>
-            )}
+
+              {allPhotos.length > 0 && (
+                <div className="space-y-2 pt-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-800 dark:text-white inline-flex items-center gap-1.5">
+                      <Camera className="w-3.5 h-3.5 text-[#1877f2]" />
+                      Fotos ({Math.min(selectedPhotos.length, maxSelectablePhotos)}/{maxSelectablePhotos})
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {allPhotos.length >= 2 && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => applyPhotoCountPreset(1)}
+                            className={`px-2 py-0.5 rounded-lg text-[10.5px] font-bold border transition cursor-pointer ${
+                              !includeGallery || selectedPhotos.length === 1
+                                ? 'bg-[#1877f2] border-[#1877f2] text-white'
+                                : 'bg-slate-50 dark:bg-[#060f24] border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            1 foto
+                          </button>
+                          {allPhotos.length >= 3 && (
+                            <button
+                              type="button"
+                              onClick={() => applyPhotoCountPreset(3)}
+                              className={`px-2 py-0.5 rounded-lg text-[10.5px] font-bold border transition cursor-pointer ${
+                                includeGallery && selectedPhotos.length === 3
+                                  ? 'bg-[#1877f2] border-[#1877f2] text-white'
+                                  : 'bg-slate-50 dark:bg-[#060f24] border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              3 fotos
+                            </button>
+                          )}
+                          {allPhotos.length >= 4 && (
+                            <button
+                              type="button"
+                              onClick={() => applyPhotoCountPreset(maxSelectablePhotos)}
+                              className={`px-2 py-0.5 rounded-lg text-[10.5px] font-bold border transition cursor-pointer ${
+                                includeGallery && selectedPhotos.length >= 4
+                                  ? 'bg-[#1877f2] border-[#1877f2] text-white'
+                                  : 'bg-slate-50 dark:bg-[#060f24] border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              {maxSelectablePhotos} fotos
+                            </button>
+                          )}
+                        </>
+                      )}
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                        1ª = Capa
+                      </span>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-4 gap-2">
+                    {allPhotos.map((url, idx) => {
+                      const activePhotos = selectedPhotos.slice(0, maxSelectablePhotos);
+                      const orderIdx = activePhotos.indexOf(url);
+                      const isSelected = orderIdx !== -1;
+                      return (
+                        <button
+                          key={`${url}-${idx}`}
+                          type="button"
+                          onClick={() => togglePhotoSelection(url)}
+                          className={`relative aspect-[4/3] rounded-xl overflow-hidden border-2 transition cursor-pointer ${
+                            isSelected
+                              ? 'border-[#1877f2]'
+                              : 'border-slate-200 dark:border-slate-700 opacity-50 hover:opacity-90'
+                          }`}
+                          title={isSelected ? 'Remover da ficha' : 'Incluir na ficha'}
+                        >
+                          <img
+                            src={url}
+                            alt={`Foto ${idx + 1} de ${truck.titulo}`}
+                            className="w-full h-full object-cover"
+                          />
+                          {isSelected && (
+                            <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-[#1877f2] text-white text-[9px] font-bold">
+                              {orderIdx === 0 ? 'Capa' : `#${orderIdx + 1}`}
+                            </span>
+                          )}
+                          {isSelected && (
+                            <span className="absolute bottom-1 right-1 w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center">
+                              <Check className="w-2.5 h-2.5" />
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </section>
+
+            {/* Hairline Divider */}
+            <hr className="border-slate-200 dark:border-slate-800" />
+
+            {/* 3. Collapsible Text & Font Customization */}
+            <section className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowTextEditor((prev) => !prev)}
+                  className="text-xs font-bold text-slate-800 dark:text-white inline-flex items-center gap-1.5 cursor-pointer py-1"
+                >
+                  <Sliders className="w-3.5 h-3.5 text-[#1877f2]" />
+                  <span>Editar textos e fonte</span>
+                  {showTextEditor ? (
+                    <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetDefaults}
+                  className="text-[11px] font-semibold text-slate-500 hover:text-[#1877f2] dark:text-slate-400 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  Restaurar
+                </button>
+              </div>
+
+              {showTextEditor && (
+                <div className="space-y-3 pt-1">
+                  <div>
+                    <label htmlFor="datasheet-vehicle-title" className={labelCls}>
+                      Título do Veículo
+                    </label>
+                    <input
+                      id="datasheet-vehicle-title"
+                      type="text"
+                      value={customTitle}
+                      onChange={(e) => setCustomTitle(e.target.value)}
+                      placeholder={truck.titulo}
+                      className={inputCls}
+                    />
+                  </div>
+
+                  {layoutStyle === 'vitrine' && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label htmlFor="datasheet-hero-top" className={labelCls}>
+                          Selo da Foto — Linha 1
+                        </label>
+                        <input
+                          id="datasheet-hero-top"
+                          type="text"
+                          value={customHeroHighlightTop}
+                          onChange={(e) => setCustomHeroHighlightTop(e.target.value)}
+                          placeholder="Excelente estado"
+                          className={inputCls}
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="datasheet-hero-bottom" className={labelCls}>
+                          Selo da Foto — Linha 2
+                        </label>
+                        <input
+                          id="datasheet-hero-bottom"
+                          type="text"
+                          value={customHeroHighlightBottom}
+                          onChange={(e) => setCustomHeroHighlightBottom(e.target.value)}
+                          placeholder="Pronto para trabalhar!"
+                          className={inputCls}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div>
+                    <label htmlFor="datasheet-header-title" className={labelCls}>
+                      Nome no Topo
+                    </label>
+                    <input
+                      id="datasheet-header-title"
+                      type="text"
+                      value={customHeaderTitle}
+                      onChange={(e) => setCustomHeaderTitle(e.target.value)}
+                      placeholder={DEFAULT_HEADER_TITLE}
+                      className={inputCls}
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="datasheet-vehicle-description" className={labelCls}>
+                      Descrição / Destaques
+                    </label>
+                    <textarea
+                      id="datasheet-vehicle-description"
+                      rows={2}
+                      value={customDescription}
+                      onChange={(e) => setCustomDescription(e.target.value)}
+                      placeholder="Informações e diferenciais do veículo..."
+                      className={inputCls}
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="datasheet-custom-notes" className={labelCls}>
+                      Observação extra (opcional)
+                    </label>
+                    <input
+                      id="datasheet-custom-notes"
+                      type="text"
+                      value={customNotes}
+                      onChange={(e) => setCustomNotes(e.target.value)}
+                      placeholder="Ex: Aceita troca sob avaliação"
+                      className={inputCls}
+                    />
+                  </div>
+
+                  <div>
+                    <span className={labelCls}>Tipografia</span>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {DATASHEET_FONT_PRESETS.map((preset) => {
+                        const active = fontFamily === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => setFontFamily(preset.id)}
+                            className={`py-2 rounded-xl border text-center transition cursor-pointer ${
+                              active
+                                ? 'bg-[#1877f2] border-[#1877f2] text-white'
+                                : 'bg-slate-50 dark:bg-[#060f24] border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200'
+                            }`}
+                          >
+                            <span className="block text-xs font-bold">{preset.shortLabel}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </section>
 
             {errorMsg && (
               <div
@@ -713,453 +1070,167 @@ export const TruckDatasheetModal: React.FC<TruckDatasheetModalProps> = ({
             )}
           </div>
 
-          {/* Right Column: Live Visual A4 Datasheet Preview (1-to-1 with PDF Output, Zero Listing Links) */}
-          <div className="lg:col-span-7 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                Pré-visualização da Ficha Técnica A4
+          {/* Right Column: 100% REAL WYSIWYG LIVE PREVIEW STAGE */}
+          <div
+            className={`lg:col-span-7 p-4 sm:p-6 bg-slate-100/80 dark:bg-[#040a17] flex flex-col items-center justify-start gap-3 ${
+              mobilePane === 'controls' ? 'hidden lg:flex' : 'flex'
+            }`}
+          >
+            {/* Clean Unboxed Preview Metadata Bar */}
+            <div className="w-full flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                {useClassicPreview
+                  ? 'Prévia · Editorial Clássico A4'
+                  : `Prévia real · ${activeSizePreset.label}`}
               </span>
-              <span className="text-[10px] font-bold px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300">
-                Sem link · {activeFontPreset.shortLabel} · {activeScaleMeta.label} · {isDarkSheet ? 'Escuro' : 'Claro'}
+              <span className="tabular-nums">
+                {isImageOrMobileExport
+                  ? `${activeSizePreset.ratioLabel} · ${exportDims.width}×${exportDims.height} px · Sem links`
+                  : 'A4 210×297 mm · Sem links'}
               </span>
             </div>
 
-            {/* Paper Sheet Preview */}
-            <div
-              data-testid="truck-datasheet-preview"
-              className={`rounded-2xl border shadow-lg overflow-hidden ${activeFontPreset.previewCssClass} ${
-                isDarkSheet
-                  ? 'bg-[#040a18] text-slate-100 border-blue-500/35'
-                  : 'bg-white text-slate-900 border-slate-300'
-              }`}
-            >
-              {/* Site-Branded Masthead */}
-              <div className="bg-[#040a18] text-white px-4 py-3 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <img
-                    src="/icon.svg"
-                    alt="Caminhões à Venda"
-                    className="w-10 h-10 rounded-xl shrink-0 border border-blue-500/40"
-                  />
-                  <div className="min-w-0">
-                    <div className="text-[9px] font-black tracking-wider text-[#38bdf8] uppercase truncate">
-                      CAMINHÕES À VENDA · PORTAL DE VEÍCULOS PESADOS
-                    </div>
-                    <div className={`text-xs sm:text-sm font-black tracking-tight truncate ${activeFontPreset.previewDisplayClass}`}>
-                      {model.headerTitle}
-                    </div>
-                    <div className="text-[10px] text-slate-300 truncate flex items-center gap-2">
-                      <span className="inline-flex items-center gap-1 truncate">
-                        <User className="w-2.5 h-2.5 text-amber-400 shrink-0" />
-                        {model.sellerDisplayName}
-                      </span>
-                      <span className="text-slate-500">|</span>
-                      <span className="truncate">{model.sellerDisplayPhone}</span>
-                    </div>
-                  </div>
-                </div>
-                <div className="text-right shrink-0 rounded-xl bg-[#0c1a3a] border border-blue-500/40 px-2.5 py-1.5">
-                  <span className="inline-block px-2 py-0.5 rounded bg-emerald-600 text-[9px] font-black tracking-wide">
-                    {model.statusLabel}
-                  </span>
-                  <div className="text-[9px] text-amber-300 font-bold mt-0.5">
-                    REF. #{truck.id.toUpperCase().slice(0, 15)}
-                  </div>
-                </div>
-              </div>
-              {/* Signature Horizon Glow Accent Rule */}
-              <div className="h-1 bg-gradient-to-r from-[#1d4ed8] via-[#38bdf8] to-[#1877f2]" />
-              <div className="h-[2px] bg-[#facc15]" />
-
-              <div className="p-4 space-y-3.5">
-                {/* Title + Semantic Icon Badges + Price */}
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 space-y-1.5">
-                    <h4
-                      className={`${previewTitleCls} ${activeFontPreset.previewDisplayClass} font-black leading-snug ${
-                        isDarkSheet ? 'text-white' : 'text-[#040a18]'
-                      }`}
-                    >
-                      {model.vehicleTitle}
-                    </h4>
-                    <div className="flex flex-wrap gap-1.5">
-                      {model.badgeItems.map((b, idx) => {
-                        const toneCls =
-                          b.tone === 'blue'
-                            ? isDarkSheet
-                              ? 'bg-[#122b5e] border-[#1877f2] text-blue-200'
-                              : 'bg-blue-50 border-blue-500/60 text-blue-700'
-                            : b.tone === 'emerald'
-                              ? isDarkSheet
-                                ? 'bg-[#062820] border-emerald-500 text-emerald-300'
-                                : 'bg-emerald-50 border-emerald-500/60 text-emerald-700'
-                              : b.tone === 'amber'
-                                ? isDarkSheet
-                                  ? 'bg-[#382709] border-amber-500 text-amber-300'
-                                  : 'bg-amber-50 border-amber-500/60 text-amber-800'
-                                : isDarkSheet
-                                  ? 'bg-[#0d1b3a] border-blue-500/30 text-slate-200'
-                                  : 'bg-slate-100 border-slate-300 text-slate-700';
-                        return (
-                          <span
-                            key={`${b.label}-${idx}`}
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[9px] font-bold ${toneCls}`}
-                          >
-                            <PreviewLucideIcon name={b.icon} className="w-2.5 h-2.5 shrink-0" />
-                            <span>{b.label}</span>
-                          </span>
-                        );
-                      })}
-                    </div>
-                  </div>
-                  <div
-                    className={`shrink-0 rounded-xl border px-3 py-1.5 text-center ${
-                      includePrice
-                        ? isDarkSheet
-                          ? 'border-emerald-500 bg-[#062820]'
-                          : 'border-emerald-500/60 bg-emerald-50'
-                        : isDarkSheet
-                          ? 'border-blue-500/50 bg-[#09132b]'
-                          : 'border-blue-500/50 bg-slate-50'
-                    }`}
-                  >
-                    <div className="text-[8px] font-bold text-slate-400 uppercase">
-                      {includePrice ? 'Valor Informado' : 'Condição'}
-                    </div>
-                    <div
-                      className={`text-sm font-black tabular-nums ${activeFontPreset.previewDisplayClass} ${
-                        includePrice
-                          ? isDarkSheet
-                            ? 'text-emerald-400'
-                            : 'text-emerald-700'
-                          : isDarkSheet
-                            ? 'text-white'
-                            : 'text-[#040a18]'
-                      }`}
-                    >
-                      {includePrice ? priceSummary.priceText : 'Consultar'}
-                    </div>
-                    {includePrice && priceSummary.fipeText && (
-                      <div className="text-[9px] text-slate-400">{priceSummary.fipeText}</div>
-                    )}
-                    {includePrice && priceSummary.savingsText && (
-                      <div className={`text-[8px] font-bold ${isDarkSheet ? 'text-emerald-400' : 'text-emerald-700'}`}>
-                        {priceSummary.savingsText}
+            {useClassicPreview ? (
+              /* Clean Classic Paper Print Summary */
+              <div
+                data-testid="truck-datasheet-preview"
+                className={`w-full max-w-[440px] rounded-2xl border shadow-xl overflow-hidden ${
+                  themeMode === 'escuro'
+                    ? 'bg-[#040a18] text-slate-100 border-slate-700'
+                    : 'bg-white text-slate-900 border-slate-300'
+                }`}
+              >
+                <div className="bg-[#040a18] text-white px-4 py-3 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <img
+                      src={OFFICIAL_BRAND_LOGO_PATH}
+                      alt="Caminhões à Venda"
+                      className="w-9 h-9 object-contain shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold truncate">{model.headerTitle}</div>
+                      <div className="text-[11px] text-slate-300 truncate">
+                        {model.sellerDisplayName} · {model.sellerDisplayPhone}
                       </div>
-                    )}
+                    </div>
                   </div>
+                  <span className="text-[11px] font-bold text-amber-300 shrink-0 tabular-nums">
+                    {truck.ano_fabricacao}/{truck.ano_modelo}
+                  </span>
                 </div>
-
-                {/* Smart Automotive Photo Showcase Bento Grid (Matches PDF Geometry) */}
-                {previewPhotos.length === 1 && (
-                  <div className="grid grid-cols-12 gap-2">
-                    <div
-                      className={`col-span-8 relative aspect-[16/10] rounded-xl overflow-hidden border ${
-                        isDarkSheet ? 'border-blue-500/30 bg-[#09132b]' : 'border-slate-200 bg-slate-100'
-                      }`}
-                    >
+                <div className="p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <h4 className="text-sm font-bold leading-snug">{model.vehicleTitle}</h4>
+                    <div className="text-right shrink-0">
+                      <div className="text-sm font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                        {includePrice ? priceSummary.priceText : 'Consultar'}
+                      </div>
+                    </div>
+                  </div>
+                  {model.primaryPhoto && (
+                    <div className="aspect-[16/10] rounded-xl overflow-hidden bg-slate-200 dark:bg-slate-800">
                       <img
-                        src={previewPhotos[0]}
+                        src={model.primaryPhoto}
                         alt={model.vehicleTitle}
                         className="w-full h-full object-cover"
                       />
-                      <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded-md bg-[#040a18]/90 text-white text-[9px] font-bold inline-flex items-center gap-1">
-                        <Camera className="w-2.5 h-2.5 text-[#38bdf8]" />
-                        Registro fotográfico
-                      </span>
-                    </div>
-                    <div className="col-span-4 flex flex-col justify-between gap-1.5">
-                      {model.quickHighlights.map((item) => (
-                        <div
-                          key={item.label}
-                          className={`flex-1 rounded-xl border px-2 py-1.5 flex items-center gap-2 ${
-                            isDarkSheet
-                              ? 'bg-[#09132b] border-blue-500/25'
-                              : 'bg-slate-50 border-slate-200'
-                          }`}
-                        >
-                          <div
-                            className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
-                              isDarkSheet ? 'bg-[#112652] text-[#38bdf8]' : 'bg-blue-50 text-[#1877f2]'
-                            }`}
-                          >
-                            <PreviewLucideIcon name={item.icon} className="w-3 h-3" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-[8px] font-bold uppercase text-slate-400 leading-none">
-                              {item.label}
-                            </div>
-                            <div className={`text-[10px] font-extrabold truncate mt-0.5 ${isDarkSheet ? 'text-white' : 'text-slate-900'}`}>
-                              {item.value}
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {previewPhotos.length === 2 && (
-                  <div className="grid grid-cols-2 gap-2">
-                    {previewPhotos.map((photoUrl, idx) => (
-                      <div
-                        key={`${photoUrl}-${idx}`}
-                        className={`relative aspect-[4/3] rounded-xl overflow-hidden border ${
-                          isDarkSheet ? 'border-blue-500/30 bg-[#09132b]' : 'border-slate-200 bg-slate-100'
-                        }`}
-                      >
-                        <img
-                          src={photoUrl}
-                          alt={`Foto ${idx + 1}`}
-                          className="w-full h-full object-cover"
-                        />
-                        {idx === 0 && (
-                          <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded-md bg-[#040a18]/90 text-white text-[9px] font-bold inline-flex items-center gap-1">
-                            <Camera className="w-2.5 h-2.5 text-[#38bdf8]" />
-                            2 fotos
-                          </span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {previewPhotos.length === 3 && (
-                  <div className="grid grid-cols-12 gap-2">
-                    <div
-                      className={`col-span-8 relative aspect-[16/10] rounded-xl overflow-hidden border ${
-                        isDarkSheet ? 'border-blue-500/30 bg-[#09132b]' : 'border-slate-200 bg-slate-100'
-                      }`}
-                    >
-                      <img src={previewPhotos[0]} alt={model.vehicleTitle} className="w-full h-full object-cover" />
-                      <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded-md bg-[#040a18]/90 text-white text-[9px] font-bold inline-flex items-center gap-1">
-                        <Camera className="w-2.5 h-2.5 text-[#38bdf8]" />
-                        Foto principal · 3 fotos
-                      </span>
-                    </div>
-                    <div className="col-span-4 grid grid-rows-2 gap-2">
-                      {previewPhotos.slice(1, 3).map((photoUrl, idx) => (
-                        <div
-                          key={`${photoUrl}-${idx}`}
-                          className={`rounded-xl overflow-hidden border ${
-                            isDarkSheet ? 'border-blue-500/30 bg-[#09132b]' : 'border-slate-200 bg-slate-100'
-                          }`}
-                        >
-                          <img src={photoUrl} alt={`Foto ${idx + 2}`} className="w-full h-full object-cover" />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {previewPhotos.length >= 4 && (
-                  <div className="grid grid-cols-12 gap-2">
-                    <div
-                      className={`col-span-7 relative aspect-[4/3] rounded-xl overflow-hidden border ${
-                        isDarkSheet ? 'border-blue-500/30 bg-[#09132b]' : 'border-slate-200 bg-slate-100'
-                      }`}
-                    >
-                      <img src={previewPhotos[0]} alt={model.vehicleTitle} className="w-full h-full object-cover" />
-                      <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded-md bg-[#040a18]/90 text-white text-[9px] font-bold inline-flex items-center gap-1">
-                        <Camera className="w-2.5 h-2.5 text-[#38bdf8]" />
-                        Foto principal · {previewPhotos.length} fotos
-                      </span>
-                    </div>
-                    <div className="col-span-5 grid grid-cols-2 gap-1.5">
-                      {previewPhotos.slice(1, 5).map((photoUrl, idx) => (
-                        <div
-                          key={`${photoUrl}-${idx}`}
-                          className={`rounded-lg overflow-hidden border ${
-                            previewPhotos.length === 4 && idx === 0 ? 'col-span-2 aspect-[16/9]' : 'aspect-[4/3]'
-                          } ${isDarkSheet ? 'border-blue-500/30 bg-[#09132b]' : 'border-slate-200 bg-slate-100'}`}
-                        >
-                          <img src={photoUrl} alt={`Foto ${idx + 2}`} className="w-full h-full object-cover" />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Section 1: 3×4 Icon Spec Card Grid (Matches PDF & Site Detail Page) */}
-                <div className="space-y-2">
-                  <div
-                    className={`rounded-lg text-white text-[10px] font-bold px-3 py-1.5 border-l-4 border-[#38bdf8] flex items-center gap-1.5 ${activeFontPreset.previewDisplayClass} ${
-                      isDarkSheet ? 'bg-[#0d1b3a]' : 'bg-[#071127]'
-                    }`}
-                  >
-                    <Truck className="w-3.5 h-3.5 text-[#facc15] shrink-0" />
-                    <span>{heading('1. Especificações Técnicas do Veículo')}</span>
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                    {model.specItems.map((item) => (
-                      <div
-                        key={item.label}
-                        className={`rounded-xl border px-2 py-1.5 flex items-center gap-2 min-w-0 ${
-                          isDarkSheet
-                            ? 'bg-[#09132b] border-blue-500/25'
-                            : 'bg-slate-50 border-slate-200'
-                        }`}
-                      >
-                        <div
-                          className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
-                            isDarkSheet ? 'bg-[#112652] text-[#38bdf8]' : 'bg-blue-50 text-[#1877f2]'
-                          }`}
-                        >
-                          <PreviewLucideIcon name={item.icon} className="w-3 h-3" />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-[8px] font-bold uppercase text-slate-400 truncate leading-none">
-                            {item.label}
-                          </div>
-                          <div
-                            className={`font-bold truncate mt-0.5 ${previewBodyCls} ${
-                              isDarkSheet ? 'text-white' : 'text-slate-900'
-                            }`}
-                          >
-                            {item.value}
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Section 2: Editable Description Preview */}
-                <div className="space-y-2">
-                  <div
-                    className={`rounded-lg text-white text-[10px] font-bold px-3 py-1.5 border-l-4 border-[#38bdf8] flex items-center gap-1.5 ${activeFontPreset.previewDisplayClass} ${
-                      isDarkSheet ? 'bg-[#0d1b3a]' : 'bg-[#071127]'
-                    }`}
-                  >
-                    <FileText className="w-3.5 h-3.5 text-[#facc15] shrink-0" />
-                    <span>{heading('2. Descrição e Informações do Anunciante')}</span>
-                  </div>
-                  <div
-                    className={`rounded-xl border p-2.5 leading-relaxed whitespace-pre-line ${previewBodyCls} ${
-                      isDarkSheet
-                        ? 'bg-[#09132b] border-blue-500/25 text-slate-200'
-                        : 'bg-white border-slate-200 text-slate-700'
-                    }`}
-                  >
-                    {model.vehicleDescription}
-                  </div>
-                </div>
-
-                {/* Custom notes preview */}
-                {customNotes.trim() && (
-                  <div
-                    className={`rounded-xl border border-l-4 px-3 py-2 ${previewBodyCls} ${
-                      isDarkSheet
-                        ? 'bg-[#261c08] border-amber-500/50 border-l-amber-400 text-amber-100'
-                        : 'bg-amber-50 border-amber-300 border-l-amber-500 text-slate-800'
-                    }`}
-                  >
-                    <span
-                      className={`font-black block mb-0.5 ${activeFontPreset.previewDisplayClass} ${
-                        isDarkSheet ? 'text-amber-300' : 'text-amber-900'
-                      }`}
-                    >
-                      {heading('Condições e Observações do Anunciante:')}
-                    </span>
-                    {customNotes.trim()}
-                  </div>
-                )}
-
-                {/* Direct Advertiser Contact Card (ZERO Listing Links) */}
-                <div
-                  className={`rounded-xl border border-l-4 p-3 flex items-center justify-between gap-3 ${
-                    isDarkSheet
-                      ? 'bg-[#09132b] border-[#38bdf8]/60 border-l-[#1d4ed8]'
-                      : 'bg-slate-50 border-[#1877f2]/55 border-l-[#1d4ed8]'
-                  }`}
-                >
-                  <div className="min-w-0 space-y-1">
-                    <div
-                      className={`text-[11px] font-black inline-flex items-center gap-1.5 ${activeFontPreset.previewDisplayClass} ${
-                        isDarkSheet ? 'text-white' : 'text-[#040a18]'
-                      }`}
-                    >
-                      <Phone className="w-3.5 h-3.5 text-[#1877f2]" />
-                      <span>{heading('Contato Direto com o Anunciante')}</span>
-                    </div>
-                    <div className={`${previewBodyCls} font-bold truncate flex items-center gap-1.5 ${isDarkSheet ? 'text-slate-100' : 'text-slate-900'}`}>
-                      <User className="w-3 h-3 text-slate-400 shrink-0" />
-                      <span className="truncate">Responsável: {model.sellerDisplayName}</span>
-                    </div>
-                    <div className={`flex flex-wrap items-center gap-x-3 gap-y-0.5 font-bold ${previewBodyCls}`}>
-                      <span className={`inline-flex items-center gap-1 ${isDarkSheet ? 'text-emerald-400' : 'text-emerald-700'}`}>
-                        <Phone className="w-3 h-3 shrink-0" /> {model.sellerDisplayPhone}
-                      </span>
-                      <span className={`inline-flex items-center gap-1 ${isDarkSheet ? 'text-slate-300' : 'text-slate-600'}`}>
-                        <MapPin className="w-3 h-3 text-[#1877f2] shrink-0" /> {model.sellerDisplayLocation}
-                      </span>
-                    </div>
-                    <p className="text-[10px] text-slate-400 leading-snug">
-                      Consulte disponibilidade e agende verificação presencial diretamente com o anunciante.
-                    </p>
-                  </div>
-
-                  {includeWhatsappQr && model.whatsappContactUrl && (
-                    <div
-                      data-testid="truck-datasheet-wa-qr-preview"
-                      className="shrink-0 bg-white border border-slate-300 rounded-xl p-1.5 text-center shadow-xs"
-                    >
-                      {waQrPreviewUrl ? (
-                        <img
-                          src={waQrPreviewUrl}
-                          alt={`QR Code do WhatsApp de ${model.sellerDisplayName}`}
-                          className="w-16 h-16 block"
-                        />
-                      ) : (
-                        <div className="w-16 h-16 flex items-center justify-center bg-slate-100 rounded-lg">
-                          <QrCode className="w-7 h-7 text-slate-400" />
-                        </div>
-                      )}
-                      <span className="block text-[8px] font-black text-[#040a18] mt-0.5 tracking-tight">
-                        WHATSAPP DIRETO
-                      </span>
                     </div>
                   )}
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    {model.specItems.slice(0, 8).map((item) => (
+                      <div
+                        key={item.label}
+                        className="rounded-lg border border-slate-200 dark:border-slate-800 px-2.5 py-1.5"
+                      >
+                        <div className="text-[10px] text-slate-500">{item.label}</div>
+                        <div className="font-bold truncate">{item.value}</div>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-3">
+                    {model.vehicleDescription}
+                  </p>
                 </div>
               </div>
-            </div>
-          </div>
-
-          {/* Sticky Footer Actions */}
-          <div className="lg:col-span-12 pt-3 border-t border-slate-200 dark:border-blue-500/20 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Ficha informativa sem link de anúncio, gerada com dados fornecidos pelo anunciante (<span className="font-mono">{model.filename}</span>). Valores e disponibilidade sujeitos à confirmação direta com o anunciante.
-            </p>
-            <div className="flex items-center justify-end gap-2.5">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-[#060f24] hover:bg-slate-200 dark:hover:bg-white/10 border border-slate-200 dark:border-blue-500/25 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+            ) : (
+              /* 100% REAL RENDERED ARTWORK PREVIEW */
+              <div
+                data-testid="truck-datasheet-preview"
+                className={`w-full ${previewFrameMaxWidth} relative rounded-2xl overflow-hidden shadow-2xl border border-slate-300/60 dark:border-slate-700/80 bg-[#030b1d]`}
               >
-                Fechar
-              </button>
-              <button
-                type="submit"
-                disabled={isGenerating}
-                data-testid="truck-datasheet-download-btn"
-                className="px-5 py-2.5 rounded-xl bg-[#1877f2] hover:bg-[#0f5fc8] disabled:opacity-60 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-md cursor-pointer"
-              >
-                {isGenerating ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Gerando PDF...</span>
-                  </>
+                {livePreviewUrl ? (
+                  <img
+                    src={livePreviewUrl}
+                    alt={`Prévia da ficha técnica ${model.vehicleTitle}`}
+                    className={`w-full h-auto block transition-opacity duration-150 ${
+                      isRenderingPreview ? 'opacity-80' : 'opacity-100'
+                    }`}
+                  />
                 ) : (
-                  <>
-                    <Download className="w-4 h-4" />
-                    <span>Baixar Ficha Técnica (PDF)</span>
-                  </>
+                  <div
+                    className={`w-full ${activeSizePreset.previewAspectClass} flex flex-col items-center justify-center gap-2 text-slate-300`}
+                  >
+                    <Loader2 className="w-6 h-6 animate-spin text-[#38bdf8]" />
+                    <span className="text-xs font-medium">Renderizando prévia...</span>
+                  </div>
                 )}
-              </button>
-            </div>
+
+                {isRenderingPreview && livePreviewUrl && (
+                  <div className="absolute top-3 right-3 px-2.5 py-1 rounded-lg bg-[#040b1a]/85 text-white text-[11px] font-semibold inline-flex items-center gap-1.5">
+                    <Loader2 className="w-3 h-3 animate-spin text-[#38bdf8]" />
+                    Atualizando
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </form>
+
+        {/* Clean Sticky Footer CTA Bar */}
+        <div className="px-4 sm:px-6 py-3 bg-white dark:bg-[#091329] border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 shrink-0">
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate hidden sm:block">
+            Arquivo sem links · <span className="font-mono">{effectiveFilename}</span>
+          </p>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={isGenerating}
+              onClick={() => runExport(exportFormat === 'pdf_a4' ? 'image_png' : 'pdf_a4')}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 dark:bg-[#0c1a36] hover:bg-slate-200 dark:hover:bg-[#13264d] border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            >
+              {exportFormat === 'pdf_a4' ? (
+                <>
+                  <ImageIcon className="w-4 h-4 text-[#1877f2]" />
+                  <span>Salvar Imagem</span>
+                </>
+              ) : (
+                <>
+                  <FileText className="w-4 h-4 text-[#1877f2]" />
+                  <span>Salvar PDF A4</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              disabled={isGenerating}
+              onClick={() => runExport(exportFormat)}
+              className="min-h-[44px] flex-1 sm:flex-none px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition cursor-pointer shadow-lg shadow-emerald-600/20 disabled:opacity-60 whitespace-nowrap"
+            >
+              {isGenerating ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Gerando arquivo...</span>
+                </>
+              ) : (
+                <>
+                  <Download className="w-4 h-4" />
+                  <span>{primaryCtaLabel}</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );

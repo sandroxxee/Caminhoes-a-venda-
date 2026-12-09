@@ -27,6 +27,7 @@ import {
   Check,
   Shield,
   FileCheck2,
+  ClipboardCheck,
 } from 'lucide-react';
 import { DetailPageSkeleton } from '../components/PageSkeleton';
 import { buildTruckOpenGraphMeta, syncDocumentOpenGraphMeta } from '../utils/openGraphCard';
@@ -69,6 +70,11 @@ const VehicleInspectionModal = lazy(() =>
     default: m.VehicleInspectionModal,
   }))
 );
+const CommercialInspectionModal = lazy(() =>
+  import('../components/CommercialInspectionModal').then((m) => ({
+    default: m.CommercialInspectionModal,
+  }))
+);
 
 export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
   truckId,
@@ -80,6 +86,7 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
     permissions,
     trucks,
     users,
+    partners,
     siteSettings,
     adSenseConfig,
     vipUserIds,
@@ -100,10 +107,14 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
     showToast,
   } = useApp();
 
-  const truck = useMemo(() => findTruckBySlugOrId(trucks, truckId) || trucks[0], [trucks, truckId]);
+  const truck = useMemo(() => findTruckBySlugOrId(trucks, truckId) || null, [trucks, truckId]);
   const sellerProfile = useMemo(
     () => (truck ? users.find((u) => u.id === truck.user_id) || null : null),
     [users, truck]
+  );
+  const partnerStore = useMemo(
+    () => (truck?.revenda_id ? partners.find((p) => p.id === truck.revenda_id) || null : null),
+    [partners, truck?.revenda_id]
   );
   const [selectedImgIndex, setSelectedImgIndex] = useState(0);
   const [contactMessage, setContactMessage] = useState('');
@@ -115,6 +126,7 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
   const [showInspectionModal, setShowInspectionModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showDatasheetModal, setShowDatasheetModal] = useState(false);
+  const [showCommercialInspectionModal, setShowCommercialInspectionModal] = useState(false);
 
   useEffect(() => {
     if (truck) {
@@ -128,6 +140,16 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
       );
     }
   }, [truckId, truck?.id]);
+
+  const relatedTrucks = useMemo(
+    () =>
+      truck
+        ? trucks
+            .filter((t) => t.id !== truck.id && (t.marca === truck.marca || t.perfil === truck.perfil))
+            .slice(0, 3)
+        : [],
+    [trucks, truck]
+  );
 
   const detailState = resolveDetailLoadingState({
     isLoading,
@@ -207,14 +229,6 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
     setContactMessage('');
     setShowContactModal(false);
   };
-
-  const relatedTrucks = useMemo(
-    () =>
-      trucks
-        .filter((t) => t.id !== truck.id && (t.marca === truck.marca || t.perfil === truck.perfil))
-        .slice(0, 3),
-    [trucks, truck.id, truck.marca, truck.perfil]
-  );
 
   return (
     <div className="site-container py-5 sm:py-6 space-y-6">
@@ -308,6 +322,15 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
           </button>
           {canEditListing && (
             <div data-testid="detail-owner-actions" className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="detail-generate-commercial-inspection-btn"
+                onClick={() => setShowCommercialInspectionModal(true)}
+                className="btn-modern-pill p-2.5 bg-emerald-600 hover:bg-emerald-700 border border-emerald-500 rounded-xl shadow-xs text-white flex items-center gap-1.5 text-xs font-extrabold cursor-pointer whitespace-nowrap"
+              >
+                <ClipboardCheck className="w-4 h-4" />
+                <span>Gerar Dossiê Visual</span>
+              </button>
               <button
                 type="button"
                 data-testid="detail-edit-truck-btn"
@@ -651,13 +674,28 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
           <TruckDatasheetModal
             truck={truck}
             siteSettings={siteSettings}
-            defaultSellerName={sellerProfile?.empresa_nome || sellerProfile?.nome}
-            defaultSellerPhone={sellerProfile?.whatsapp || sellerProfile?.telefone || truck.whatsapp}
+            partnerStore={partnerStore}
+            sellerProfile={sellerProfile}
             onClose={() => setShowDatasheetModal(false)}
             onSuccess={(filename) => {
               showToast(`Ficha Técnica (${filename}) baixada em PDF!`, 'success');
             }}
             onError={(msg) => showToast(msg, 'error')}
+          />
+        </Suspense>
+      )}
+
+      {/* Intelligent Commercial Inspection Report Modal (authorized owner / dealer / admin) */}
+      {canEditListing && showCommercialInspectionModal && (
+        <Suspense fallback={null}>
+          <CommercialInspectionModal
+            truck={truck}
+            currentUser={currentUser}
+            userRole={userRole}
+            sellerProfile={sellerProfile}
+            isVipPro={Boolean(currentUser && vipUserIds.includes(currentUser.id))}
+            onClose={() => setShowCommercialInspectionModal(false)}
+            onNotify={(msg, type = 'info') => showToast(msg, type)}
           />
         </Suspense>
       )}

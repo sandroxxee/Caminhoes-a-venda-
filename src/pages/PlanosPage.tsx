@@ -94,16 +94,18 @@ export const PlanosPage: React.FC = () => {
     }
   };
 
+  const isSimulatedCheckoutAllowed = Boolean(import.meta.env.DEV);
+
   const handleSimulatePayment = () => {
-    if (!checkoutPlan) return;
+    if (!checkoutPlan || !isSimulatedCheckoutAllowed) return;
     setConfirmedPlanId(checkoutPlan.id);
     if (checkoutPlan.destaque_automatico) {
       activatePlanForCurrentUser(checkoutPlan);
     }
     showToast(
       checkoutPlan.destaque_automatico
-        ? `Plano "${checkoutPlan.nome}" (${billingCycle}) ativado! Seus anúncios agora têm blindagem VIP sem banners concorrentes.`
-        : `Pagamento PIX simulado aprovado! Plano "${checkoutPlan.nome}" (${billingCycle}) ativado.`,
+        ? `[DEV] Plano "${checkoutPlan.nome}" (${billingCycle}) ativado localmente para testes.`
+        : `[DEV] Pagamento PIX simulado para teste local do plano "${checkoutPlan.nome}" (${billingCycle}).`,
       'success'
     );
     setCheckoutPlan(null);
@@ -181,8 +183,27 @@ export const PlanosPage: React.FC = () => {
         </div>
       </div>
 
+      {planos.filter((p) => p.ativo).length === 0 ? (
+        <div className="max-w-xl mx-auto bg-white dark:bg-[#09132b] rounded-3xl p-8 border border-slate-200 dark:border-blue-500/30 text-center space-y-3">
+          <p className="text-sm font-extrabold text-slate-900 dark:text-white">
+            Nenhum plano público ativo no momento.
+          </p>
+          <p className="text-xs text-slate-600 dark:text-slate-300">
+            Entre em contato com nossa equipe comercial ou reative os planos no painel administrativo.
+          </p>
+          {userRole === 'admin' && (
+            <button
+              type="button"
+              onClick={() => navigate('/admin/planos')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1877f2] hover:bg-[#0f5fc8] text-white text-xs font-extrabold cursor-pointer transition"
+            >
+              Gerenciar Planos no Admin
+            </button>
+          )}
+        </div>
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-3 gap-7 max-w-6xl mx-auto">
-        {planos.map((plano, idx) => {
+        {planos.filter((p) => p.ativo).map((plano, idx) => {
           const pricing = calculatePlanPricing(plano.preco, billingCycle);
           const isConfirmed = confirmedPlanId === plano.id;
           return (
@@ -272,6 +293,7 @@ export const PlanosPage: React.FC = () => {
           );
         })}
       </div>
+      )}
 
       {/* Simulated PIX QR Code Checkout Modal */}
       {checkoutPlan && activeCheckoutPricing && (
@@ -290,7 +312,8 @@ export const PlanosPage: React.FC = () => {
             <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-200 dark:border-blue-500/20">
               <div>
                 <div className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-700 dark:text-[#4ade80] flex items-center gap-1">
-                  <Sparkles className="w-3.5 h-3.5" /> Checkout Simulado PIX
+                  <Sparkles className="w-3.5 h-3.5" />{' '}
+                  {isSimulatedCheckoutAllowed ? 'Checkout PIX (Modo Teste Local)' : 'Pagamento PIX (EMV BR Code)'}
                 </div>
                 <h2 id="pix-checkout-title" className="text-lg font-black text-slate-900 dark:text-white mt-0.5">
                   {checkoutPlan.nome}
@@ -368,22 +391,41 @@ export const PlanosPage: React.FC = () => {
               </div>
             </div>
 
+            {!isSimulatedCheckoutAllowed && (
+              <div className="rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-400/35 p-3 text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed">
+                <strong>Confirmação bancária automática pendente:</strong> o payload PIX acima é gerado para referência, mas a ativação automática após pagamento depende da integração de webhook bancário (PSP). Após o pagamento, envie o comprovante em <strong>Fale Conosco</strong> para liberação do plano.
+              </div>
+            )}
+
             <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={() => setCheckoutPlan(null)}
                 className="flex-1 py-2.5 rounded-xl bg-slate-100 dark:bg-[#0b162f] border border-slate-200 dark:border-blue-500/25 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer"
               >
-                Cancelar
+                Fechar
               </button>
-              <button
-                type="button"
-                data-testid="pix-confirm-simulated-btn"
-                onClick={handleSimulatePayment}
-                className="flex-1 py-2.5 px-4 rounded-xl bg-[#25d366] hover:bg-[#1fb858] text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer shadow"
-              >
-                <ShieldCheck className="w-4 h-4" /> Simular Pagamento Confirmado
-              </button>
+              {isSimulatedCheckoutAllowed ? (
+                <button
+                  type="button"
+                  data-testid="pix-confirm-simulated-btn"
+                  onClick={handleSimulatePayment}
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-[#25d366] hover:bg-[#1fb858] text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer shadow"
+                >
+                  <ShieldCheck className="w-4 h-4" /> [DEV] Simular Pagamento
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCheckoutPlan(null);
+                    navigate('/institucional/contato');
+                  }}
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-[#1877f2] hover:bg-[#0f5fc8] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer shadow"
+                >
+                  <ShieldCheck className="w-4 h-4" /> Enviar Comprovante
+                </button>
+              )}
             </div>
           </div>
         </div>

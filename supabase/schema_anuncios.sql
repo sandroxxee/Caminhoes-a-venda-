@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS public.anuncios (
   revenda_id TEXT,
   titulo TEXT NOT NULL,
   perfil TEXT NOT NULL DEFAULT 'caminhoes',
-  categoria TEXT DEFAULT 'Pesados',
+  categoria TEXT DEFAULT 'caminhoes',
   marca TEXT NOT NULL DEFAULT '',
   modelo TEXT NOT NULL DEFAULT '',
   ano_fabricacao INTEGER NOT NULL DEFAULT 2023,
@@ -17,19 +17,21 @@ CREATE TABLE IF NOT EXISTS public.anuncios (
   preco NUMERIC(14, 2) NOT NULL DEFAULT 0,
   preco_fipe NUMERIC(14, 2),
   quilometragem INTEGER NOT NULL DEFAULT 0,
-  combustivel TEXT DEFAULT 'Diesel S10',
-  cambio TEXT DEFAULT 'Automático',
-  tracao TEXT DEFAULT '6x2',
+  combustivel TEXT,
+  cambio TEXT,
+  tracao TEXT,
+  motor TEXT,
   carroceria TEXT,
   cor TEXT,
   cidade TEXT NOT NULL DEFAULT '',
   estado CHAR(2) NOT NULL DEFAULT 'SP',
   descricao TEXT NOT NULL DEFAULT '',
   whatsapp TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pendente',
   status_publicacao TEXT NOT NULL DEFAULT 'pendente'
     CHECK (status_publicacao IN ('rascunho', 'pendente', 'aprovado', 'reprovado', 'arquivado')),
   status_negociacao TEXT NOT NULL DEFAULT 'disponivel'
-    CHECK (status_negociacao IN ('disponivel', 'reservado', 'vendido')),
+    CHECK (status_negociacao IN ('disponivel', 'reservado', 'em_negociacao', 'vendido')),
   motivo_reprovacao TEXT,
   vendido BOOLEAN NOT NULL DEFAULT FALSE,
   reservado BOOLEAN NOT NULL DEFAULT FALSE,
@@ -44,6 +46,20 @@ CREATE TABLE IF NOT EXISTS public.anuncios (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   published_at TIMESTAMPTZ
 );
+
+-- Migrações idempotentes caso public.anuncios já tenha sido criada anteriormente
+ALTER TABLE public.anuncios ADD COLUMN IF NOT EXISTS categoria TEXT DEFAULT 'caminhoes';
+ALTER TABLE public.anuncios ADD COLUMN IF NOT EXISTS motor TEXT;
+ALTER TABLE public.anuncios ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pendente';
+ALTER TABLE public.anuncios ADD COLUMN IF NOT EXISTS imagem_principal TEXT;
+ALTER TABLE public.anuncios ADD COLUMN IF NOT EXISTS galeria_imagens JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE public.anuncios ADD COLUMN IF NOT EXISTS published_at TIMESTAMPTZ;
+ALTER TABLE public.anuncios DROP CONSTRAINT IF EXISTS anuncios_status_publicacao_check;
+ALTER TABLE public.anuncios ADD CONSTRAINT anuncios_status_publicacao_check
+  CHECK (status_publicacao IN ('rascunho', 'pendente', 'aprovado', 'reprovado', 'arquivado'));
+ALTER TABLE public.anuncios DROP CONSTRAINT IF EXISTS anuncios_status_negociacao_check;
+ALTER TABLE public.anuncios ADD CONSTRAINT anuncios_status_negociacao_check
+  CHECK (status_negociacao IN ('disponivel', 'reservado', 'em_negociacao', 'vendido'));
 
 CREATE TABLE IF NOT EXISTS public.anuncio_imagens (
   id TEXT PRIMARY KEY,

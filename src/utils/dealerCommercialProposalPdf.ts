@@ -11,6 +11,7 @@ import {
 import {
   type RgbColor,
   drawPdfIcon,
+  drawPdfIconBadge,
   drawSiteBrandLogo,
   drawSiteHorizonRule,
   registerDatasheetFonts,
@@ -56,6 +57,9 @@ export interface DealerCommercialProposalModel {
   consultantWhatsapp: string;
   consultantEmail: string;
   billingCycle: BillingCycle;
+  extraDiscountPct: number;
+  trialDays: number;
+  proPlanLimit: number;
   customNotes: string;
   activeListingsCount: number;
   activeDealersCount: number;
@@ -92,9 +96,9 @@ export const DEALER_PLATFORM_CAPABILITY_MODULES: DealerCapabilityModule[] = [
     commercialPitch:
       'Elimina 100% do retrabalho da equipe da loja: quando a revenda vende um caminhão e o retira do DMS/XML, o portal marca como VENDIDO automaticamente na próxima sincronização.',
     highlights: [
-      'Status comerciais em 1 clique: Disponível, Reservado, Em Negociação e Vendido',
-      'Selo automático "Abaixo da FIPE" quando o preço anunciado é menor que a referência FIPE',
-      'Baixa automática de veículos ausentes no feed XML da loja sem intervenção manual',
+      'Status em 1 clique: Disponível, Reservado, Negociação e Vendido',
+      'Selo automático "Abaixo da FIPE" sobre a referência atual',
+      'Baixa automática de vendidos ausentes no feed XML da loja',
     ],
   },
   {
@@ -105,11 +109,11 @@ export const DEALER_PLATFORM_CAPABILITY_MODULES: DealerCapabilityModule[] = [
     technicalSummary:
       'Gerador A4 institucional com número de protocolo, qualificação da avaliadora e proponente, vistoria técnica de 7 sistemas, comparativo FIPE, valor por extenso e cálculo automático de Liquidação Forçada / Garantia (70% a 90%).',
     commercialPitch:
-      'Acelera a aprovação de financiamentos (CDC, BNDES Finame, Bancos de Montadoras) e liberação de cartas de consórcio diretamente no balcão da revenda em menos de 2 minutos.',
+      'Acelera a análise documental em financiamentos (CDC, BNDES Finame, Bancos de Montadoras) e cartas de consórcio diretamente no balcão da revenda em poucos minutos.',
     highlights: [
-      'Presets prontos para Banco do Brasil, Bradesco, Itaú, Santander, Sicredi, Sicoob, BNDES e Rodobens',
-      'Preenchimento automático em 1 clique a partir de qualquer caminhão cadastrado no estoque',
-      'Histórico de laudos emitidos com reimpressão e exportação PDF imediata',
+      'Presets para BB, Bradesco, Itaú, Santander, Sicredi, Sicoob, BNDES e Rodobens',
+      'Preenchimento automático em 1 clique direto do estoque',
+      'Histórico de laudos com reimpressão e exportação PDF',
     ],
   },
   {
@@ -122,9 +126,9 @@ export const DEALER_PLATFORM_CAPABILITY_MODULES: DealerCapabilityModule[] = [
     commercialPitch:
       'O vendedor envia uma Ficha Técnica de padrão concessionária no WhatsApp do comprador sem risco de o cliente clicar em um link e cair no anúncio de outra loja concorrente.',
     highlights: [
-      'Zero vazamento de lead: nenhum link externo é impresso na Ficha Técnica PDF',
-      'Catálogo Executivo multipágina com soma de frota para envio a transportadoras e frotistas',
-      'Tipografia customizável (Compacta, Padrão ou Ampliada) com telefone da revenda em destaque',
+      'Zero vazamento de lead: sem links externos na Ficha Técnica PDF',
+      'Catálogo Executivo multipágina com soma de frota para frotistas',
+      'Tipografia ajustável com telefone e WhatsApp da revenda em destaque',
     ],
   },
   {
@@ -135,26 +139,26 @@ export const DEALER_PLATFORM_CAPABILITY_MODULES: DealerCapabilityModule[] = [
     technicalSummary:
       'Emissão instantânea de Recibo de Compra e Venda (Sinal/Arras ou Quitação Total) e Contrato Particular de Veículo Pesado com 7 cláusulas formais (Código Civil arts. 481-502, CTB ATPV-e, ANTT/RNTRC, multas e foro).',
     commercialPitch:
-      'Padroniza a segurança jurídica da revenda no momento do aperto de mão, calculando entrada, saldo parcelado e valores por extenso automaticamente.',
+      'Padroniza a documentação da revenda no fechamento do negócio, calculando entrada, saldo parcelado e valores por extenso automaticamente.',
     highlights: [
-      'Auto-preenchimento completo de Marca, Modelo, Ano, Placa, RENAVAM, Chassi e Quilometragem',
-      'Cálculo automático de entrada + parcelas com valor por extenso em Reais (BRL)',
-      'Blocos de assinatura formal para Vendedor, Comprador e 2 Testemunhas',
+      'Auto-preenchimento de Marca, Modelo, Ano, Placa, RENAVAM, Chassi e KM',
+      'Cálculo automático de entrada + parcelas com valor por extenso em BRL',
+      'Assinaturas formais para Vendedor, Comprador e 2 Testemunhas',
     ],
   },
   {
     id: 'estudio-ia-video',
-    badge: 'MÓDULO 05 • ESTÚDIO CRIATIVO IA & VÍDEO',
-    title: 'Laboratório de Imagens IA, Vídeo Cinema & Kit de Artes (Feed / Stories)',
+    badge: 'MÓDULO 05 • ESTÚDIO CRIATIVO & ARTES',
+    title: 'Laboratório de Artes, Enquadramento & Kit Criativo (Feed / Stories)',
     icon: 'camera',
     technicalSummary:
-      'Estúdio criativo com diagnóstico fotográfico IA, arquétipos editoriais (1:1 Feed, 4:5 Retrato, 9:16 Stories/Reels), gerador de vídeo animado com locução/trilha e extrator automático de anúncios de redes sociais.',
+      'Estúdio criativo com enquadramento editorial (1:1 Feed, 4:5 Retrato, 9:16 Stories/Reels), molduras com preço e contato da revenda, diagnóstico visual de anúncios e extrator de texto para cadastro rápido.',
     commercialPitch:
-      'Transforma fotos simples de pátio em peças publicitárias de agência prontas para Instagram, Facebook e Status do WhatsApp sem custo com designer externo.',
+      'Transforma fotos simples de pátio em peças comerciais padronizadas para Instagram, Facebook e Status do WhatsApp sem depender de designer externo.',
     highlights: [
-      'Comparador Antes/Depois em tempo real com tarja de preço, telefone e logo da revenda',
-      'Exportação de vídeo e criativos otimizados para campanhas de tráfego pago e grupos',
-      'Extrator inteligente que converte textos de posts do Facebook em anúncios estruturados',
+      'Pré-visualização em tempo real com tarja de preço, telefone e logo da loja',
+      'Exportação de criativos prontos nos formatos Feed, Retrato e Stories',
+      'Extrator que converte descrições de anúncios em fichas estruturadas',
     ],
   },
   {
@@ -167,9 +171,9 @@ export const DEALER_PLATFORM_CAPABILITY_MODULES: DealerCapabilityModule[] = [
     commercialPitch:
       'Garante distribuição diária de estoque e organiza leads qualificados de crédito, seguro e vistoria na fila isolada da loja (/painel/mensagens), sem confundir clique com conversão.',
     highlights: [
-      'Captação LGPD no anúncio para pré-análise de financiamento, seguro/rastreador e laudo cautelar',
-      'Fila 1-a-1 com Copy + Link UTM + Imagem pronta para 23 posicionamentos comerciais',
-      'Blindagem VIP nos planos pagos: zero banners de concorrentes dentro da página do seu caminhão',
+      'Captação LGPD para pré-análise de crédito, seguro/rastreador e laudo cautelar',
+      'Fila 1-a-1 com Copy + Link UTM + Arte pronta para 23 posicionamentos',
+      'Blindagem VIP nos planos pagos: zero banners de concorrentes no seu anúncio',
     ],
   },
 ];
@@ -218,7 +222,7 @@ export const DEALER_PLAN_COMPARISON_ROWS: DealerPlanComparisonRow[] = [
     proValue: 'Automático Server-Side (1h / 6h / 24h)',
   },
   {
-    feature: 'Estúdio IA de Artes, Vídeo MP4 & Central Multicanal (23 Posicionamentos)',
+    feature: 'Estúdio de Artes (Feed/Stories) & Central Multicanal (23 Posicionamentos)',
     freeValue: 'Básico',
     vipValue: 'Acesso Completo + Exportação Social',
     proValue: '23 Posicionamentos + Feed Meta AIA + Fila LGPD',
@@ -241,8 +245,8 @@ export function buildDealerCommercialProposalModel(
   const protocolCode = `PROP-B2B-${ymd}-${String(Math.max(1, partners.length)).padStart(2, '0')}`;
 
   const approvedTrucks = trucks.filter((t) => t.status_publicacao === 'aprovado' && !t.vendido);
-  const activeListingsCount = Math.max(approvedTrucks.length, trucks.length, 32);
-  const activeDealersCount = Math.max(partners.length, 6);
+  const activeListingsCount = approvedTrucks.length > 0 ? approvedTrucks.length : trucks.length;
+  const activeDealersCount = partners.length;
 
   const validPrices = trucks.map((t) => Number(t.preco) || 0).filter((p) => p > 50_000);
   const averageTruckPrice =
@@ -271,32 +275,61 @@ export function buildDealerCommercialProposalModel(
       : pricing.totalPayable;
     const annualSavings =
       p.preco > 0
-        ? Math.max(0, Math.round((p.preco * 12 - Math.round(calculatePlanPricing(p.preco, 'anual').effectiveMonthlyPrice * discountFactor * 100) / 100 * 12) * 100) / 100)
+        ? Math.max(
+            0,
+            Math.round(
+              (p.preco * 12 -
+                (Math.round(calculatePlanPricing(p.preco, 'anual').effectiveMonthlyPrice * discountFactor * 100) / 100) *
+                  12) *
+                100
+            ) / 100
+          )
         : 0;
+    const limitLabel = p.limite_anuncios === 1 ? '1 CAMINHÃO' : `ATÉ ${p.limite_anuncios} CAMINHÕES`;
     return {
       id: p.id,
-      nome: p.nome,
+      nome: sanitizePdfText(p.nome) || p.nome,
       recommended: isPro || isVip,
       badge: isPro
         ? trialDays > 0
           ? `RECOMENDADO • ${trialDays} DIAS IMPLANTAÇÃO`
           : 'RECOMENDADO PARA LOJAS & FROTAS'
         : isVip
-          ? 'MAIS POPULAR (ATÉ 5 CAMINHÕES)'
+          ? `MAIS POPULAR (${limitLabel})`
           : 'ENTRADA / TESTE',
       monthlyBasePrice: pricing.monthlyBasePrice,
       effectiveMonthlyPrice,
       totalPayable,
       annualSavings,
-      limiteAnuncios: p.limite_anuncios,
+      limiteAnuncios: Math.max(1, Number(p.limite_anuncios) || 1),
       destaqueAutomatico: p.destaque_automatico,
-      recursos: p.recursos,
+      recursos: p.recursos.map((r) => sanitizePdfText(r)).filter(Boolean),
     };
   });
 
+  const freePlan = normalizedPlans.find((p) => p.monthlyBasePrice === 0) || normalizedPlans[0];
+  const vipPlan =
+    normalizedPlans.find((p) => p.id.includes('destaque')) || normalizedPlans[1];
   const proPlan =
     normalizedPlans.find((p) => p.id.includes('revenda') || p.limiteAnuncios >= 20) ||
     normalizedPlans[normalizedPlans.length - 1];
+
+  const freeLimit = freePlan ? freePlan.limiteAnuncios : 1;
+  const vipLimit = vipPlan ? vipPlan.limiteAnuncios : 5;
+  const proPlanLimit = proPlan ? proPlan.limiteAnuncios : 50;
+
+  const dynamicComparisonRows: DealerPlanComparisonRow[] = DEALER_PLAN_COMPARISON_ROWS.map(
+    (row, idx) =>
+      idx === 0
+        ? {
+            ...row,
+            freeValue: `${freeLimit} ${freeLimit === 1 ? 'anúncio' : 'anúncios'} (30 dias)`,
+            vipValue: `Até ${vipLimit} ${vipLimit === 1 ? 'anúncio' : 'anúncios'} VIP`,
+            proValue: `Até ${proPlanLimit} anúncios simultâneos`,
+          }
+        : row
+  );
+
   const proMonthlyBase = proPlan ? proPlan.monthlyBasePrice : 599.9;
   const proAnnualPricing = calculatePlanPricing(proMonthlyBase, 'anual');
   const proAnnualEffectiveWithExtra =
@@ -315,16 +348,25 @@ export function buildDealerCommercialProposalModel(
     issuedAtIso: now.toISOString(),
     issuedAtFormatted: formatDateBR(now.toISOString()),
     targetDealerName:
-       sanitizePdfText(options.targetDealerName || '') ||
+      sanitizePdfText(options.targetDealerName || '') ||
       'Revenda / Concessionária Parceira de Pesados',
-    targetDealerCityUf: sanitizePdfText(options.targetDealerCityUf || '') || 'Brasil — Cobertura Nacional',
-    consultantName: sanitizePdfText(options.consultantName || '') || 'Diretoria Comercial — Caminhões à Venda',
-    consultantWhatsapp: sanitizePdfText(options.consultantWhatsapp || siteSettings?.phone || 'Canal Comercial Oficial'),
-    consultantEmail: sanitizePdfText(options.consultantEmail || siteSettings?.email || 'comercial@caminhoesavenda.com.br'),
+    targetDealerCityUf:
+      sanitizePdfText(options.targetDealerCityUf || '') || 'Brasil — Cobertura Nacional',
+    consultantName:
+      sanitizePdfText(options.consultantName || '') || 'Diretoria Comercial — Caminhões à Venda',
+    consultantWhatsapp: sanitizePdfText(
+      options.consultantWhatsapp || siteSettings?.phone || 'Canal Comercial Oficial'
+    ),
+    consultantEmail: sanitizePdfText(
+      options.consultantEmail || siteSettings?.email || 'comercial@caminhoesavenda.com.br'
+    ),
     billingCycle,
+    extraDiscountPct,
+    trialDays,
+    proPlanLimit,
     customNotes:
       sanitizePdfText(options.customNotes || '') ||
-      'Proposta comercial contempla ativação imediata da Vitrine Exclusiva da Revenda, importação assistida de estoque via XML, liberação do Emissor de Cartas de Avaliação Bancária e distribuição na Fila Multicanal.',
+      'Proposta comercial contempla ativação assistida da Vitrine Exclusiva da Revenda, importação de estoque via XML, liberação do Emissor de Cartas de Avaliação Bancária e organização na Central Multicanal.',
     activeListingsCount,
     activeDealersCount,
     averageTruckPrice,
@@ -333,7 +375,7 @@ export function buildDealerCommercialProposalModel(
     proPlanAnnualSavings: proAnnualSavingsWithExtra,
     proCostShareOfSingleTruckPercent,
     modules: DEALER_PLATFORM_CAPABILITY_MODULES,
-    comparisonRows: DEALER_PLAN_COMPARISON_ROWS,
+    comparisonRows: dynamicComparisonRows,
     plans: normalizedPlans,
   };
 }
@@ -441,7 +483,8 @@ const WHITE: RgbColor = [255, 255, 255];
 
 function drawPageHeader(
   doc: JsPDFType,
-  fontFamily: string,
+  displayFont: string,
+  bodyFont: string,
   pageNumber: number,
   totalPages: number,
   subtitle: string,
@@ -456,20 +499,21 @@ function drawPageHeader(
 
   drawSiteBrandLogo(doc, margin, 4.5, 16);
 
-  doc.setFont(fontFamily, 'bold');
+  doc.setFont(displayFont, 'bold');
   doc.setFontSize(12.5);
   doc.setTextColor(...WHITE);
   doc.text('CAMINHÕES À VENDA', margin + 19, 11);
 
-  doc.setFont(fontFamily, 'bold');
+  doc.setFont(displayFont, 'bold');
   doc.setFontSize(7.4);
   doc.setTextColor(...GOLD_ACCENT);
   doc.text('DOSSIÊ TÉCNICO & PROPOSTA COMERCIAL B2B PARA REVENDAS', margin + 19, 16.2);
 
-  doc.setFont(fontFamily, 'normal');
+  doc.setFont(bodyFont, 'normal');
   doc.setFontSize(7.2);
   doc.setTextColor(203, 213, 225);
-  doc.text(subtitle, margin + 19, 21.5);
+  const safeSub = doc.splitTextToSize(sanitizePdfText(subtitle), pageW - margin * 2 - 78)[0] || subtitle;
+  doc.text(safeSub, margin + 19, 21.5);
 
   // Protocol + Page Pill on right
   const badgeW = 54;
@@ -479,16 +523,17 @@ function drawPageHeader(
   doc.setLineWidth(0.35);
   doc.roundedRect(badgeX, 5, badgeW, 17.5, 2, 2, 'FD');
 
-  doc.setFont(fontFamily, 'bold');
+  doc.setFont(displayFont, 'bold');
   doc.setFontSize(6.5);
   doc.setTextColor(...GOLD_ACCENT);
   doc.text('PROPOSTA COMERCIAL B2B', badgeX + badgeW / 2, 9.5, { align: 'center' });
 
+  doc.setFont(displayFont, 'bold');
   doc.setFontSize(8.2);
   doc.setTextColor(...WHITE);
   doc.text(protocolCode, badgeX + badgeW / 2, 14.5, { align: 'center' });
 
-  doc.setFont(fontFamily, 'normal');
+  doc.setFont(bodyFont, 'normal');
   doc.setFontSize(6.8);
   doc.setTextColor(...SKY_ACCENT);
   doc.text(`Página ${pageNumber} de ${totalPages}`, badgeX + badgeW / 2, 19.5, { align: 'center' });
@@ -541,7 +586,7 @@ export async function buildDealerCommercialProposalPdfDoc(
 ): Promise<{ doc: JsPDFType; filename: string; model: DealerCommercialProposalModel }> {
   const model = buildDealerCommercialProposalModel(trucks, partners, plans, siteSettings, options);
   const doc = await createA4Pdf();
-  const { bodyFont: fontFamily } = await registerDatasheetFonts(doc, 'site');
+  const { displayFont, bodyFont: fontFamily } = await registerDatasheetFonts(doc, 'site');
   const pageW = doc.internal.pageSize.getWidth();
   const margin = 12;
   const contentW = pageW - margin * 2;
@@ -567,6 +612,7 @@ export async function buildDealerCommercialProposalPdfDoc(
   // =========================================================================
   drawPageHeader(
     doc,
+    displayFont,
     fontFamily,
     1,
     totalPages,
@@ -576,65 +622,64 @@ export async function buildDealerCommercialProposalPdfDoc(
 
   let y = 33;
 
-  // Hero Commercial Banner Card
+  // Hero Commercial Banner Card (clean hairline gold-framed navy surface, zero chunky left stripe)
   const heroH = 44;
   doc.setFillColor(...NAVY_DEEP);
   doc.setDrawColor(...BLUE_PRIMARY);
   doc.setLineWidth(0.45);
   doc.roundedRect(margin, y, contentW, heroH, 3, 3, 'FD');
 
-  // Gold accent bar on left of hero
-  doc.setFillColor(...GOLD_ACCENT);
-  doc.roundedRect(margin, y, 3.2, heroH, 1.5, 1.5, 'F');
-
-  doc.setFont(fontFamily, 'bold');
-  doc.setFontSize(7.5);
+  doc.setFont(displayFont, 'bold');
+  doc.setFontSize(7.4);
   doc.setTextColor(...EMERALD_BRIGHT);
   doc.text(
     'ECOSSISTEMA COMPLETO DE VENDAS, LAUDOS BANCÁRIOS E AUTOMAÇÃO PARA REVENDAS',
-    margin + 7,
+    margin + 6,
     y + 7.5
   );
 
-  doc.setFont(fontFamily, 'bold');
-  doc.setFontSize(14.5);
+  doc.setFont(displayFont, 'bold');
+  doc.setFontSize(14.2);
   doc.setTextColor(...WHITE);
   doc.text(
     'Transforme seu Pátio de Caminhões em uma Máquina',
-    margin + 7,
+    margin + 6,
     y + 15.5
   );
   doc.text(
     'de Fechamento Comercial, Financiamento e Giro Rápido',
-    margin + 7,
+    margin + 6,
     y + 22
   );
 
   doc.setFont(fontFamily, 'normal');
-  doc.setFontSize(8.2);
+  doc.setFontSize(8.1);
   doc.setTextColor(203, 213, 225);
   const heroDesc = doc.splitTextToSize(
     'Mais que um classificado: o Caminhões à Venda entrega à sua loja Vitrine 100% Blindada sem banners de concorrentes, Sincronizador XML com Baixa Automática de Vendidos, Emissor de Carta de Avaliação Bancária (Laudo PDF), Recibos, Contratos, Estúdio Criativo IA e Distribuição Multicanal.',
-    contentW - 14
+    contentW - 12
   );
-  doc.text(heroDesc.slice(0, 3), margin + 7, y + 28.5);
+  doc.text(heroDesc.slice(0, 3), margin + 6, y + 28.5);
 
   // Target Dealer Tag at bottom of hero
   doc.setFillColor(...NAVY_CARD);
-  doc.roundedRect(margin + 7, y + 36.2, contentW - 14, 5.8, 1.2, 1.2, 'F');
-  doc.setFont(fontFamily, 'bold');
+  doc.setDrawColor(30, 58, 138);
+  doc.setLineWidth(0.25);
+  doc.roundedRect(margin + 6, y + 36.2, contentW - 12, 5.8, 1.2, 1.2, 'FD');
+  doc.setFont(displayFont, 'bold');
   doc.setFontSize(7.1);
   doc.setTextColor(...GOLD_ACCENT);
-  doc.text(
-    `PROPOSTA PREPARADA PARA: ${model.targetDealerName.toUpperCase()}  •  ${model.targetDealerCityUf.toUpperCase()}`,
-    margin + 10,
-    y + 40.2
-  );
+  const targetBannerText =
+    doc.splitTextToSize(
+      `PROPOSTA PREPARADA PARA: ${model.targetDealerName.toUpperCase()}  •  ${model.targetDealerCityUf.toUpperCase()}`,
+      contentW - 18
+    )[0] || model.targetDealerName.toUpperCase();
+  doc.text(targetBannerText, margin + 9, y + 40.2);
 
   y += heroH + 5;
 
   // Section: Showcase Visual da Plataforma (3 Image Cards)
-  doc.setFont(fontFamily, 'bold');
+  doc.setFont(displayFont, 'bold');
   doc.setFontSize(9.5);
   doc.setTextColor(...NAVY_DEEP);
   doc.text('1. VITRINE VISUAL & TECNOLOGIA DE PONTA PARA VEÍCULOS PESADOS', margin, y + 3.5);
@@ -670,9 +715,9 @@ export async function buildDealerCommercialProposalPdfDoc(
     {
       photo: photo3,
       tag: 'AUTOMAÇÃO XML & MULTICANAL',
-      title: 'Estoque Sincronizado + Fila 100k+',
+      title: 'Estoque Sincronizado + 23 Canais',
       subtitle:
-        'Importe seu XML com baixa automática de vendidos e divulgue em grupos gigantes, Meta AIA e Telegram sem bloqueios.',
+        'Importe seu XML com baixa automática de vendidos e organize a divulgação em 23 posicionamentos, Meta AIA e Telegram.',
     },
   ];
 
@@ -728,7 +773,7 @@ export async function buildDealerCommercialProposalPdfDoc(
     },
     {
       label: 'CAPACIDADE REVENDA PRO',
-      value: 'Até 50',
+      value: `Até ${model.proPlanLimit}`,
       note: 'Veículos pesados ativos simultâneos',
       color: BLUE_PRIMARY,
     },
@@ -740,8 +785,8 @@ export async function buildDealerCommercialProposalPdfDoc(
     },
     {
       label: 'ECONOMIA NO CICLO ANUAL',
-      value: '20% OFF',
-      note: `Economia de ${formatCurrencyBRL(model.proPlanAnnualSavings)}/ano no PIX`,
+      value: model.extraDiscountPct > 0 ? `20% + ${model.extraDiscountPct}%` : '20% OFF',
+      note: `Economia de ${formatCurrencyBRL(model.proPlanAnnualSavings)}/ano no ciclo anual`,
       color: EMERALD_DARK,
     },
   ];
@@ -773,7 +818,7 @@ export async function buildDealerCommercialProposalPdfDoc(
   y += kpiH + 6;
 
   // Section 3: 4 Pilares de Inteligência Comercial para a Revenda
-  doc.setFont(fontFamily, 'bold');
+  doc.setFont(displayFont, 'bold');
   doc.setFontSize(9.5);
   doc.setTextColor(...NAVY_DEEP);
   doc.text('2. POR QUE AS REVENDAS DE PESADOS MIGRAM PARA O ECOSSISTEMA CAMINHÕES À VENDA', margin, y + 3.5);
@@ -810,8 +855,8 @@ export async function buildDealerCommercialProposalPdfDoc(
     {
       icon: 'mapPin',
       title: '4. Distribuição Multicanal Mesmo sem API da Meta',
-      desc: 'Conta do Facebook com restrição de Business Manager? Use nossa Fila Manual 1-a-1 para grupos de 100k+ seguidores, Feed XML Meta AIA, Bot do Telegram e Estúdio IA.',
-      bullet: 'Resultado: Alcance diário massivo com atribuição UTM real (Visita vs Clique vs Lead).',
+      desc: 'Conta do Facebook com restrição de Business Manager? Use nossa Fila Manual 1-a-1 com copy e link UTM prontos, Feed XML Meta AIA, Bot do Telegram e Estúdio de Artes.',
+      bullet: 'Resultado: Rotina diária organizada com atribuição UTM real (Visita vs Clique vs Lead).',
     },
   ];
 
@@ -857,6 +902,7 @@ export async function buildDealerCommercialProposalPdfDoc(
   doc.addPage();
   drawPageHeader(
     doc,
+    displayFont,
     fontFamily,
     2,
     totalPages,
@@ -866,27 +912,27 @@ export async function buildDealerCommercialProposalPdfDoc(
 
   y = 33;
 
-  doc.setFont(fontFamily, 'bold');
-  doc.setFontSize(10.5);
+  doc.setFont(displayFont, 'bold');
+  doc.setFontSize(10.2);
   doc.setTextColor(...NAVY_DEEP);
   doc.text(
     '3. ARSENAL OPERACIONAL DA REVENDA — 6 MÓDULOS INTEGRADOS EM UM SÓ PAINEL',
     margin,
-    y + 3.5
+    y + 3.2
   );
   doc.setFont(fontFamily, 'normal');
-  doc.setFontSize(7.6);
+  doc.setFontSize(7.4);
   doc.setTextColor(...SLATE_600);
   doc.text(
     'Cada ferramenta foi projetada especificamente para a operação real de compra, avaliação, divulgação e venda de caminhões e carretas.',
     margin,
-    y + 8.2
+    y + 7.6
   );
 
-  y += 11.5;
+  y += 9.8;
 
-  const modBoxH = 36.5;
-  const modGap = 3.2;
+  const modBoxH = 37.8;
+  const modGap = 2.4;
 
   model.modules.forEach((mod) => {
     doc.setFillColor(...WHITE);
@@ -894,62 +940,64 @@ export async function buildDealerCommercialProposalPdfDoc(
     doc.setLineWidth(0.35);
     doc.roundedRect(margin, y, contentW, modBoxH, 2.2, 2.2, 'FD');
 
-    // Left accent strip
-    doc.setFillColor(...NAVY_DEEP);
-    doc.roundedRect(margin, y, 3, modBoxH, 1.2, 1.2, 'F');
-
-    // Icon badge
-    doc.setFillColor(...NAVY_CARD);
-    doc.roundedRect(margin + 5.5, y + 4, 9.5, 9.5, 2, 2, 'F');
-    drawPdfIcon(doc, mod.icon, margin + 7.7, y + 6.2, 5, GOLD_ACCENT);
+    // Crisp framed vector icon badge
+    drawPdfIconBadge(doc, mod.icon, margin + 4, y + 3.2, 8.8, NAVY_CARD, GOLD_ACCENT, 2, [30, 58, 138]);
 
     // Module Badge + Title
-    doc.setFont(fontFamily, 'bold');
-    doc.setFontSize(6.4);
+    doc.setFont(displayFont, 'bold');
+    doc.setFontSize(6.3);
     doc.setTextColor(...BLUE_PRIMARY);
-    doc.text(mod.badge, margin + 17.5, y + 6.3);
+    doc.text(mod.badge, margin + 15.2, y + 5.6);
 
-    doc.setFont(fontFamily, 'bold');
-    doc.setFontSize(9.2);
+    doc.setFont(displayFont, 'bold');
+    doc.setFontSize(8.9);
     doc.setTextColor(...NAVY_DEEP);
-    doc.text(mod.title, margin + 17.5, y + 11.5);
+    const modTitle = doc.splitTextToSize(mod.title, contentW - 20)[0] || mod.title;
+    doc.text(modTitle, margin + 15.2, y + 10.4);
 
     // Two columns inside module card: Technical Capability vs Commercial Gain
-    const innerColW = (contentW - 22) / 2;
-    const leftX = margin + 5.5;
+    const innerColW = (contentW - 18) / 2;
+    const leftX = margin + 4.5;
     const rightX = leftX + innerColW + 5;
 
     doc.setFont(fontFamily, 'bold');
-    doc.setFontSize(6.6);
+    doc.setFontSize(6.4);
     doc.setTextColor(...SLATE_900);
-    doc.text('O QUE O SISTEMA FAZ (TÉCNICO):', leftX, y + 17);
+    doc.text('O QUE O SISTEMA FAZ (TÉCNICO):', leftX, y + 15.1);
 
     doc.setFont(fontFamily, 'normal');
-    doc.setFontSize(6.8);
+    doc.setFontSize(6.6);
     doc.setTextColor(...SLATE_600);
     const techLines = doc.splitTextToSize(mod.technicalSummary, innerColW).slice(0, 3);
-    doc.text(techLines, leftX, y + 20.6);
+    doc.text(techLines, leftX, y + 18.4, { lineHeightFactor: 1.24 });
 
     doc.setFont(fontFamily, 'bold');
-    doc.setFontSize(6.6);
+    doc.setFontSize(6.4);
     doc.setTextColor(...EMERALD_DARK);
-    doc.text('GANHO COMERCIAL PARA A LOJA:', rightX, y + 17);
+    doc.text('GANHO COMERCIAL PARA A LOJA:', rightX, y + 15.1);
 
     doc.setFont(fontFamily, 'normal');
-    doc.setFontSize(6.8);
+    doc.setFontSize(6.6);
     doc.setTextColor(...SLATE_900);
     const pitchLines = doc.splitTextToSize(mod.commercialPitch, innerColW).slice(0, 3);
-    doc.text(pitchLines, rightX, y + 20.6);
+    doc.text(pitchLines, rightX, y + 18.4, { lineHeightFactor: 1.24 });
 
-    // Bottom highlight strip with 3 bullets
+    // Bottom highlight strip with 2 wrapped lines so all 3 highlights remain readable without clipping
+    const stripH = 8.2;
+    const stripY = y + modBoxH - stripH - 1.2;
     doc.setFillColor(...SURFACE_SOFT);
-    doc.roundedRect(margin + 5, y + modBoxH - 6.8, contentW - 8, 5, 1, 1, 'F');
+    doc.roundedRect(margin + 4.5, stripY, contentW - 9, stripH, 1.2, 1.2, 'F');
     doc.setFont(fontFamily, 'bold');
-    doc.setFontSize(6.3);
+    doc.setFontSize(6.1);
     doc.setTextColor(...NAVY_DEEP);
     const bulletJoined = mod.highlights.map((h) => `• ${h}`).join('   ');
-    const clippedBullets = doc.splitTextToSize(bulletJoined, contentW - 12)[0] || bulletJoined;
-    doc.text(clippedBullets, margin + 7, y + modBoxH - 3.3);
+    const wrappedBullets = doc.splitTextToSize(bulletJoined, contentW - 13).slice(0, 2);
+    doc.text(
+      wrappedBullets,
+      margin + 6.5,
+      wrappedBullets.length > 1 ? stripY + 3.4 : stripY + 5.1,
+      { lineHeightFactor: 1.28 }
+    );
 
     y += modBoxH + modGap;
   });
@@ -957,11 +1005,12 @@ export async function buildDealerCommercialProposalPdfDoc(
   drawPageFooter(doc, fontFamily, model, 2, totalPages);
 
   // =========================================================================
-  // PAGE 3: TABELA COMERCIAL DE PLANOS, COMPARATIVO, ROI & ADESÃO PIX/WHATSAPP
+  // PAGE 3: TABELA COMERCIAL DE PLANOS, COMPARATIVO, ROI & ATIVAÇÃO COMERCIAL
   // =========================================================================
   doc.addPage();
   drawPageHeader(
     doc,
+    displayFont,
     fontFamily,
     3,
     totalPages,
@@ -971,25 +1020,25 @@ export async function buildDealerCommercialProposalPdfDoc(
 
   y = 33;
 
-  doc.setFont(fontFamily, 'bold');
-  doc.setFontSize(10.5);
+  doc.setFont(displayFont, 'bold');
+  doc.setFontSize(10.2);
   doc.setTextColor(...NAVY_DEEP);
   doc.text('4. PLANOS COMERCIAIS PARA ANUNCIANTES E REVENDAS DE PESADOS', margin, y + 3.5);
   doc.setFont(fontFamily, 'normal');
-  doc.setFontSize(7.6);
+  doc.setFontSize(7.5);
   doc.setTextColor(...SLATE_600);
-  doc.text(
-    'Ativação instantânea via PIX com 20% de desconto no ciclo anual e blindagem imediata contra anúncios concorrentes.',
-    margin,
-    y + 8.2
-  );
+  const cycleSubtitle =
+    model.billingCycle === 'anual'
+      ? `Condições válidas para ciclo anual (20% OFF${model.extraDiscountPct > 0 ? ` + ${model.extraDiscountPct}% negociado` : ''}) com ativação assistida e blindagem contra concorrentes.`
+      : `Condições válidas para ciclo mensal${model.extraDiscountPct > 0 ? ` (${model.extraDiscountPct}% OFF negociado)` : ''} com ativação assistida e opção de 20% OFF no ciclo anual.`;
+  doc.text(cycleSubtitle, margin, y + 8.2);
 
-  y += 11.5;
+  y += 11;
 
   // 3 Plan Cards Side-by-Side
   const planGap = 4;
   const planW = (contentW - planGap * 2) / 3;
-  const planH = 66;
+  const planH = 68;
 
   model.plans.slice(0, 3).forEach((plano, idx) => {
     const px = margin + idx * (planW + planGap);
@@ -1004,74 +1053,76 @@ export async function buildDealerCommercialProposalPdfDoc(
     // Top ribbon
     doc.setFillColor(...(isPro ? GOLD_ACCENT : isVip ? BLUE_PRIMARY : SURFACE_SOFT));
     doc.roundedRect(px + 3, y + 3, planW - 6, 5.2, 1.2, 1.2, 'F');
-    doc.setFont(fontFamily, 'bold');
-    doc.setFontSize(5.9);
+    doc.setFont(displayFont, 'bold');
+    doc.setFontSize(5.8);
     doc.setTextColor(...(isPro ? NAVY_DEEP : isVip ? WHITE : SLATE_600));
-    doc.text(plano.badge, px + planW / 2, y + 6.6, { align: 'center' });
+    doc.text(plano.badge, px + planW / 2, y + 6.5, { align: 'center' });
 
     // Plan Name
-    doc.setFont(fontFamily, 'bold');
+    doc.setFont(displayFont, 'bold');
     doc.setFontSize(10.2);
     doc.setTextColor(...(isPro ? WHITE : NAVY_DEEP));
-    doc.text(plano.nome, px + 4, y + 14.5);
+    doc.text(plano.nome, px + 4, y + 14.2);
 
-    // Pricing block
+    // Pricing block — faithfully honors model.billingCycle AND extraDiscountPct
     if (plano.monthlyBasePrice === 0) {
-      doc.setFont(fontFamily, 'bold');
+      doc.setFont(displayFont, 'bold');
       doc.setFontSize(13.5);
       doc.setTextColor(...EMERALD_DARK);
-      doc.text('Gratuito', px + 4, y + 22.5);
-      doc.setFont(fontFamily, 'normal');
-      doc.setFontSize(6.8);
-      doc.setTextColor(...SLATE_600);
-      doc.text('Para testar com 1 anúncio ativo', px + 4, y + 27);
-    } else {
-      const annualPricing = calculatePlanPricing(plano.monthlyBasePrice, 'anual');
-      doc.setFont(fontFamily, 'bold');
-      doc.setFontSize(13);
-      doc.setTextColor(...(isPro ? GOLD_ACCENT : NAVY_DEEP));
-      doc.text(
-        `${formatCurrencyBRL(annualPricing.effectiveMonthlyPrice)}/mês`,
-        px + 4,
-        y + 22
-      );
+      doc.text('Gratuito', px + 4, y + 22);
       doc.setFont(fontFamily, 'normal');
       doc.setFontSize(6.6);
-      doc.setTextColor(...(isPro ? SKY_ACCENT : EMERALD_DARK));
+      doc.setTextColor(...SLATE_600);
       doc.text(
-        `No ciclo anual (20% OFF) ou ${formatCurrencyBRL(plano.monthlyBasePrice)} no mensal`,
+        `Para testar com ${plano.limiteAnuncios} ${plano.limiteAnuncios === 1 ? 'anúncio ativo' : 'anúncios ativos'}`,
         px + 4,
-        y + 26.5
+        y + 26.8
       );
+    } else {
+      doc.setFont(displayFont, 'bold');
+      doc.setFontSize(12.8);
+      doc.setTextColor(...(isPro ? GOLD_ACCENT : NAVY_DEEP));
+      doc.text(`${formatCurrencyBRL(plano.effectiveMonthlyPrice)}/mês`, px + 4, y + 21.6);
+
+      doc.setFont(fontFamily, 'normal');
+      doc.setFontSize(6.4);
+      doc.setTextColor(...(isPro ? SKY_ACCENT : EMERALD_DARK));
+      const priceNote =
+        model.billingCycle === 'anual'
+          ? model.extraDiscountPct > 0
+            ? `Ciclo anual (20% + ${model.extraDiscountPct}% OFF) • Total ${formatCurrencyBRL(plano.totalPayable)}/ano`
+            : `Ciclo anual (20% OFF) • Total ${formatCurrencyBRL(plano.totalPayable)}/ano (mensal ${formatCurrencyBRL(plano.monthlyBasePrice)})`
+          : model.extraDiscountPct > 0
+            ? `Ciclo mensal (${model.extraDiscountPct}% OFF negociado • tabela ${formatCurrencyBRL(plano.monthlyBasePrice)}/mês)`
+            : `Ciclo mensal sem fidelidade (20% OFF disponível no plano anual)`;
+      const priceNoteLines = doc.splitTextToSize(priceNote, planW - 8).slice(0, 2);
+      doc.text(priceNoteLines, px + 4, y + 25.8, { lineHeightFactor: 1.22 });
     }
 
     // Divider line
     const dividerColor: RgbColor = isPro ? [30, 58, 138] : SLATE_200;
     doc.setDrawColor(...dividerColor);
     doc.setLineWidth(0.25);
-    doc.line(px + 4, y + 29.5, px + planW - 4, y + 29.5);
+    doc.line(px + 4, y + 32, px + planW - 4, y + 32);
 
-    // Features list
-    let fy = y + 34.5;
+    // Features list with crisp vector check icons (zero broken unicode glyphs)
+    let fy = y + 36.8;
     plano.recursos.slice(0, 5).forEach((rec) => {
-      doc.setFont(fontFamily, 'bold');
-      doc.setFontSize(7);
-      doc.setTextColor(...(isPro ? EMERALD_BRIGHT : EMERALD_DARK));
-      doc.text('✓', px + 4, fy);
+      drawPdfIcon(doc, 'check', px + 3.6, fy - 2.6, 3.1, isPro ? EMERALD_BRIGHT : EMERALD_DARK);
 
       doc.setFont(fontFamily, 'normal');
-      doc.setFontSize(6.8);
+      doc.setFontSize(6.7);
       doc.setTextColor(...(isPro ? WHITE : SLATE_900));
       const line = doc.splitTextToSize(rec, planW - 11)[0] || rec;
       doc.text(line, px + 8, fy);
-      fy += 5.6;
+      fy += 5.7;
     });
   });
 
-  y += planH + 6;
+  y += planH + 5.5;
 
   // Section 5: Comparative Matrix Table
-  doc.setFont(fontFamily, 'bold');
+  doc.setFont(displayFont, 'bold');
   doc.setFontSize(9.5);
   doc.setTextColor(...NAVY_DEEP);
   doc.text('5. MATRIZ COMPARATIVA DE FERRAMENTAS E BENEFÍCIOS POR PLANO', margin, y + 3.5);
@@ -1086,7 +1137,7 @@ export async function buildDealerCommercialProposalPdfDoc(
   // Table header
   doc.setFillColor(...NAVY_DEEP);
   doc.rect(margin, y, contentW, headerH, 'F');
-  doc.setFont(fontFamily, 'bold');
+  doc.setFont(displayFont, 'bold');
   doc.setFontSize(6.8);
   doc.setTextColor(...WHITE);
   doc.text('RECURSO / FERRAMENTA OPERACIONAL', margin + 3, y + 4.7);
@@ -1129,10 +1180,10 @@ export async function buildDealerCommercialProposalPdfDoc(
     y += rowH;
   });
 
-  y += 6;
+  y += 5.5;
 
   // Section 6: ROI & Commercial Activation Box with QR Code
-  const ctaH = 44;
+  const ctaH = 46;
   doc.setFillColor(240, 253, 244);
   doc.setDrawColor(134, 239, 172);
   doc.setLineWidth(0.45);
@@ -1146,29 +1197,30 @@ export async function buildDealerCommercialProposalPdfDoc(
 
   const textAreaW = qrUrl ? contentW - 44 : contentW - 10;
 
-  doc.setFont(fontFamily, 'bold');
+  doc.setFont(displayFont, 'bold');
   doc.setFontSize(8.8);
   doc.setTextColor(...EMERALD_DARK);
   doc.text(
-    '6. INTELIGÊNCIA DE RETORNO (ROI) & ATIVAÇÃO IMEDIATA PARA SUA LOJA',
+    '6. INTELIGÊNCIA DE RETORNO (ROI) & ATIVAÇÃO COMERCIAL PARA SUA LOJA',
     margin + 4.5,
     y + 7
   );
 
   doc.setFont(fontFamily, 'normal');
-  doc.setFontSize(7.3);
+  doc.setFontSize(7.2);
   doc.setTextColor(...SLATE_900);
+  const perVehicleCost = model.proPlanAnnualEffectiveMonthly / Math.max(1, model.proPlanLimit);
   const roiParagraph = doc.splitTextToSize(
-    `No Plano Revenda Pro Anual (${formatCurrencyBRL(model.proPlanAnnualEffectiveMonthly)}/mês para até 50 caminhões), o custo por veículo anunciado é de apenas ${formatCurrencyBRL(model.proPlanAnnualEffectiveMonthly / 50)}/mês — menos de ${model.proCostShareOfSingleTruckPercent}% do valor de um único caminhão. Uma única venda ou um único financiamento aprovado com o Laudo Bancário paga anos de assinatura.`,
+    `No Plano Revenda Pro Anual (${formatCurrencyBRL(model.proPlanAnnualEffectiveMonthly)}/mês para até ${model.proPlanLimit} caminhões), o custo médio por veículo anunciado é de ${formatCurrencyBRL(perVehicleCost)}/mês — menos de ${model.proCostShareOfSingleTruckPercent}% do valor médio de um único caminhão (${formatCurrencyBRL(model.averageTruckPrice)}). Uma única venda fechada pela vitrine cobre com folga o investimento anual.`,
     textAreaW
   );
-  doc.text(roiParagraph.slice(0, 3), margin + 4.5, y + 12.5);
+  doc.text(roiParagraph.slice(0, 3), margin + 4.5, y + 12.2, { lineHeightFactor: 1.28 });
 
   doc.setFont(fontFamily, 'bold');
-  doc.setFontSize(7.1);
+  doc.setFontSize(7);
   doc.setTextColor(...NAVY_DEEP);
   const notesLine = doc.splitTextToSize(`Condição Especial: ${model.customNotes}`, textAreaW).slice(0, 2);
-  doc.text(notesLine, margin + 4.5, y + 25.5);
+  doc.text(notesLine, margin + 4.5, y + 26.2, { lineHeightFactor: 1.25 });
 
   // Contact strip inside box
   doc.setFillColor(...NAVY_DEEP);

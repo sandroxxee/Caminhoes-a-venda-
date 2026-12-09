@@ -30,6 +30,7 @@ export async function requestDevSessionApi(role: UserRole): Promise<AuthApiRespo
   try {
     const resp = await fetch('/api/auth/dev-session', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ role }),
     });
@@ -43,12 +44,39 @@ export async function requestDevSessionApi(role: UserRole): Promise<AuthApiRespo
   }
 }
 
+export async function restoreSessionApi(): Promise<{
+  authenticated: boolean;
+  user?: UserProfile | null;
+  token?: string;
+}> {
+  try {
+    const resp = await fetch('/api/auth/me', {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    if (!resp.ok) return { authenticated: false, user: null };
+    const data = (await resp.json().catch(() => ({}))) as {
+      authenticated?: boolean;
+      user?: UserProfile | null;
+      token?: string;
+    };
+    if (data.authenticated && data.user && data.token) {
+      return { authenticated: true, user: data.user, token: data.token };
+    }
+    return { authenticated: false, user: null };
+  } catch {
+    return { authenticated: false, user: null };
+  }
+}
+
 export async function registerAccountApi(
   payload: RegistrationPayloadInput
 ): Promise<AuthApiResponse> {
   try {
     const resp = await fetch('/api/auth/register', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
@@ -66,6 +94,7 @@ export async function loginAccountApi(email: string, senha: string): Promise<Aut
   try {
     const resp = await fetch('/api/auth/login', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, senha }),
     });
@@ -80,11 +109,11 @@ export async function loginAccountApi(email: string, senha: string): Promise<Aut
 }
 
 export async function logoutAccountApi(authToken: string | null): Promise<void> {
-  if (!authToken) return;
   try {
     await fetch('/api/auth/logout', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${authToken}` },
+      credentials: 'same-origin',
+      ...(authToken ? { headers: { Authorization: `Bearer ${authToken}` } } : {}),
     });
   } catch {
     // Client logout must still clear local state when the server is unreachable.
@@ -101,6 +130,7 @@ export async function updateMyProfileApi(
   try {
     const resp = await fetch('/api/profile/me', {
       method: 'PUT',
+      credentials: 'same-origin',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${authToken}`,

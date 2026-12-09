@@ -1,4 +1,3 @@
-import { createClient } from '@supabase/supabase-js';
 import { isValidSqlIdentifier, validateSupabaseUrl } from './supabaseProfileMapper';
 
 export type SupabaseDiagnosticCategory =
@@ -233,6 +232,7 @@ async function runDirectNodeProbe(tables: readonly string[]): Promise<SupabaseDi
   }
 
   const keyMode: 'service_role' | 'anon' = serviceKey ? 'service_role' : 'anon';
+  const { createClient } = await import('@supabase/supabase-js');
   const client = createClient(urlCheck.url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
