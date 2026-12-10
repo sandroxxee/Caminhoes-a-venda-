@@ -61,6 +61,10 @@ import {
   sanitizeExtractedListingFields,
   parseListingDescription,
 } from './src/utils/listingDescriptionParser';
+import {
+  buildLocalSticker3DPlan,
+  type Sticker3DVehicleContext,
+} from './src/utils/sticker3dPromptEngine';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
   DEFAULT_PROFILE_TABLE_CANDIDATES,
@@ -1045,6 +1049,173 @@ async function startServer() {
       return res.status(500).json({
         error: error?.message || 'Erro ao gerar descrição com Gemini.',
         text: 'Veículo anunciado para consulta direta com o anunciante. Confirme disponibilidade, documentação e condições pessoalmente.',
+      });
+    }
+  });
+
+  // Free-tier Gemini Multimodal 3D Sticker Editor & Master Prompt Generator
+  app.post('/api/gemini/sticker-3d-prompt', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
+    const rawVehicle = (req.body?.vehicle && typeof req.body.vehicle === 'object' ? req.body.vehicle : {}) as Sticker3DVehicleContext;
+    const instruction = typeof req.body?.instruction === 'string' ? req.body.instruction.trim().slice(0, 2000) : '';
+    const imageDataUrl = typeof req.body?.imageDataUrl === 'string' ? req.body.imageDataUrl.trim() : '';
+
+    const localFallback = buildLocalSticker3DPlan(rawVehicle, instruction);
+
+    try {
+      const ai = getAiClient();
+      if (!ai) {
+        return res.json({
+          ...localFallback,
+          model: 'motor-local-contingencia',
+          contingency: true,
+        });
+      }
+
+      const contentParts: any[] = [];
+      if (imageDataUrl && imageDataUrl.startsWith('data:image/')) {
+        const parsedImage = parseValidatedImageDataUrl(imageDataUrl);
+        if (parsedImage.ok && parsedImage.value) {
+          contentParts.push({
+            inlineData: {
+              mimeType: parsedImage.value.mimeType,
+              data: parsedImage.value.base64Data,
+            },
+          });
+        }
+      }
+
+      const promptContext = [
+        `Você é um diretor de arte especialista em pôsteres comerciais 1:1 de caminhões brasileiros no estilo "OPORTUNIDADE EM MÃOS" com adesivos 3D em relevo (die-cut embossed stickers com borda branca de vinil, moldura dourada chanfrada e fundo azul-marinho #0D2242).`,
+        `Dados do caminhão: Marca=${rawVehicle.marca || 'Scania'}, Modelo=${rawVehicle.modelo || rawVehicle.titulo || 'T 113 H 360'}, Ano=${rawVehicle.ano_fabricacao || 1996}/${rawVehicle.ano_modelo || 1996}, Tração=${rawVehicle.tracao || ''}, Preço=${rawVehicle.preco_Formatado || rawVehicle.preco || 'R$ 178.000,00'}, Câmbio=${rawVehicle.cambio || ''}, Descrição=${String(rawVehicle.descricao || '').slice(0, 400)}.`,
+        instruction
+          ? `Pedido do usuário para editar a arte e criar o prompt: "${instruction}"`
+          : `Crie a configuração ideal de adesivos 3D de alta conversão para este caminhão (se uma foto foi anexada, analise a cor, cabine, estado visual e ângulo do caminhão na foto) e gere o Prompt Mestre completo (PT e EN) + guia passo a passo de como fazer.`,
+        `Regras para os textos dos adesivos 3D (curtos, impactantes e em MAIÚSCULAS):`,
+        `- topLine1 (ex: "OPORTUNIDADE"), topLine2 (ex: "EM MÃOS"), topRibbon (ex: "OPORTUNIDADE DE NEGÓCIO")`,
+        `- roundSealTop (ex: "GRUPOS"), roundSealBottom (ex: "ENVIO RÁPIDO")`,
+        `- brandLine (ex: "SCANIA"), modelLine (ex: "T 113 H 360"), modelTag (ex: "BICUDA · CLÁSSICO" ou "6X2 · PRONTO P/ RODAR")`,
+        `- pill1 (ex: "ANO: 1996 / 1996"), pill2 (destaque vermelho, ex: "MECÂNICA OK · TRABALHANDO"), pill3 (ex: "RODOAR · CLIMATIZADOR"), pill4 (ex: "BOM DE PNEUS · PRONTO PARA RODAR")`,
+        `- includePrice (true se deve exibir o valor numérico, false se o usuário pediu sem valor/só sob consulta)`,
+        `- priceLabel (ex: "VALOR:"), priceCustomValue (ex: "R$ 178.000,00"), priceSubline (ex: "OU SOB CONSULTA · ACEITA PROPOSTA"), priceBottomTag (ex: "PRONTA ENTREGA · ENVIO IMEDIATO")`,
+        `- ctaText (ex: "FALE CONOSCO · ENVIAR MENSAGEM")`,
+        `- photoFilterPreset: escolha entre "natural", "vibrant", "warm_sunset" ou "high_contrast".`,
+      ].join('\n');
+
+      contentParts.push({ text: promptContext });
+
+      const { result: response } = await executeWithGeminiPool('Sticker 3D Prompt IA', (client) =>
+        client.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: contentParts,
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                stickers: {
+                  type: Type.OBJECT,
+                  properties: {
+                    topLine1: { type: Type.STRING },
+                    topLine2: { type: Type.STRING },
+                    topRibbon: { type: Type.STRING },
+                    roundSealTop: { type: Type.STRING },
+                    roundSealBottom: { type: Type.STRING },
+                    brandLine: { type: Type.STRING },
+                    modelLine: { type: Type.STRING },
+                    modelTag: { type: Type.STRING },
+                    pill1: { type: Type.STRING },
+                    pill2: { type: Type.STRING },
+                    pill3: { type: Type.STRING },
+                    pill4: { type: Type.STRING },
+                    includePrice: { type: Type.BOOLEAN },
+                    priceLabel: { type: Type.STRING },
+                    priceCustomValue: { type: Type.STRING },
+                    priceSubline: { type: Type.STRING },
+                    priceBottomTag: { type: Type.STRING },
+                    ctaText: { type: Type.STRING },
+                    photoFilterPreset: { type: Type.STRING },
+                  },
+                  required: [
+                    'topLine1',
+                    'topLine2',
+                    'topRibbon',
+                    'roundSealTop',
+                    'roundSealBottom',
+                    'brandLine',
+                    'modelLine',
+                    'modelTag',
+                    'pill1',
+                    'pill2',
+                    'pill3',
+                    'pill4',
+                    'includePrice',
+                    'priceLabel',
+                    'priceCustomValue',
+                    'priceSubline',
+                    'priceBottomTag',
+                    'ctaText',
+                    'photoFilterPreset',
+                  ],
+                },
+                masterPromptPt: { type: Type.STRING },
+                masterPromptEn: { type: Type.STRING },
+                howToGuide: { type: Type.STRING },
+                assistantSummary: { type: Type.STRING },
+              },
+              required: ['stickers', 'masterPromptPt', 'masterPromptEn', 'howToGuide', 'assistantSummary'],
+            },
+          },
+        })
+      );
+
+      const parsed = JSON.parse(response.text || '{}');
+      const s = parsed?.stickers || {};
+      const validFilter = ['natural', 'vibrant', 'warm_sunset', 'high_contrast'].includes(s.photoFilterPreset)
+        ? s.photoFilterPreset
+        : localFallback.stickers.photoFilterPreset;
+
+      return res.json({
+        stickers: {
+          topLine1: String(s.topLine1 || localFallback.stickers.topLine1).toUpperCase(),
+          topLine2: String(s.topLine2 || localFallback.stickers.topLine2).toUpperCase(),
+          topRibbon: String(s.topRibbon || localFallback.stickers.topRibbon).toUpperCase(),
+          roundSealTop: String(s.roundSealTop || localFallback.stickers.roundSealTop).toUpperCase(),
+          roundSealBottom: String(s.roundSealBottom || localFallback.stickers.roundSealBottom).toUpperCase(),
+          brandLine: String(s.brandLine || localFallback.stickers.brandLine).toUpperCase(),
+          modelLine: String(s.modelLine || localFallback.stickers.modelLine).toUpperCase(),
+          modelTag: String(s.modelTag || localFallback.stickers.modelTag).toUpperCase(),
+          pill1: String(s.pill1 || localFallback.stickers.pill1).toUpperCase(),
+          pill2: String(s.pill2 || localFallback.stickers.pill2).toUpperCase(),
+          pill3: String(s.pill3 || localFallback.stickers.pill3).toUpperCase(),
+          pill4: String(s.pill4 || localFallback.stickers.pill4).toUpperCase(),
+          includePrice: typeof s.includePrice === 'boolean' ? s.includePrice : localFallback.stickers.includePrice,
+          priceLabel: String(s.priceLabel || localFallback.stickers.priceLabel).toUpperCase(),
+          priceCustomValue: String(s.priceCustomValue || localFallback.stickers.priceCustomValue),
+          priceSubline: String(s.priceSubline || localFallback.stickers.priceSubline).toUpperCase(),
+          priceBottomTag: String(s.priceBottomTag || localFallback.stickers.priceBottomTag).toUpperCase(),
+          ctaText: String(s.ctaText || localFallback.stickers.ctaText).toUpperCase(),
+          photoFilterPreset: validFilter,
+        },
+        masterPromptPt: String(parsed.masterPromptPt || localFallback.masterPromptPt),
+        masterPromptEn: String(parsed.masterPromptEn || localFallback.masterPromptEn),
+        howToGuide: String(parsed.howToGuide || localFallback.howToGuide),
+        assistantSummary: String(parsed.assistantSummary || localFallback.assistantSummary),
+        model: 'gemini-4-hydrogen',
+        contingency: false,
+      });
+    } catch (error: any) {
+      const isQuota = isGeminiQuotaExhaustedError(error);
+      recordGeminiDiagnostic({
+        err: error,
+        route: '/api/gemini/sticker-3d-prompt',
+        model: 'gemini-4-hydrogen',
+        httpStatus: isQuota ? 429 : 500,
+      });
+      console.warn('[Gemini Sticker 3D Prompt] Usando motor local gratuito:', error?.message || 'quota/fallback');
+      return res.json({
+        ...localFallback,
+        model: 'motor-local-contingencia',
+        contingency: true,
       });
     }
   });

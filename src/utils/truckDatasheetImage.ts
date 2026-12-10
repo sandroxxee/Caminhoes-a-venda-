@@ -1048,6 +1048,17 @@ export async function renderTruckDatasheetCanvas(
       customScaleOverride
     );
   }
+  if (options.layoutStyle === 'oportunidade3d') {
+    const { renderOportunidade3DAdCanvas } = await import('./universalAdPoster');
+    return renderOportunidade3DAdCanvas(
+      truck,
+      siteSettings,
+      options,
+      sizeId,
+      resolutionId,
+      customScaleOverride
+    );
+  }
 
   const model = buildTruckDatasheetModel(truck, siteSettings, options);
   const priceSummary = formatDatasheetPriceSummary(truck);
@@ -1076,7 +1087,9 @@ export async function renderTruckDatasheetCanvas(
       : sizeId === 'feed_4_5'
         ? [1008 / 445, 1.45, 1.45, 1.45, 1.45]
         : sizeId === 'quadrado_1_1'
-          ? [1012 / 405, 1.45, 1.45, 1.45]
+          ? candidateUrls.length <= 1
+            ? [1012 / 438]
+            : [678 / 438, 1.55, 1.55]
           : candidateUrls.length === 1
             ? [1156 / 450]
             : [680 / 450, 232 / 218, 232 / 218, 232 / 218, 232 / 218];
@@ -1439,13 +1452,13 @@ export async function renderTruckDatasheetCanvas(
   else if (sizeId === 'quadrado_1_1') {
     const padX = 34;
     const contentW = W - padX * 2;
-    const headerH = 118;
+    const headerH = 108;
 
     drawModernMasthead(ctx, logoImg, W, headerH, padX, options.customHeaderTitle, 'do Brasil!', fontStack, true);
 
     // Dominant Hero Photo (+ optional 2 side photos if gallery enabled)
-    const photoY = headerH + 16;
-    const photoH = 382;
+    const photoY = headerH + 12;
+    const photoH = 438;
     if (validPhotos.length <= 1) {
       drawPhotoFrame(ctx, validPhotos[0] || null, padX, photoY, contentW, photoH, 20, true, statusTagText, photoCounter, fontStack);
     } else {
@@ -1467,12 +1480,12 @@ export async function renderTruckDatasheetCanvas(
     }
 
     // Realistic 3D Brand Emblem + Clean Model Title + Year & Location
-    let cursorY = photoY + photoH + 18;
-    const badgeR11 = 33;
+    let cursorY = photoY + photoH + 14;
+    const badgeR11 = 31;
     drawTruckBrandEmblemBadge(
       ctx,
       padX + badgeR11,
-      cursorY + 34,
+      cursorY + 32,
       badgeR11,
       smartTitle.brandKey,
       truck.marca || '',
@@ -1483,28 +1496,28 @@ export async function renderTruckDatasheetCanvas(
 
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.font = `800 35px ${fontStack}`;
+    ctx.font = `800 34px ${fontStack}`;
     ctx.fillStyle = '#ffffff';
     ctx.fillText(wrapCanvasText(ctx, vehicleTitleClean, titleW11, 1)[0] || vehicleTitleClean, titleX11, cursorY);
-    cursorY += 42;
+    cursorY += 38;
 
-    ctx.font = `700 22px ${fontStack}`;
+    ctx.font = `700 21px ${fontStack}`;
     ctx.fillStyle = '#fbbf24';
     ctx.fillText(yearLine, titleX11, cursorY);
     const yW = ctx.measureText(`${yearLine}   `).width;
-    ctx.font = `500 19px ${fontStack}`;
+    ctx.font = `500 18px ${fontStack}`;
     ctx.fillStyle = '#cbd5e1';
     ctx.fillText(
       wrapCanvasText(ctx, `·  ${quietMetaLine}`, titleW11 - yW, 1)[0] || quietMetaLine,
       titleX11 + yW,
       cursorY + 2
     );
-    cursorY += 36;
+    cursorY += 32;
 
     // 4 Clean Horizontal Glass Spec Chips in 1 Sleek Row
     const chipGap = 12;
     const chipW = (contentW - chipGap * 3) / 4;
-    const chipH = 74;
+    const chipH = 68;
     model.ofertaSpecItems.slice(0, 4).forEach((item, idx) => {
       drawGlassSpecCard(
         ctx,
@@ -1516,16 +1529,16 @@ export async function renderTruckDatasheetCanvas(
         item.label,
         item.value,
         fontStack,
-        0.84
+        0.82
       );
     });
 
     // Bottom Anchors: Price Card + Green WhatsApp Pill + Footer
-    const footerH = 56;
-    const waH = 104;
-    const waY = H - footerH - waH - 14;
-    const priceH = 122;
-    const priceY = waY - priceH - 12;
+    const footerH = 48;
+    const waH = 96;
+    const waY = H - footerH - waH - 10;
+    const priceH = 110;
+    const priceY = waY - priceH - 10;
 
     drawSapphirePriceCard(
       ctx,

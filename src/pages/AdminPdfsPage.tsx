@@ -37,6 +37,7 @@ type CatalogScope = 'published' | 'featured' | 'all';
 
 interface PdfGeneratorEntry {
   id:
+    | 'oportunidade-3d'
     | 'anuncio-visual-universal'
     | 'ficha-tecnica'
     | 'laudo-inspecao-comercial'
@@ -60,6 +61,19 @@ interface PdfGeneratorEntry {
 }
 
 const PDF_ENTRIES: readonly PdfGeneratorEntry[] = [
+  {
+    id: 'oportunidade-3d',
+    title: 'Arte Oportunidade 3D · Adesivos com Relevo (1:1, 4:5 e 9:16)',
+    category: 'veiculos',
+    categoryLabel: 'Veículos',
+    formatLabel: 'Quadrado 1:1 Grupos · Feed 4:5 · Status 9:16',
+    engineLabel: 'Canvas 3D Relevo HD',
+    description:
+      'Foto do caminhão em tela inteira com telas 3D estilo adesivo com relevo sobrepostas: selo "Oportunidade de Negócio em Mãos", modelo, ano em relevo 3D e opção de mostrar ou ocultar o valor.',
+    requiresTruck: true,
+    icon: Sparkles,
+    primaryLabel: 'Criar Arte Oportunidade 3D',
+  },
   {
     id: 'anuncio-visual-universal',
     title: 'Anúncio Visual Universal (PDF & Imagem)',
@@ -342,6 +356,17 @@ export const AdminPdfsPage: React.FC = () => {
 
   const handlePrimaryAction = (entryId: PdfGeneratorEntry['id']) => {
     switch (entryId) {
+      case 'oportunidade-3d':
+        if (!selectedTruck) {
+          showToast('Cadastre ou importe ao menos um veículo para gerar a arte 3D.', 'error');
+          return;
+        }
+        setDatasheetInitialStyle('oportunidade3d');
+        setDatasheetInitialFormat('image_png');
+        setDatasheetModalTitle('Oportunidade de Negócio em Mãos · Arte 3D com Relevo');
+        setDatasheetModalOpen(true);
+        return;
+
       case 'anuncio-visual-universal':
         if (!selectedTruck) {
           showToast('Cadastre ou importe ao menos um veículo para gerar o anúncio visual.', 'error');

@@ -19,8 +19,15 @@ import {
   Moon,
   Sparkles,
   Phone,
+  Upload,
+  Copy,
+  Wand2,
 } from 'lucide-react';
 import type { PartnerStore, TruckItem, UserProfile } from '../types';
+import {
+  buildLocalSticker3DPlan,
+  type Sticker3DCustomizationPlan,
+} from '../utils/sticker3dPromptEngine';
 import { generateTruckListingPdf } from '../utils/pdfDocuments';
 import { OFFICIAL_BRAND_LOGO_PATH } from '../utils/pdfOfertaTheme';
 import {
@@ -96,15 +103,61 @@ export const TruckDatasheetModal: React.FC<TruckDatasheetModalProps> = ({
     [truck, partnerStore, sellerProfile, siteSettings, defaultSellerName, defaultSellerPhone]
   );
 
+  const [customPhotos, setCustomPhotos] = useState<string[]>([]);
+  const combinedPhotos = useMemo(() => {
+    const merged = [...customPhotos, ...allPhotos];
+    return Array.from(new Set(merged));
+  }, [customPhotos, allPhotos]);
+
   const [selectedPhotos, setSelectedPhotos] = useState<string[]>(() => allPhotos.slice(0, 3));
   const [includeGallery, setIncludeGallery] = useState(true);
   const [includePrice, setIncludePrice] = useState(true);
   const [includeWhatsappQr, setIncludeWhatsappQr] = useState(false);
+  const [includeYearBadge, setIncludeYearBadge] = useState(true);
+  const [includeSpecsBadges, setIncludeSpecsBadges] = useState(true);
+  const [includeOpportunityBadge, setIncludeOpportunityBadge] = useState(true);
+  const [includeRoundSeal, setIncludeRoundSeal] = useState(true);
+
+  // 3D Die-Cut Sticker customization fields
+  const [stickerTopLine1, setStickerTopLine1] = useState('OPORTUNIDADE');
+  const [stickerTopLine2, setStickerTopLine2] = useState('EM MÃOS');
+  const [stickerTopRibbon, setStickerTopRibbon] = useState('OPORTUNIDADE DE NEGÓCIO');
+  const [stickerRoundSealTop, setStickerRoundSealTop] = useState('GRUPOS');
+  const [stickerRoundSealBottom, setStickerRoundSealBottom] = useState('ENVIO RÁPIDO');
+  const [stickerBrandLine, setStickerBrandLine] = useState('');
+  const [stickerModelLine, setStickerModelLine] = useState('');
+  const [stickerModelTag, setStickerModelTag] = useState('');
+  const [stickerPill1, setStickerPill1] = useState('');
+  const [stickerPill2, setStickerPill2] = useState('MECÂNICA OK · TRABALHANDO');
+  const [stickerPill3, setStickerPill3] = useState('RODOAR · CLIMATIZADOR');
+  const [stickerPill4, setStickerPill4] = useState('BOM DE PNEUS · PRONTO PARA RODAR');
+  const [stickerPriceLabel, setStickerPriceLabel] = useState('VALOR:');
+  const [stickerPriceCustomValue, setStickerPriceCustomValue] = useState('');
+  const [stickerPriceSubline, setStickerPriceSubline] = useState('OU SOB CONSULTA · ACEITA PROPOSTA');
+  const [stickerPriceBottomTag, setStickerPriceBottomTag] = useState('PRONTA ENTREGA · ENVIO IMEDIATO');
+  const [stickerCtaText, setStickerCtaText] = useState('FALE CONOSCO · ENVIAR MENSAGEM');
+  const [photoFilterPreset, setPhotoFilterPreset] = useState<
+    'natural' | 'vibrant' | 'warm_sunset' | 'high_contrast'
+  >('vibrant');
+  const [showManualStickerFields, setShowManualStickerFields] = useState(false);
+
+  // Free Gemini AI Prompt & Sticker Assistant state
+  const [aiInstruction, setAiInstruction] = useState('');
+  const [isAiRunning, setIsAiRunning] = useState(false);
+  const [aiResult, setAiResult] = useState<
+    (Sticker3DCustomizationPlan & { model?: string; contingency?: boolean }) | null
+  >(null);
+  const [copiedKey, setCopiedKey] = useState<'pt' | 'en' | 'howto' | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Format & Mobile Size controls
   const [exportFormat, setExportFormat] = useState<DatasheetExportFormat>(initialExportFormat);
   const [imageSizeId, setImageSizeId] = useState<DatasheetImageSizeId>(
-    initialLayoutStyle === 'vitrine' ? 'a4_portrait' : 'stories_9_16'
+    initialLayoutStyle === 'vitrine'
+      ? 'a4_portrait'
+      : initialLayoutStyle === 'oportunidade3d'
+        ? 'quadrado_1_1'
+        : 'stories_9_16'
   );
   const [imageResolutionId, setImageResolutionId] = useState<DatasheetImageResolutionId>('hd');
   const [mobilePane, setMobilePane] = useState<'preview' | 'controls'>('preview');
@@ -160,6 +213,28 @@ export const TruckDatasheetModal: React.FC<TruckDatasheetModalProps> = ({
       includeGallery,
       includePrice,
       includeWhatsappQr,
+      includeYearBadge,
+      includeSpecsBadges,
+      includeOpportunityBadge,
+      includeRoundSeal,
+      stickerTopLine1: stickerTopLine1.trim() || undefined,
+      stickerTopLine2: stickerTopLine2.trim() || undefined,
+      stickerTopRibbon: stickerTopRibbon.trim() || undefined,
+      stickerRoundSealTop: stickerRoundSealTop.trim() || undefined,
+      stickerRoundSealBottom: stickerRoundSealBottom.trim() || undefined,
+      stickerBrandLine: stickerBrandLine.trim() || undefined,
+      stickerModelLine: stickerModelLine.trim() || undefined,
+      stickerModelTag: stickerModelTag.trim() || undefined,
+      stickerPill1: stickerPill1.trim() || undefined,
+      stickerPill2: stickerPill2.trim() || undefined,
+      stickerPill3: stickerPill3.trim() || undefined,
+      stickerPill4: stickerPill4.trim() || undefined,
+      stickerPriceLabel: stickerPriceLabel.trim() || undefined,
+      stickerPriceCustomValue: stickerPriceCustomValue.trim() || undefined,
+      stickerPriceSubline: stickerPriceSubline.trim() || undefined,
+      stickerPriceBottomTag: stickerPriceBottomTag.trim() || undefined,
+      stickerCtaText: stickerCtaText.trim() || undefined,
+      photoFilterPreset,
       sellerName: sellerName.trim() || undefined,
       sellerPhone: sellerPhone.trim() || undefined,
       customHeaderTitle: customHeaderTitle.trim() || undefined,
@@ -179,6 +254,28 @@ export const TruckDatasheetModal: React.FC<TruckDatasheetModalProps> = ({
       includeGallery,
       includePrice,
       includeWhatsappQr,
+      includeYearBadge,
+      includeSpecsBadges,
+      includeOpportunityBadge,
+      includeRoundSeal,
+      stickerTopLine1,
+      stickerTopLine2,
+      stickerTopRibbon,
+      stickerRoundSealTop,
+      stickerRoundSealBottom,
+      stickerBrandLine,
+      stickerModelLine,
+      stickerModelTag,
+      stickerPill1,
+      stickerPill2,
+      stickerPill3,
+      stickerPill4,
+      stickerPriceLabel,
+      stickerPriceCustomValue,
+      stickerPriceSubline,
+      stickerPriceBottomTag,
+      stickerCtaText,
+      photoFilterPreset,
       sellerName,
       sellerPhone,
       customHeaderTitle,
@@ -248,7 +345,9 @@ export const TruckDatasheetModal: React.FC<TruckDatasheetModalProps> = ({
     const base =
       layoutStyle === 'vitrine'
         ? model.filename.replace(/^ficha-tecnica-/, 'anuncio-visual-')
-        : model.filename;
+        : layoutStyle === 'oportunidade3d'
+          ? model.filename.replace(/^ficha-tecnica-/, 'oportunidade-3d-')
+          : model.filename;
     return buildDatasheetAssetFilename(base, exportFormat, imageSizeId);
   }, [model.filename, layoutStyle, exportFormat, imageSizeId]);
 
@@ -315,9 +414,130 @@ export const TruckDatasheetModal: React.FC<TruckDatasheetModalProps> = ({
   };
 
   const applyPhotoCountPreset = (count: number) => {
-    const safeCount = Math.max(1, Math.min(allPhotos.length, count));
-    setSelectedPhotos(allPhotos.slice(0, safeCount));
+    const safeCount = Math.max(1, Math.min(combinedPhotos.length, count));
+    setSelectedPhotos(combinedPhotos.slice(0, safeCount));
     setIncludeGallery(safeCount > 1);
+  };
+
+  const applyStickerPlanToState = (plan: Sticker3DCustomizationPlan) => {
+    const s = plan.stickers;
+    setStickerTopLine1(s.topLine1);
+    setStickerTopLine2(s.topLine2);
+    setStickerTopRibbon(s.topRibbon);
+    setStickerRoundSealTop(s.roundSealTop);
+    setStickerRoundSealBottom(s.roundSealBottom);
+    setStickerBrandLine(s.brandLine);
+    setStickerModelLine(s.modelLine);
+    setStickerModelTag(s.modelTag);
+    setStickerPill1(s.pill1);
+    setStickerPill2(s.pill2);
+    setStickerPill3(s.pill3);
+    setStickerPill4(s.pill4);
+    setIncludePrice(s.includePrice);
+    setStickerPriceLabel(s.priceLabel);
+    setStickerPriceCustomValue(s.priceCustomValue);
+    setStickerPriceSubline(s.priceSubline);
+    setStickerPriceBottomTag(s.priceBottomTag);
+    setStickerCtaText(s.ctaText);
+    setPhotoFilterPreset(s.photoFilterPreset);
+    setIncludeOpportunityBadge(true);
+    setIncludeYearBadge(true);
+    setIncludeSpecsBadges(true);
+    setIncludeRoundSeal(true);
+    if (layoutStyle !== 'oportunidade3d') {
+      setLayoutStyle('oportunidade3d');
+      if (exportFormat === 'pdf_a4') {
+        setExportFormat('image_png');
+      }
+      setImageSizeId('quadrado_1_1');
+      setIncludeGallery(false);
+    }
+  };
+
+  const handleUploadCustomPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (dataUrl) {
+        setCustomPhotos((prev) => [dataUrl, ...prev.filter((item) => item !== dataUrl)]);
+        setSelectedPhotos((prev) => [
+          dataUrl,
+          ...prev.filter((item) => item !== dataUrl).slice(0, maxSelectablePhotos - 1),
+        ]);
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const handleRunGeminiStickerPrompt = async (customInstructionOverride?: string) => {
+    const effectiveInstruction =
+      typeof customInstructionOverride === 'string' ? customInstructionOverride : aiInstruction;
+    setIsAiRunning(true);
+    setErrorMsg(null);
+
+    const vehicleContext = {
+      titulo: customTitle || truck.titulo,
+      marca: truck.marca,
+      modelo: truck.modelo,
+      ano_fabricacao: truck.ano_fabricacao,
+      ano_modelo: truck.ano_modelo,
+      tracao: truck.tracao,
+      preco: truck.preco,
+      preco_Formatado: priceSummary.priceText,
+      km: truck.quilometragem,
+      cambio: truck.cambio,
+      cidade: truck.cidade,
+      estado: truck.estado,
+      descricao: customDescription || truck.descricao,
+    };
+
+    try {
+      const coverUrl = selectedPhotos[0] || combinedPhotos[0] || '';
+      const imageDataUrl = coverUrl.startsWith('data:image/') ? coverUrl : undefined;
+
+      const resp = await fetch('/api/gemini/sticker-3d-prompt', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          vehicle: vehicleContext,
+          instruction: effectiveInstruction,
+          imageDataUrl,
+        }),
+      });
+
+      if (resp.ok) {
+        const data = (await resp.json()) as Sticker3DCustomizationPlan & {
+          model?: string;
+          contingency?: boolean;
+        };
+        applyStickerPlanToState(data);
+        setAiResult(data);
+      } else {
+        const localPlan = buildLocalSticker3DPlan(vehicleContext, effectiveInstruction);
+        applyStickerPlanToState(localPlan);
+        setAiResult({ ...localPlan, model: 'motor-local-contingencia', contingency: true });
+      }
+    } catch {
+      const localPlan = buildLocalSticker3DPlan(vehicleContext, effectiveInstruction);
+      applyStickerPlanToState(localPlan);
+      setAiResult({ ...localPlan, model: 'motor-local-contingencia', contingency: true });
+    } finally {
+      setIsAiRunning(false);
+    }
+  };
+
+  const handleCopyPromptText = async (text: string, key: 'pt' | 'en' | 'howto') => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey(null), 2200);
+    } catch {
+      // Fallback ignored
+    }
   };
 
   const handleResetDefaults = () => {
@@ -330,6 +550,28 @@ export const TruckDatasheetModal: React.FC<TruckDatasheetModalProps> = ({
     setSelectedPhotos(allPhotos.slice(0, 3));
     setIncludeGallery(true);
     setIncludePrice(true);
+    setIncludeYearBadge(true);
+    setIncludeSpecsBadges(true);
+    setIncludeOpportunityBadge(true);
+    setIncludeRoundSeal(true);
+    setStickerTopLine1('OPORTUNIDADE');
+    setStickerTopLine2('EM MÃOS');
+    setStickerTopRibbon('OPORTUNIDADE DE NEGÓCIO');
+    setStickerRoundSealTop('GRUPOS');
+    setStickerRoundSealBottom('ENVIO RÁPIDO');
+    setStickerBrandLine('');
+    setStickerModelLine('');
+    setStickerModelTag('');
+    setStickerPill1('');
+    setStickerPill2('MECÂNICA OK · TRABALHANDO');
+    setStickerPill3('RODOAR · CLIMATIZADOR');
+    setStickerPill4('BOM DE PNEUS · PRONTO PARA RODAR');
+    setStickerPriceLabel('VALOR:');
+    setStickerPriceCustomValue('');
+    setStickerPriceSubline('OU SOB CONSULTA · ACEITA PROPOSTA');
+    setStickerPriceBottomTag('PRONTA ENTREGA · ENVIO IMEDIATO');
+    setStickerCtaText('FALE CONOSCO · ENVIAR MENSAGEM');
+    setPhotoFilterPreset('vibrant');
     setSellerName(resolvedContact.sellerName);
     setSellerPhone(resolvedContact.sellerPhone);
     setCustomHeaderTitle(DEFAULT_HEADER_TITLE);
@@ -502,12 +744,18 @@ export const TruckDatasheetModal: React.FC<TruckDatasheetModalProps> = ({
                   Neutro · Qualquer caminhão
                 </span>
               </div>
-              <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Modelo visual do documento">
+              <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Modelo visual do documento">
                 {(
                   [
-                    { id: 'vitrine', label: 'Anúncio Claro', sub: 'Universal' },
-                    { id: 'oferta', label: 'Mobile Navy', sub: 'Escuro HD' },
-                    { id: 'classico', label: 'Clássico A4', sub: 'Impressão' },
+                    {
+                      id: 'oportunidade3d',
+                      label: 'Oportunidade 3D',
+                      sub: 'Tela Cheia · Adesivo Relevo',
+                      badge: 'NOVO',
+                    },
+                    { id: 'vitrine', label: 'Anúncio Claro', sub: 'Universal · Ficha', badge: null },
+                    { id: 'oferta', label: 'Mobile Navy', sub: 'Escuro HD', badge: null },
+                    { id: 'classico', label: 'Clássico A4', sub: 'Impressão', badge: null },
                   ] as const
                 ).map((item) => {
                   const active = layoutStyle === item.id;
@@ -519,16 +767,29 @@ export const TruckDatasheetModal: React.FC<TruckDatasheetModalProps> = ({
                         setLayoutStyle(item.id);
                         if (item.id === 'classico') {
                           setExportFormat('pdf_a4');
+                        } else if (item.id === 'oportunidade3d') {
+                          if (exportFormat === 'pdf_a4') {
+                            setExportFormat('image_png');
+                          }
+                          setImageSizeId('quadrado_1_1');
+                          setIncludeGallery(false);
                         }
                       }}
                       aria-pressed={active}
-                      className={`min-h-[48px] px-2.5 py-2 rounded-xl border text-center transition cursor-pointer ${
+                      className={`min-h-[50px] px-3 py-2 rounded-xl border text-left transition cursor-pointer relative ${
                         active
-                          ? 'bg-[#0b1f47] border-[#38bdf8] text-white'
+                          ? 'bg-[#0b1f47] border-[#38bdf8] text-white shadow-sm'
                           : 'bg-slate-50 dark:bg-[#060f24] border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-slate-400'
                       }`}
                     >
-                      <div className="text-xs font-bold leading-tight truncate">{item.label}</div>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-xs font-bold leading-tight truncate">{item.label}</span>
+                        {item.badge && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-400 text-[#041029] text-[9px] font-extrabold shrink-0">
+                            {item.badge}
+                          </span>
+                        )}
+                      </div>
                       <div
                         className={`text-[10.5px] mt-0.5 truncate ${
                           active ? 'text-sky-300' : 'text-slate-500 dark:text-slate-400'
@@ -731,27 +992,473 @@ export const TruckDatasheetModal: React.FC<TruckDatasheetModalProps> = ({
             {/* Hairline Divider */}
             <hr className="border-slate-200 dark:border-slate-800" />
 
-            {/* 2. Quick Toggles, WhatsApp & 3-Photo Picker */}
+            {/* 2. Quick Toggles, Price Decision, 3D Stickers & 3-Photo Picker */}
             <section className="space-y-3">
-              <div className="space-y-2">
-                <label className="flex items-center justify-between gap-3 py-1.5 cursor-pointer">
-                  <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-                    Exibir preço e referência FIPE
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={includePrice}
-                    onChange={(e) => setIncludePrice(e.target.checked)}
-                    className="w-4 h-4 accent-[#1877f2] rounded cursor-pointer"
-                  />
-                </label>
+              {/* Explicit Price Visibility Selector ("Escolher se boto o valor") */}
+              <div className="space-y-1.5">
+                <span className={labelCls}>Valor do caminhão na arte</span>
+                <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Exibição do valor na arte">
+                  <button
+                    type="button"
+                    onClick={() => setIncludePrice(true)}
+                    aria-pressed={includePrice}
+                    className={`min-h-[40px] px-2.5 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                      includePrice
+                        ? 'bg-emerald-600 border-emerald-500 text-white'
+                        : 'bg-slate-50 dark:bg-[#060f24] border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    <Check className={`w-3.5 h-3.5 ${includePrice ? 'opacity-100' : 'opacity-0 w-0'}`} />
+                    <span className="truncate">Com Valor ({priceSummary.priceText})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIncludePrice(false)}
+                    aria-pressed={!includePrice}
+                    className={`min-h-[40px] px-2.5 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                      !includePrice
+                        ? 'bg-[#0b1f47] border-[#38bdf8] text-white'
+                        : 'bg-slate-50 dark:bg-[#060f24] border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    <Check className={`w-3.5 h-3.5 ${!includePrice ? 'opacity-100' : 'opacity-0 w-0'}`} />
+                    <span className="truncate">Sem Valor (Sob Consulta)</span>
+                  </button>
+                </div>
+              </div>
 
+              {/* 3D Embossed Sticker Layer & Gemini Free Prompt Assistant when "Oportunidade 3D" is active */}
+              {layoutStyle === 'oportunidade3d' && (
+                <div className="rounded-2xl bg-amber-50/80 dark:bg-[#0c1b3a] border border-amber-300/80 dark:border-sky-500/40 p-3.5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+                      <Wand2 className="w-4 h-4 text-amber-500 shrink-0" />
+                      IA Gemini Grátis · Editar Arte & Criar Prompt 3D
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-extrabold">
+                      API Gratuita
+                    </span>
+                  </div>
+
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Envie qualquer foto, descreva como quer os adesivos 3D ou clique em um comando rápido. A IA atualiza a arte ao vivo e gera o <strong>Prompt Mestre (PT/EN) + Guia Passo a Passo</strong> sem precisar de chave paga.
+                  </p>
+
+                  {/* Custom Image Upload button inside Oportunidade 3D */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleUploadCustomPhoto}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#060f24] hover:border-[#1877f2] border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-white text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer shadow-xs"
+                    >
+                      <Upload className="w-3.5 h-3.5 text-[#1877f2]" />
+                      <span>Carregar Minha Foto para Editar</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const presetInstruction =
+                          'Estilo Scania T 113 H 360 Bicuda Clássico 1996/1996, mecânica ok trabalhando, rodoar climatizador, bom de pneus pronto para rodar, valor R$ 178.000,00 ou sob consulta aceita proposta';
+                        setAiInstruction(presetInstruction);
+                        void handleRunGeminiStickerPrompt(presetInstruction);
+                      }}
+                      className="px-2.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-extrabold inline-flex items-center gap-1 transition cursor-pointer"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Padrão Scania 113H 3D</span>
+                    </button>
+                  </div>
+
+                  {/* Quick 1-click AI Prompt Suggestions */}
+                  <div className="space-y-1.5">
+                    <span className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                      Descreva como quer editar a foto ou criar o prompt:
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        {
+                          label: 'Oportunidade em Mãos + Com Valor',
+                          cmd: 'Coloque Oportunidade em Mãos no topo, mecânica ok trabalhando em vermelho, rodoar climatizador, bom de pneus e mostre o valor em destaque com pronta entrega',
+                        },
+                        {
+                          label: 'Sem Valor (Só Sob Consulta)',
+                          cmd: 'Deixe sem valor numérico, coloque Sob Consulta Aceita Proposta na placa direita e destaque revisado pronto para trabalhar',
+                        },
+                        {
+                          label: 'Abaixo da FIPE · Repasse',
+                          cmd: 'Destaque Oferta Única Abaixo da FIPE Repasse, 100% revisado trabalhando e filtro de cor vibrante',
+                        },
+                        {
+                          label: 'Raridade Clássico Bicuda',
+                          cmd: 'Destaque Raridade em Mãos, etiqueta Bicuda Clássico, mecânica ok trabalhando e luz quente pôr do sol',
+                        },
+                      ].map((chip) => (
+                        <button
+                          key={chip.label}
+                          type="button"
+                          onClick={() => {
+                            setAiInstruction(chip.cmd);
+                            void handleRunGeminiStickerPrompt(chip.cmd);
+                          }}
+                          className="px-2 py-1 rounded-lg bg-white dark:bg-[#060f24] hover:border-amber-400 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-[10.5px] font-bold transition cursor-pointer"
+                        >
+                          {chip.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <textarea
+                      rows={2}
+                      value={aiInstruction}
+                      onChange={(e) => setAiInstruction(e.target.value)}
+                      placeholder="Ex: Coloque Scania T 113 H 360 Bicuda Clássico, ano 1996/1996, mecânica ok trabalhando, valor R$ 178.000,00 e gere o prompt completo..."
+                      className={inputCls}
+                    />
+
+                    <button
+                      type="button"
+                      disabled={isAiRunning}
+                      onClick={() => void handleRunGeminiStickerPrompt()}
+                      className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#1877f2] hover:bg-[#166fe5] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 transition cursor-pointer shadow-sm disabled:opacity-60"
+                    >
+                      {isAiRunning ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Analisando imagem e gerando Prompt + Adesivos 3D...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Wand2 className="w-4 h-4 text-amber-300" />
+                          <span>Aplicar na Arte & Gerar Prompt com IA (Gemini Grátis)</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {/* Generated Master Prompt & How-To Output */}
+                  {aiResult && (
+                    <div className="rounded-xl bg-white dark:bg-[#060f24] border border-slate-200 dark:border-slate-700 p-2.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-extrabold text-emerald-700 dark:text-emerald-400">
+                          {aiResult.assistantSummary}
+                        </span>
+                        <span className="text-[10px] font-semibold text-slate-400">
+                          {aiResult.contingency ? 'Motor Local Instantâneo' : 'Gemini 4 Free'}
+                        </span>
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10.5px] font-bold text-slate-700 dark:text-slate-200">
+                            Prompt Mestre (Português) — pronto para copiar:
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyPromptText(aiResult.masterPromptPt, 'pt')}
+                            className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-[10px] font-bold text-[#1877f2] inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Copy className="w-3 h-3" />
+                            <span>{copiedKey === 'pt' ? 'Copiado!' : 'Copiar PT'}</span>
+                          </button>
+                        </div>
+                        <pre className="text-[10.5px] text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-[#040a18] rounded-lg p-2 whitespace-pre-wrap font-mono max-h-32 overflow-y-auto border border-slate-200/70 dark:border-slate-800">
+                          {aiResult.masterPromptPt}
+                        </pre>
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10.5px] font-bold text-slate-700 dark:text-slate-200">
+                            Master Prompt (English) — Image Generators:
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyPromptText(aiResult.masterPromptEn, 'en')}
+                            className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-[10px] font-bold text-[#1877f2] inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Copy className="w-3 h-3" />
+                            <span>{copiedKey === 'en' ? 'Copiado!' : 'Copiar EN'}</span>
+                          </button>
+                        </div>
+                        <pre className="text-[10.5px] text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-[#040a18] rounded-lg p-2 whitespace-pre-wrap font-mono max-h-28 overflow-y-auto border border-slate-200/70 dark:border-slate-800">
+                          {aiResult.masterPromptEn}
+                        </pre>
+                      </div>
+
+                      <div className="space-y-1">
+                        <span className="block text-[10.5px] font-bold text-slate-700 dark:text-slate-200">
+                          Como Fazer / Guia Passo a Passo:
+                        </span>
+                        <div className="text-[10.5px] text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-[#040a18] rounded-lg p-2 whitespace-pre-line border border-slate-200/70 dark:border-slate-800">
+                          {aiResult.howToGuide}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Photo Filter / Lighting Enhancement Selector */}
+                  <div className="space-y-1">
+                    <span className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                      Realce da Foto de Fundo:
+                    </span>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {(
+                        [
+                          { id: 'vibrant', label: 'Vibrante' },
+                          { id: 'warm_sunset', label: 'Quente 3D' },
+                          { id: 'high_contrast', label: 'Nitidez HD' },
+                          { id: 'natural', label: 'Original' },
+                        ] as const
+                      ).map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => setPhotoFilterPreset(preset.id)}
+                          className={`py-1.5 px-2 rounded-lg text-[10.5px] font-bold border transition cursor-pointer ${
+                            photoFilterPreset === preset.id
+                              ? 'bg-[#0b1f47] border-[#38bdf8] text-white'
+                              : 'bg-white dark:bg-[#060f24] border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Layer Visibility Toggles */}
+                  <div className="grid grid-cols-1 gap-1.5 pt-1">
+                    <label className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer">
+                      <span>Brasão 3D &ldquo;Oportunidade em Mãos&rdquo; no topo</span>
+                      <input
+                        type="checkbox"
+                        checked={includeOpportunityBadge}
+                        onChange={(e) => setIncludeOpportunityBadge(e.target.checked)}
+                        className="w-4 h-4 accent-[#1877f2] rounded cursor-pointer"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer">
+                      <span>Selo Redondo 3D &ldquo;Grupos · Envio Rápido&rdquo;</span>
+                      <input
+                        type="checkbox"
+                        checked={includeRoundSeal}
+                        onChange={(e) => setIncludeRoundSeal(e.target.checked)}
+                        className="w-4 h-4 accent-[#1877f2] rounded cursor-pointer"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer">
+                      <span>Adesivo 3D do Ano ({truck.ano_fabricacao}/{truck.ano_modelo})</span>
+                      <input
+                        type="checkbox"
+                        checked={includeYearBadge}
+                        onChange={(e) => setIncludeYearBadge(e.target.checked)}
+                        className="w-4 h-4 accent-[#1877f2] rounded cursor-pointer"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer">
+                      <span>Adesivos 3D Empilhados (Mecânica, Rodoar, Pneus)</span>
+                      <input
+                        type="checkbox"
+                        checked={includeSpecsBadges}
+                        onChange={(e) => setIncludeSpecsBadges(e.target.checked)}
+                        className="w-4 h-4 accent-[#1877f2] rounded cursor-pointer"
+                      />
+                    </label>
+                  </div>
+
+                  {/* Collapsible Manual Sticker-by-Sticker Editor */}
+                  <div className="pt-1 border-t border-amber-300/60 dark:border-slate-700/70">
+                    <button
+                      type="button"
+                      onClick={() => setShowManualStickerFields((prev) => !prev)}
+                      className="w-full flex items-center justify-between text-xs font-extrabold text-slate-800 dark:text-slate-100 py-1 cursor-pointer"
+                    >
+                      <span>Editar Textos de Cada Adesivo 3D Manualmente</span>
+                      {showManualStickerFields ? (
+                        <ChevronUp className="w-4 h-4 text-slate-500" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4 text-slate-500" />
+                      )}
+                    </button>
+
+                    {showManualStickerFields && (
+                      <div className="space-y-2.5 pt-2">
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className={labelCls}>Brasão Topo · Linha 1 (Ouro)</label>
+                            <input
+                              type="text"
+                              value={stickerTopLine1}
+                              onChange={(e) => setStickerTopLine1(e.target.value)}
+                              placeholder="OPORTUNIDADE"
+                              className={inputCls}
+                            />
+                          </div>
+                          <div>
+                            <label className={labelCls}>Brasão Topo · Linha 2 (Prata)</label>
+                            <input
+                              type="text"
+                              value={stickerTopLine2}
+                              onChange={(e) => setStickerTopLine2(e.target.value)}
+                              placeholder="EM MÃOS"
+                              className={inputCls}
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className={labelCls}>Faixa Dourada do Brasão</label>
+                          <input
+                            type="text"
+                            value={stickerTopRibbon}
+                            onChange={(e) => setStickerTopRibbon(e.target.value)}
+                            placeholder="OPORTUNIDADE DE NEGÓCIO"
+                            className={inputCls}
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2">
+                          <div>
+                            <label className={labelCls}>Placa 3D · Marca</label>
+                            <input
+                              type="text"
+                              value={stickerBrandLine}
+                              onChange={(e) => setStickerBrandLine(e.target.value)}
+                              placeholder={smartBrandPreview.brandDisplayName.toUpperCase()}
+                              className={inputCls}
+                            />
+                          </div>
+                          <div>
+                            <label className={labelCls}>Placa 3D · Modelo</label>
+                            <input
+                              type="text"
+                              value={stickerModelLine}
+                              onChange={(e) => setStickerModelLine(e.target.value)}
+                              placeholder={smartBrandPreview.modelTitle.toUpperCase()}
+                              className={inputCls}
+                            />
+                          </div>
+                          <div>
+                            <label className={labelCls}>Etiqueta Modelo</label>
+                            <input
+                              type="text"
+                              value={stickerModelTag}
+                              onChange={(e) => setStickerModelTag(e.target.value)}
+                              placeholder="BICUDA · CLÁSSICO"
+                              className={inputCls}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div>
+                            <label className={labelCls}>Adesivo 1 (Ano · Medalhão Ouro)</label>
+                            <input
+                              type="text"
+                              value={stickerPill1}
+                              onChange={(e) => setStickerPill1(e.target.value)}
+                              placeholder={`ANO: ${truck.ano_fabricacao} / ${truck.ano_modelo}`}
+                              className={inputCls}
+                            />
+                          </div>
+                          <div>
+                            <label className={labelCls}>Adesivo 2 (Destaque Vermelho)</label>
+                            <input
+                              type="text"
+                              value={stickerPill2}
+                              onChange={(e) => setStickerPill2(e.target.value)}
+                              placeholder="MECÂNICA OK · TRABALHANDO"
+                              className={inputCls}
+                            />
+                          </div>
+                          <div>
+                            <label className={labelCls}>Adesivo 3 (Pílula Branca)</label>
+                            <input
+                              type="text"
+                              value={stickerPill3}
+                              onChange={(e) => setStickerPill3(e.target.value)}
+                              placeholder="RODOAR · CLIMATIZADOR"
+                              className={inputCls}
+                            />
+                          </div>
+                          <div>
+                            <label className={labelCls}>Adesivo 4 (Pílula Branca)</label>
+                            <input
+                              type="text"
+                              value={stickerPill4}
+                              onChange={(e) => setStickerPill4(e.target.value)}
+                              placeholder="BOM DE PNEUS · PRONTO PARA RODAR"
+                              className={inputCls}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div>
+                            <label className={labelCls}>Valor Personalizado (Placa Direita)</label>
+                            <input
+                              type="text"
+                              value={stickerPriceCustomValue}
+                              onChange={(e) => setStickerPriceCustomValue(e.target.value)}
+                              placeholder={priceSummary.priceText}
+                              className={inputCls}
+                            />
+                          </div>
+                          <div>
+                            <label className={labelCls}>Subtítulo do Valor</label>
+                            <input
+                              type="text"
+                              value={stickerPriceSubline}
+                              onChange={(e) => setStickerPriceSubline(e.target.value)}
+                              placeholder="OU SOB CONSULTA · ACEITA PROPOSTA"
+                              className={inputCls}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div>
+                            <label className={labelCls}>Etiqueta Inferior do Valor</label>
+                            <input
+                              type="text"
+                              value={stickerPriceBottomTag}
+                              onChange={(e) => setStickerPriceBottomTag(e.target.value)}
+                              placeholder="PRONTA ENTREGA · ENVIO IMEDIATO"
+                              className={inputCls}
+                            />
+                          </div>
+                          <div>
+                            <label className={labelCls}>Barra WhatsApp Rodapé</label>
+                            <input
+                              type="text"
+                              value={stickerCtaText}
+                              onChange={(e) => setStickerCtaText(e.target.value)}
+                              placeholder="FALE CONOSCO · ENVIAR MENSAGEM"
+                              className={inputCls}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-2">
                 <label className="flex items-center justify-between gap-3 py-1.5 cursor-pointer">
                   <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
                     Mostrar fotos extras no anúncio (
                     {includeGallery && selectedPhotos.length > 1
                       ? `${Math.min(selectedPhotos.length, maxSelectablePhotos)} fotos`
-                      : 'só capa'}
+                      : 'só capa tela cheia'}
                     )
                   </span>
                   <input
@@ -760,8 +1467,8 @@ export const TruckDatasheetModal: React.FC<TruckDatasheetModalProps> = ({
                     onChange={(e) => {
                       const next = e.target.checked;
                       setIncludeGallery(next);
-                      if (next && selectedPhotos.length <= 1 && allPhotos.length >= 2) {
-                        setSelectedPhotos(allPhotos.slice(0, Math.min(3, allPhotos.length)));
+                      if (next && selectedPhotos.length <= 1 && combinedPhotos.length >= 2) {
+                        setSelectedPhotos(combinedPhotos.slice(0, Math.min(3, combinedPhotos.length)));
                       }
                     }}
                     className="w-4 h-4 accent-[#1877f2] rounded cursor-pointer"
@@ -821,7 +1528,7 @@ export const TruckDatasheetModal: React.FC<TruckDatasheetModalProps> = ({
                 </div>
               </div>
 
-              {allPhotos.length > 0 && (
+              {combinedPhotos.length > 0 && (
                 <div className="space-y-2 pt-1">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-bold text-slate-800 dark:text-white inline-flex items-center gap-1.5">
@@ -829,7 +1536,15 @@ export const TruckDatasheetModal: React.FC<TruckDatasheetModalProps> = ({
                       Fotos ({Math.min(selectedPhotos.length, maxSelectablePhotos)}/{maxSelectablePhotos})
                     </span>
                     <div className="flex items-center gap-1.5">
-                      {allPhotos.length >= 2 && (
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="px-2 py-0.5 rounded-lg text-[10.5px] font-bold border border-[#1877f2]/40 bg-[#1877f2]/10 text-[#1877f2] dark:text-sky-300 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Upload className="w-3 h-3" />
+                        <span>+ Foto</span>
+                      </button>
+                      {combinedPhotos.length >= 2 && (
                         <>
                           <button
                             type="button"
@@ -842,7 +1557,7 @@ export const TruckDatasheetModal: React.FC<TruckDatasheetModalProps> = ({
                           >
                             1 foto
                           </button>
-                          {allPhotos.length >= 3 && (
+                          {combinedPhotos.length >= 3 && (
                             <button
                               type="button"
                               onClick={() => applyPhotoCountPreset(3)}
@@ -855,7 +1570,7 @@ export const TruckDatasheetModal: React.FC<TruckDatasheetModalProps> = ({
                               3 fotos
                             </button>
                           )}
-                          {allPhotos.length >= 4 && (
+                          {combinedPhotos.length >= 4 && (
                             <button
                               type="button"
                               onClick={() => applyPhotoCountPreset(maxSelectablePhotos)}
@@ -876,13 +1591,13 @@ export const TruckDatasheetModal: React.FC<TruckDatasheetModalProps> = ({
                     </div>
                   </div>
                   <div className="grid grid-cols-4 gap-2">
-                    {allPhotos.map((url, idx) => {
+                    {combinedPhotos.map((url, idx) => {
                       const activePhotos = selectedPhotos.slice(0, maxSelectablePhotos);
                       const orderIdx = activePhotos.indexOf(url);
                       const isSelected = orderIdx !== -1;
                       return (
                         <button
-                          key={`${url}-${idx}`}
+                          key={`${url.slice(0, 48)}-${idx}`}
                           type="button"
                           onClick={() => togglePhotoSelection(url)}
                           className={`relative aspect-[4/3] rounded-xl overflow-hidden border-2 transition cursor-pointer ${

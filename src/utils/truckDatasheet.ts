@@ -7,7 +7,7 @@ export type DatasheetFontFamily = 'site' | 'helvetica' | 'times' | 'courier';
 export type DatasheetFontScale = 'compacta' | 'padrao' | 'grande';
 export type DatasheetTitleCase = 'normal' | 'maiusculas';
 export type DatasheetThemeMode = 'claro' | 'escuro';
-export type DatasheetLayoutStyle = 'oferta' | 'classico' | 'vitrine';
+export type DatasheetLayoutStyle = 'oferta' | 'classico' | 'vitrine' | 'oportunidade3d';
 
 export type DatasheetIconName =
   | 'truck'
@@ -144,6 +144,36 @@ export interface TruckDatasheetOptions {
   /** Optional 2-line hero highlight ribbon (e.g. "Excelente estado" / "Pronto para trabalhar!"). */
   customHeroHighlightTop?: string;
   customHeroHighlightBottom?: string;
+  /** Controls for "Oportunidade 3D" full-screen embossed sticker layout */
+  includeYearBadge?: boolean;
+  includeSpecsBadges?: boolean;
+  includeOpportunityBadge?: boolean;
+  includeRoundSeal?: boolean;
+  stickerTopLine1?: string;
+  stickerTopLine2?: string;
+  stickerTopRibbon?: string;
+  stickerRoundSealTop?: string;
+  stickerRoundSealBottom?: string;
+  stickerBrandLine?: string;
+  stickerModelLine?: string;
+  stickerModelTag?: string;
+  stickerPill1?: string;
+  stickerPill2?: string;
+  stickerPill3?: string;
+  stickerPill4?: string;
+  stickerPriceLabel?: string;
+  stickerPriceCustomValue?: string;
+  stickerPriceSubline?: string;
+  stickerPriceBottomTag?: string;
+  stickerCtaText?: string;
+  photoFilterPreset?:
+    | 'natural'
+    | 'vibrant'
+    | 'warm_sunset'
+    | 'high_contrast'
+    | 'vivo_3d'
+    | 'sol_estrada'
+    | 'catalogo_hd';
 }
 
 export interface TruckDatasheetModel {
@@ -479,7 +509,9 @@ export function buildTruckDatasheetModel(
       ? 'classico'
       : options.layoutStyle === 'vitrine'
         ? 'vitrine'
-        : 'oferta';
+        : options.layoutStyle === 'oportunidade3d'
+          ? 'oportunidade3d'
+          : 'oferta';
 
   // Neutral brand monogram (works cleanly for any brand without hardcoding manufacturer logos)
   const rawBrand = (truck.marca || '').trim();

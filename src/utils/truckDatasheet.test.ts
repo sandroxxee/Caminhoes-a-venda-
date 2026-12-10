@@ -548,6 +548,66 @@ test('buildTruckDatasheetModel leaves KM blank and never outputs "Zero km / Novo
   assert.ok(!model.quickHighlights.some((s) => /zero km/i.test(s.value)));
 });
 
+test('buildTruckDatasheetModel and buildTruckListingPdfDoc support layoutStyle "oportunidade3d" with optional price/badges', async () => {
+  const model = buildTruckDatasheetModel(
+    sampleTruck,
+    { phone: '(49) 99936-2681', email: 'contato@caminhoesavenda.com' },
+    {
+      layoutStyle: 'oportunidade3d',
+      includePrice: false,
+      includeYearBadge: true,
+      includeSpecsBadges: true,
+      includeOpportunityBadge: true,
+      customHeroHighlightTop: 'Oportunidade de Negócio em Mãos',
+    }
+  );
 
+  assert.equal(model.layoutStyle, 'oportunidade3d');
 
+  const pdfResult = await buildTruckListingPdfDoc(
+    sampleTruck,
+    { phone: '(49) 99936-2681', email: 'contato@caminhoesavenda.com' },
+    {
+      layoutStyle: 'oportunidade3d',
+      includePrice: false,
+    }
+  );
+  assert.equal(pdfResult.pageCount, 1);
+});
+
+test('buildLocalSticker3DPlan parses natural-language commands into 3D sticker fields and PT/EN master prompts', async () => {
+  const { buildLocalSticker3DPlan } = await import('./sticker3dPromptEngine');
+
+  const scaniaPlan = buildLocalSticker3DPlan(
+    {
+      marca: 'Scania',
+      modelo: 'T 113 H 360',
+      ano_fabricacao: 1996,
+      ano_modelo: 1996,
+      preco: 178000,
+    },
+    'Estilo Scania 113H Bicuda Clássico, mecânica ok trabalhando, valor R$ 178.000,00'
+  );
+
+  assert.equal(scaniaPlan.stickers.brandLine, 'SCANIA');
+  assert.equal(scaniaPlan.stickers.modelLine, 'T 113 H 360');
+  assert.equal(scaniaPlan.stickers.modelTag, 'BICUDA · CLÁSSICO');
+  assert.equal(scaniaPlan.stickers.pill1, 'ANO: 1996 / 1996');
+  assert.equal(scaniaPlan.stickers.includePrice, true);
+  assert.ok(scaniaPlan.masterPromptPt.includes('SCANIA T 113 H 360'));
+  assert.ok(scaniaPlan.masterPromptEn.includes('3D die-cut embossed vinyl stickers'));
+  assert.ok(scaniaPlan.howToGuide.includes('Oportunidade 3D'));
+
+  const noPricePlan = buildLocalSticker3DPlan(
+    {
+      marca: 'Volvo',
+      modelo: 'FH 540',
+      ano_fabricacao: 2022,
+      ano_modelo: 2023,
+    },
+    'Deixe sem valor numérico, só sob consulta e luz quente pôr do sol'
+  );
+  assert.equal(noPricePlan.stickers.includePrice, false);
+  assert.equal(noPricePlan.stickers.photoFilterPreset, 'warm_sunset');
+});
 

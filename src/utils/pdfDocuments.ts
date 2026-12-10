@@ -891,15 +891,20 @@ export async function buildTruckListingPdfDoc(
   // Neutral poster layout that adapts cleanly to any truck, tractor, trailer,
   // implement, or heavy machinery configuration.
   // ============================================================================
-  if (model.layoutStyle === 'vitrine') {
-    const vitrineFilename = model.filename.replace(/^ficha-tecnica-/, 'anuncio-visual-');
+  if (model.layoutStyle === 'vitrine' || model.layoutStyle === 'oportunidade3d') {
+    const vitrineFilename = model.filename.replace(
+      /^ficha-tecnica-/,
+      model.layoutStyle === 'oportunidade3d' ? 'oportunidade-3d-' : 'anuncio-visual-'
+    );
 
     if (typeof document !== 'undefined') {
-      const [{ renderUniversalAdCanvas }, { releaseCanvasMemory }] = await Promise.all([
-        import('./universalAdPoster'),
-        import('./memoryOptimization'),
-      ]);
-      const { canvas } = await renderUniversalAdCanvas(
+      const [{ renderUniversalAdCanvas, renderOportunidade3DAdCanvas }, { releaseCanvasMemory }] =
+        await Promise.all([import('./universalAdPoster'), import('./memoryOptimization')]);
+      const renderFn =
+        model.layoutStyle === 'oportunidade3d'
+          ? renderOportunidade3DAdCanvas
+          : renderUniversalAdCanvas;
+      const { canvas } = await renderFn(
         truck,
         siteSettings,
         options,

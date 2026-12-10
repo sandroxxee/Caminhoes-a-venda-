@@ -432,12 +432,10 @@ export async function loadEnhancedOfertaPhotoDataUrl(
           );
           ctx.clip();
 
-          const aspectMismatch = Math.max(
-            srcAspect / targetAspectRatio,
-            targetAspectRatio / srcAspect
-          );
+          const isVerticalPortraitInWideSlot =
+            srcAspect < 0.85 && targetAspectRatio > 1.35;
 
-          if (aspectMismatch > 1.52) {
+          if (isVerticalPortraitInWideSlot) {
             ctx.save();
             try {
               ctx.filter = 'blur(20px) brightness(0.4) saturate(1.15)';
@@ -475,7 +473,7 @@ export async function loadEnhancedOfertaPhotoDataUrl(
               cropX = (srcW - cropW) / 2;
             } else if (srcAspect < targetAspectRatio) {
               cropH = srcW / targetAspectRatio;
-              cropY = (srcH - cropH) * 0.48;
+              cropY = (srcH - cropH) * 0.56;
             }
 
             ctx.save();
