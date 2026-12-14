@@ -32,6 +32,7 @@ export interface TruckEditFormInput {
   whatsapp: string;
   status_negociacao: StatusNegociacao;
   abaixo_fipe: boolean;
+  repasse?: boolean;
   destaque?: boolean;
   verificado?: boolean;
   imagens?: Array<TruckImage | string>;
@@ -377,6 +378,7 @@ export function validateAndNormalizeTruckEdit(
     descricao,
     whatsapp,
     abaixo_fipe: Boolean(input.abaixo_fipe),
+    ...(typeof input.repasse === 'boolean' ? { repasse: input.repasse } : {}),
     ...negotiationState,
   };
 

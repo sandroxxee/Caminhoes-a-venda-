@@ -36,6 +36,10 @@ import {
   Filter,
   HardDrive,
   ImageDown,
+  Lock,
+  Crown,
+  ShieldCheck,
+  RefreshCw,
 } from 'lucide-react';
 import { BrowserCacheCleanupModal } from '../components/BrowserCacheCleanupModal';
 import { TruckPhotoCompressorModal } from '../components/TruckPhotoCompressorModal';
@@ -84,6 +88,8 @@ import {
   countUnreadUserNotifications,
   type UserNotificationItem,
 } from '../utils/userNotifications';
+import { AccountVerificationModal } from '../components/AccountVerificationModal';
+import { getNextRepublishInfo } from '../utils/listingQualityAndDuplicate';
 
 type PanelTabId = 'inicio' | 'ultimos' | 'notificacoes' | 'perfil';
 
@@ -120,8 +126,14 @@ export const PanelPage: React.FC = () => {
     markAllPriceAlertsRead,
     dismissPriceAlert,
     chatMessages,
+    serverNotifications,
+    userAlertPreferences,
+    markServerNotificationRead,
+    markAllServerNotificationsRead,
+    updateUserAlertPreferences,
     siteSettings,
     showToast,
+    applyVerifiedUserProfile,
     updateTruck,
     markReserved,
     markSold,
@@ -132,10 +144,16 @@ export const PanelPage: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<PanelTabId>(() => parsePanelTabFromRoute(activeRoute));
   const [locallyReadNotificationIds, setLocallyReadNotificationIds] = useState<Set<string>>(() => new Set());
+  const [showVerificationModal, setShowVerificationModal] = useState(false);
 
   useEffect(() => {
     setActiveTab(parsePanelTabFromRoute(activeRoute));
-  }, [activeRoute]);
+    const queryStr = activeRoute.includes('?') ? activeRoute.split('?')[1] : '';
+    const wantsVerify = new URLSearchParams(queryStr).get('verificar_cadastro') === '1';
+    if (wantsVerify && currentUser && !currentUser.cadastro_conferido && userRole !== 'admin') {
+      setShowVerificationModal(true);
+    }
+  }, [activeRoute, currentUser, userRole]);
 
   const selectPanelTab = (tab: PanelTabId) => {
     setActiveTab(tab);
@@ -234,9 +252,10 @@ export const PanelPage: React.FC = () => {
         priceAlerts,
         trucks,
         users,
+        serverNotifications,
         locallyReadIds: locallyReadNotificationIds,
       }),
-    [currentUser, chatMessages, priceAlerts, trucks, users, locallyReadNotificationIds]
+    [currentUser, chatMessages, priceAlerts, trucks, users, serverNotifications, locallyReadNotificationIds]
   );
 
   const unreadNotificationsCount = useMemo(
@@ -248,6 +267,9 @@ export const PanelPage: React.FC = () => {
     if (item.priceAlertId) {
       markPriceAlertRead(item.priceAlertId);
     }
+    if (item.serverNotificationId) {
+      void markServerNotificationRead(item.serverNotificationId);
+    }
     setLocallyReadNotificationIds((prev) => {
       const next = new Set(prev);
       next.add(item.id);
@@ -257,6 +279,7 @@ export const PanelPage: React.FC = () => {
 
   const handleMarkAllNotificationsRead = () => {
     markAllPriceAlertsRead();
+    void markAllServerNotificationsRead();
     setLocallyReadNotificationIds(new Set(userNotifications.map((item) => item.id)));
   };
 
@@ -280,6 +303,18 @@ export const PanelPage: React.FC = () => {
 
   const totalViews = myTrucks.reduce((acc, t) => acc + t.views, 0);
   const totalWhatsapp = myTrucks.reduce((acc, t) => acc + t.cliques_whatsapp, 0);
+  const activeMyTrucksCount = useMemo(
+    () =>
+      myTrucks.filter(
+        (t) => !t.vendido && t.status_publicacao !== 'reprovado' && t.status_publicacao !== 'arquivado'
+      ).length,
+    [myTrucks]
+  );
+
+  const openUpgradePrompt = (requiredPlanLabel: string) => {
+    showToast(`Recurso exclusivo do plano ${requiredPlanLabel}. Conheça os planos para liberar.`, 'warning');
+    navigate('/planos');
+  };
 
   const whatsappDirectLink = buildWhatsappLink(currentUser?.whatsapp || currentUser?.telefone);
   const linkedSocialCount = [
@@ -305,13 +340,47 @@ export const PanelPage: React.FC = () => {
             <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
               Olá, {currentUser?.nome || 'Usuário'}
             </h1>
-            {permissions.canAccessAdmin && (
+            {permissions.canAccessAdmin ? (
               <span
                 data-testid="panel-role-badge"
                 className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-lg border ${permissions.badgeClass}`}
               >
                 {permissions.shortLabel}
               </span>
+            ) : (
+              <>
+                <span
+                  data-testid="panel-plan-badge"
+                  className={`inline-flex items-center gap-1 text-[11px] font-extrabold px-2.5 py-0.5 rounded-lg border ${
+                    permissions.planTier === 'revenda'
+                      ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-700 dark:text-emerald-300'
+                      : permissions.planTier === 'destaque'
+                      ? 'bg-amber-500/15 border-amber-400/40 text-amber-700 dark:text-amber-300'
+                      : 'bg-slate-100 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  <Crown className="w-3 h-3" />
+                  <span>{permissions.planLabel}</span>
+                </span>
+                <span
+                  data-testid="panel-listing-quota-badge"
+                  className="inline-flex items-center text-[11px] font-bold px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-[#0b162f] border border-slate-200 dark:border-blue-500/25 text-slate-600 dark:text-slate-300 tabular-nums"
+                >
+                  {activeMyTrucksCount}/{permissions.listingLimit} anúncio(s) ativo(s)
+                </span>
+                {!permissions.canUseMarketingTools && (
+                  <button
+                    type="button"
+                    data-testid="panel-plan-upgrade-btn"
+                    onClick={() => navigate('/planos')}
+                    onPointerEnter={() => prefetch('/planos')}
+                    className="inline-flex items-center gap-1 text-[11px] font-black px-2.5 py-0.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 transition cursor-pointer"
+                  >
+                    <Crown className="w-3 h-3" />
+                    <span>{permissions.hasPaidPlan ? 'Subir para Revenda Pro' : 'Assinar Plano'}</span>
+                  </button>
+                )}
+              </>
             )}
           </div>
           <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 max-w-2xl">
@@ -342,10 +411,18 @@ export const PanelPage: React.FC = () => {
           <button
             type="button"
             data-testid="panel-open-photo-compressor-btn"
-            onClick={() => setShowPhotoCompressorModal(true)}
+            onClick={() =>
+              permissions.canUseBulkTools
+                ? setShowPhotoCompressorModal(true)
+                : openUpgradePrompt('Destaque VIP Ouro')
+            }
             className="btn-ui btn-ui-secondary"
           >
-            <ImageDown className="w-4 h-4 text-[#1d4ed8] dark:text-[#38bdf8]" />
+            {permissions.canUseBulkTools ? (
+              <ImageDown className="w-4 h-4 text-[#1d4ed8] dark:text-[#38bdf8]" />
+            ) : (
+              <Lock className="w-4 h-4 text-amber-600 dark:text-amber-300" />
+            )}
             <span>Compactar Fotos</span>
           </button>
           <button
@@ -360,14 +437,51 @@ export const PanelPage: React.FC = () => {
           <button
             type="button"
             data-testid="panel-btn-extrair-facebook"
-            onClick={() => setShowFacebookExtractorModal(true)}
+            onClick={() =>
+              permissions.canUseBulkTools
+                ? setShowFacebookExtractorModal(true)
+                : openUpgradePrompt('Destaque VIP Ouro')
+            }
             className="btn-ui btn-ui-secondary"
           >
-            <Facebook className="w-4 h-4 text-[#1877f2]" />
+            {permissions.canUseBulkTools ? (
+              <Facebook className="w-4 h-4 text-[#1877f2]" />
+            ) : (
+              <Lock className="w-4 h-4 text-amber-600 dark:text-amber-300" />
+            )}
             <span>Extrair do Facebook</span>
           </button>
         </div>
       </div>
+
+      {/* Post-signup Account Verification Prompt Banner */}
+      {currentUser && !currentUser.cadastro_conferido && userRole !== 'admin' && (
+        <div
+          data-testid="panel-account-verification-banner"
+          className="rounded-2xl border border-emerald-300 dark:border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950/35 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-3">
+            <ShieldCheck className="w-5 h-5 text-emerald-700 dark:text-[#4ade80] shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <div className="text-sm font-black text-emerald-950 dark:text-emerald-100">
+                Complete a conferência da sua conta para ativar o selo Cadastro Conferido
+              </div>
+              <p className="text-xs text-emerald-800 dark:text-emerald-200/90">
+                Responda 5 perguntas rápidas (perfil, CPF/CNPJ, WhatsApp, cidade e procedência) para passar mais segurança aos compradores em todos os seus anúncios.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            data-testid="panel-open-verification-btn"
+            onClick={() => setShowVerificationModal(true)}
+            className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
+          >
+            <ShieldCheck className="w-4 h-4" />
+            <span>Conferir meu cadastro</span>
+          </button>
+        </div>
+      )}
 
       {/* Unified User Panel Navigation Tabs */}
       <nav
@@ -447,6 +561,17 @@ export const PanelPage: React.FC = () => {
 
         <button
           type="button"
+          data-testid="panel-tab-frete"
+          onClick={() => navigate('/frete')}
+          onPointerEnter={() => prefetch('/frete')}
+          className="group px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold border inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition bg-white dark:bg-[#0b162f] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-blue-500/25 hover:border-blue-400/60"
+        >
+          <Calculator className="w-4 h-4 text-[#1877f2] dark:text-[#38bdf8] shrink-0" />
+          <span>Calculadora de Frete</span>
+        </button>
+
+        <button
+          type="button"
           data-testid="panel-tab-perfil"
           onClick={() => selectPanelTab('perfil')}
           className={`group px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold border inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition ${
@@ -472,6 +597,10 @@ export const PanelPage: React.FC = () => {
         <PanelNotificationsTab
           notifications={userNotifications}
           unreadCount={unreadNotificationsCount}
+          userRole={currentUser?.role}
+          alertPreferences={userAlertPreferences}
+          onUpdateAlertPreferences={updateUserAlertPreferences}
+          onNotifyToast={(msg, type) => showToast(msg, type)}
           onMarkOneRead={handleMarkNotificationRead}
           onMarkAllRead={handleMarkAllNotificationsRead}
           onOpenRoute={(route) => navigate(route)}
@@ -604,56 +733,99 @@ export const PanelPage: React.FC = () => {
           permissions.canManageOwnListings ? 'lg:grid-cols-3' : 'lg:grid-cols-4'
         } gap-5`}
       >
-        {(userRole === 'admin' || (permissions.canUseMarketingTools && myTrucks.length > 0)) && (
-          <>
-
-            <button
-              type="button"
-              data-testid="panel-card-laboratorio-ia"
-              onClick={() => navigate('/painel/estudio-ia')}
-              onPointerEnter={() => prefetch('/painel/estudio-ia')}
-              className="btn-modern-cat text-left bg-white dark:bg-[#0b162f] p-5 rounded-3xl border border-amber-300/80 dark:border-amber-400/35 shadow-sm flex items-center justify-between gap-3 group cursor-pointer"
-            >
-              <div className="flex items-center gap-3.5 relative z-10 min-w-0">
-                <div className="icon-3d-stage w-14 h-14 shrink-0">
-                  <Icon3DSparklesAI className="w-12 h-12 lg:w-14 lg:h-14" />
-                </div>
-                <div className="space-y-0.5 min-w-0">
+        {permissions.canPublishListings && (
+          <button
+            type="button"
+            data-testid="panel-card-laboratorio-ia"
+            onClick={() =>
+              permissions.canUseAiImageLab
+                ? navigate('/painel/estudio-ia')
+                : openUpgradePrompt('Destaque VIP Ouro')
+            }
+            onPointerEnter={() => {
+              if (permissions.canUseAiImageLab) prefetch('/painel/estudio-ia');
+            }}
+            className={`btn-modern-cat text-left bg-white dark:bg-[#0b162f] p-5 rounded-3xl border shadow-sm flex items-center justify-between gap-3 group cursor-pointer ${
+              permissions.canUseAiImageLab
+                ? 'border-amber-300/80 dark:border-amber-400/35'
+                : 'border-slate-200 dark:border-slate-700/80 opacity-90'
+            }`}
+          >
+            <div className="flex items-center gap-3.5 relative z-10 min-w-0">
+              <div className="icon-3d-stage w-14 h-14 shrink-0">
+                <Icon3DSparklesAI className="w-12 h-12 lg:w-14 lg:h-14" />
+              </div>
+              <div className="space-y-0.5 min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white text-crisp group-hover:text-amber-700 dark:group-hover:text-[#fde047] transition-colors truncate">
                     Laboratório Visual IA
                   </h3>
-                  <p className="text-xs text-slate-600 dark:text-slate-200 font-medium">
-                    Analisa a foto real, cria 3 versões únicas e edita por chat estilo Gemini
-                  </p>
+                  {!permissions.canUseAiImageLab && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-400/35">
+                      <Lock className="w-2.5 h-2.5" /> Destaque VIP
+                    </span>
+                  )}
                 </div>
+                <p className="text-xs text-slate-600 dark:text-slate-200 font-medium">
+                  {permissions.canUseAiImageLab
+                    ? 'Analisa a foto real, cria 3 versões únicas e edita por chat estilo Gemini'
+                    : 'Assine o plano Destaque VIP Ouro ou Revenda Pro para liberar edição e artes com IA'}
+                </p>
               </div>
+            </div>
+            {permissions.canUseAiImageLab ? (
               <ArrowRight className="w-5 h-5 text-amber-600 dark:text-[#fde047] group-hover:translate-x-1 transition-transform shrink-0 relative z-10" />
-            </button>
-          </>
+            ) : (
+              <Lock className="w-4 h-4 text-amber-600 dark:text-amber-300 shrink-0 relative z-10" />
+            )}
+          </button>
         )}
 
         {permissions.canPublishListings && (
           <button
             type="button"
             data-testid="panel-card-divulgacao-massa"
-            onClick={() => navigate('/painel/divulgacao')}
-            onPointerEnter={() => prefetch('/painel/divulgacao')}
-            className="btn-modern-cat text-left bg-white dark:bg-[#0b162f] p-5 rounded-3xl border border-emerald-200 dark:border-emerald-500/35 shadow-sm flex items-center justify-between gap-3 group cursor-pointer"
+            onClick={() =>
+              permissions.canUseMarketingTools
+                ? navigate('/painel/divulgacao')
+                : openUpgradePrompt('Revenda Pro')
+            }
+            onPointerEnter={() => {
+              if (permissions.canUseMarketingTools) prefetch('/painel/divulgacao');
+            }}
+            className={`btn-modern-cat text-left bg-white dark:bg-[#0b162f] p-5 rounded-3xl border shadow-sm flex items-center justify-between gap-3 group cursor-pointer ${
+              permissions.canUseMarketingTools
+                ? 'border-emerald-200 dark:border-emerald-500/35'
+                : 'border-slate-200 dark:border-slate-700/80 opacity-90'
+            }`}
           >
             <div className="flex items-center gap-3.5 relative z-10 min-w-0">
               <div className="icon-3d-stage w-14 h-14 shrink-0">
                 <Icon3DMegaphone className="w-12 h-12 lg:w-14 lg:h-14" />
               </div>
               <div className="space-y-0.5 min-w-0">
-                <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white text-crisp group-hover:text-emerald-700 dark:group-hover:text-[#4ade80] transition-colors truncate">
-                  Central de Divulgação
-                </h3>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white text-crisp group-hover:text-emerald-700 dark:group-hover:text-[#4ade80] transition-colors truncate">
+                    Central de Divulgação
+                  </h3>
+                  {!permissions.canUseMarketingTools && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-400/35">
+                      <Lock className="w-2.5 h-2.5" /> Revenda Pro
+                    </span>
+                  )}
+                </div>
                 <p className="text-xs text-slate-600 dark:text-slate-200 font-medium">
-                  Seletor multicanal, WhatsApp, E-mail, Redes, CSV e Tráfego Pago IA
+                  {permissions.canUseMarketingTools
+                    ? 'Seletor multicanal, WhatsApp, E-mail, Redes, CSV e Tráfego Pago IA'
+                    : 'Exclusivo do plano Revenda Pro para divulgar estoque em lote nos canais'}
                 </p>
               </div>
             </div>
-            <ArrowRight className="w-5 h-5 text-emerald-600 dark:text-[#4ade80] group-hover:translate-x-1 transition-transform shrink-0 relative z-10" />
+            {permissions.canUseMarketingTools ? (
+              <ArrowRight className="w-5 h-5 text-emerald-600 dark:text-[#4ade80] group-hover:translate-x-1 transition-transform shrink-0 relative z-10" />
+            ) : (
+              <Lock className="w-4 h-4 text-emerald-600 dark:text-emerald-300 shrink-0 relative z-10" />
+            )}
           </button>
         )}
 
@@ -1296,11 +1468,28 @@ export const PanelPage: React.FC = () => {
                           {truck.titulo}
                         </button>
                         <div className="text-xs font-black text-slate-950 dark:text-[#fde047] tabular-nums">
-                          {formatBRL(truck.preco)} ·{' '}
+                          {truck.preco > 0 ? formatBRL(truck.preco) : 'Valor a consultar'} ·{' '}
                           <span className="text-slate-500 dark:text-slate-400 font-semibold">
                             {truck.cidade}/{truck.estado}
                           </span>
                         </div>
+                        {truck.status_publicacao === 'aprovado' && !truck.vendido && (() => {
+                          const cycle = getNextRepublishInfo(truck);
+                          const lastDate = cycle.lastBumpIso
+                            ? new Date(cycle.lastBumpIso).toLocaleDateString('pt-BR')
+                            : null;
+                          return (
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-1.5 pt-0.5">
+                              <RefreshCw className="w-3 h-3 text-[#1877f2] dark:text-[#38bdf8] shrink-0" />
+                              <span>
+                                {lastDate ? `Último topo: ${lastDate}` : 'Ciclo automático de 7 dias'} ·{' '}
+                                {cycle.daysUntilNextBump === 0
+                                  ? 'Próximo topo em breve'
+                                  : `Próximo topo automático em ${cycle.daysUntilNextBump} ${cycle.daysUntilNextBump === 1 ? 'dia' : 'dias'}`}
+                              </span>
+                            </div>
+                          );
+                        })()}
                       </div>
                     </div>
 
@@ -1309,10 +1498,19 @@ export const PanelPage: React.FC = () => {
                       <button
                         type="button"
                         data-testid={`panel-quick-ficha-pdf-${truck.id}`}
-                        onClick={() => setDatasheetTruck(truck)}
+                        onClick={() =>
+                          permissions.canDownloadPdfReports
+                            ? setDatasheetTruck(truck)
+                            : openUpgradePrompt('Destaque VIP Ouro')
+                        }
                         className="px-3 py-2 rounded-xl text-xs font-extrabold bg-indigo-50 dark:bg-indigo-500/20 hover:bg-indigo-100 dark:hover:bg-indigo-500/30 border border-indigo-200 dark:border-indigo-400/40 text-indigo-700 dark:text-indigo-200 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                       >
-                        <FileText className="w-3.5 h-3.5" /> Ficha PDF
+                        {permissions.canDownloadPdfReports ? (
+                          <FileText className="w-3.5 h-3.5" />
+                        ) : (
+                          <Lock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-300" />
+                        )}{' '}
+                        Ficha PDF
                       </button>
 
                       <button
@@ -1321,7 +1519,8 @@ export const PanelPage: React.FC = () => {
                         onClick={() => setEditingTruck(truck)}
                         className="px-3 py-2 rounded-xl text-xs font-bold bg-white dark:bg-[#0b162f] hover:bg-blue-50 dark:hover:bg-blue-600/25 border border-slate-300 dark:border-blue-500/35 text-[#1877f2] dark:text-[#38bdf8] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                       >
-                        <Edit3 className="w-3.5 h-3.5" /> Editar
+                        <Edit3 className="w-3.5 h-3.5" />{' '}
+                        {truck.status_publicacao === 'reprovado' ? 'Corrigir e reenviar' : 'Editar'}
                       </button>
 
                       <button
@@ -1335,7 +1534,7 @@ export const PanelPage: React.FC = () => {
                         }`}
                       >
                         <BookmarkCheck className="w-3.5 h-3.5" />
-                        <span>{truck.reservado ? 'Disponível' : 'Reservado'}</span>
+                        <span>{truck.reservado ? 'Cancelar reserva' : 'Reservado'}</span>
                       </button>
 
                       <button
@@ -1347,7 +1546,7 @@ export const PanelPage: React.FC = () => {
                             : 'bg-emerald-50 dark:bg-[#0b162f] border-emerald-300 dark:border-emerald-500/40 text-emerald-700 dark:text-[#4ade80] hover:bg-emerald-100 dark:hover:bg-emerald-600/15'
                         }`}
                       >
-                        {truck.vendido ? 'Disponível' : 'Vendido'}
+                        {truck.vendido ? 'Reabrir anúncio' : 'Vendido'}
                       </button>
 
                       <button
@@ -1460,7 +1659,7 @@ export const PanelPage: React.FC = () => {
               >
                 {availableToolTrucks.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {t.titulo} ({t.ano_modelo}) · {formatBRL(t.preco)}
+                    {t.titulo} ({t.ano_modelo}) · {t.preco > 0 ? formatBRL(t.preco) : 'Valor a consultar'}
                   </option>
                 ))}
               </select>
@@ -1470,10 +1669,8 @@ export const PanelPage: React.FC = () => {
 
         <div
           className={`grid grid-cols-1 gap-5 ${
-            permissions.canIssueSalesDocuments
+            permissions.canPublishListings
               ? 'md:grid-cols-2 lg:grid-cols-3'
-              : permissions.canPublishListings
-              ? 'md:grid-cols-2'
               : 'md:grid-cols-1 max-w-md'
           }`}
         >
@@ -1481,7 +1678,11 @@ export const PanelPage: React.FC = () => {
             <button
               type="button"
               data-testid="panel-menu-compactar-fotos"
-              onClick={() => setShowPhotoCompressorModal(true)}
+              onClick={() =>
+                permissions.canUseBulkTools
+                  ? setShowPhotoCompressorModal(true)
+                  : openUpgradePrompt('Destaque VIP Ouro')
+              }
               className="btn-modern-cat text-left bg-white dark:bg-[#0b162f] p-5 rounded-3xl border border-slate-200 dark:border-blue-500/35 hover:border-[#1877f2] dark:hover:border-[#60a5fa] shadow-sm flex items-center justify-between gap-3 group cursor-pointer transition-colors"
             >
               <div className="flex items-center gap-3.5 min-w-0">
@@ -1489,22 +1690,37 @@ export const PanelPage: React.FC = () => {
                   <ImageDown className="w-6 h-6 text-[#1877f2] dark:text-[#38bdf8]" />
                 </div>
                 <div className="space-y-0.5 min-w-0">
-                  <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white group-hover:text-[#1877f2] dark:group-hover:text-[#38bdf8] transition-colors truncate">
-                    Redimensionar & Compactar Fotos
-                  </h3>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white group-hover:text-[#1877f2] dark:group-hover:text-[#38bdf8] transition-colors truncate">
+                      Redimensionar & Compactar Fotos
+                    </h3>
+                    {!permissions.canUseBulkTools && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-400/35">
+                        <Lock className="w-2.5 h-2.5" /> Destaque VIP
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs text-slate-600 dark:text-slate-300 font-medium">
                     960px, 1280px ou 1600px HD antes do envio
                   </p>
                 </div>
               </div>
-              <ArrowRight className="w-5 h-5 text-slate-500 dark:text-slate-300 group-hover:text-[#1877f2] dark:group-hover:text-[#38bdf8] group-hover:translate-x-1 transition-transform shrink-0" />
+              {permissions.canUseBulkTools ? (
+                <ArrowRight className="w-5 h-5 text-slate-500 dark:text-slate-300 group-hover:text-[#1877f2] dark:group-hover:text-[#38bdf8] group-hover:translate-x-1 transition-transform shrink-0" />
+              ) : (
+                <Lock className="w-4 h-4 text-amber-600 dark:text-amber-300 shrink-0" />
+              )}
             </button>
           )}
           {permissions.canPublishListings && (
             <button
               type="button"
               data-testid="panel-menu-extrair-facebook"
-              onClick={() => setShowFacebookExtractorModal(true)}
+              onClick={() =>
+                permissions.canUseBulkTools
+                  ? setShowFacebookExtractorModal(true)
+                  : openUpgradePrompt('Destaque VIP Ouro')
+              }
               className="btn-modern-cat text-left bg-white dark:bg-[#0b162f] p-5 rounded-3xl border border-slate-200 dark:border-[#1877f2]/45 hover:border-[#1877f2] dark:hover:border-[#60a5fa] shadow-sm flex items-center justify-between gap-3 group cursor-pointer transition-colors"
             >
               <div className="flex items-center gap-3.5 min-w-0">
@@ -1512,22 +1728,37 @@ export const PanelPage: React.FC = () => {
                   <Facebook className="w-6 h-6 text-[#1877f2] dark:text-[#60a5fa]" />
                 </div>
                 <div className="space-y-0.5 min-w-0">
-                  <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white group-hover:text-[#1877f2] dark:group-hover:text-[#60a5fa] transition-colors truncate">
-                    Extrair do Facebook
-                  </h3>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white group-hover:text-[#1877f2] dark:group-hover:text-[#60a5fa] transition-colors truncate">
+                      Extrair do Facebook
+                    </h3>
+                    {!permissions.canUseBulkTools && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-400/35">
+                        <Lock className="w-2.5 h-2.5" /> Destaque VIP
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs text-slate-600 dark:text-slate-300 font-medium">
                     Link, texto em lote ou print com IA
                   </p>
                 </div>
               </div>
-              <ArrowRight className="w-5 h-5 text-slate-500 dark:text-slate-300 group-hover:text-[#1877f2] dark:group-hover:text-[#60a5fa] group-hover:translate-x-1 transition-transform shrink-0" />
+              {permissions.canUseBulkTools ? (
+                <ArrowRight className="w-5 h-5 text-slate-500 dark:text-slate-300 group-hover:text-[#1877f2] dark:group-hover:text-[#60a5fa] group-hover:translate-x-1 transition-transform shrink-0" />
+              ) : (
+                <Lock className="w-4 h-4 text-amber-600 dark:text-amber-300 shrink-0" />
+              )}
             </button>
           )}
-          {permissions.canIssueSalesDocuments && (
+          {permissions.canPublishListings && (
             <button
               type="button"
               data-testid="panel-menu-ficha-tecnica"
               onClick={() => {
+                if (!permissions.canIssueSalesDocuments) {
+                  openUpgradePrompt('Destaque VIP Ouro');
+                  return;
+                }
                 if (!activeToolTruck) {
                   showToast('Cadastre ou importe um veículo para gerar a Ficha Técnica em PDF.', 'warning');
                   return;
@@ -1541,22 +1772,37 @@ export const PanelPage: React.FC = () => {
                   <FileText className="w-6 h-6 text-indigo-700 dark:text-indigo-300" />
                 </div>
                 <div className="space-y-0.5 min-w-0">
-                  <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white group-hover:text-indigo-700 dark:group-hover:text-indigo-300 transition-colors truncate">
-                    Ficha Técnica (PDF A4)
-                  </h3>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white group-hover:text-indigo-700 dark:group-hover:text-indigo-300 transition-colors truncate">
+                      Ficha Técnica (PDF A4)
+                    </h3>
+                    {!permissions.canIssueSalesDocuments && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-400/35">
+                        <Lock className="w-2.5 h-2.5" /> Destaque VIP
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs text-slate-600 dark:text-slate-300 font-medium">
                     Fotos, fontes personalizáveis e ficha sem link do anúncio
                   </p>
                 </div>
               </div>
-              <ArrowRight className="w-5 h-5 text-slate-500 dark:text-slate-300 group-hover:text-indigo-700 dark:group-hover:text-indigo-300 group-hover:translate-x-1 transition-transform shrink-0" />
+              {permissions.canIssueSalesDocuments ? (
+                <ArrowRight className="w-5 h-5 text-slate-500 dark:text-slate-300 group-hover:text-indigo-700 dark:group-hover:text-indigo-300 group-hover:translate-x-1 transition-transform shrink-0" />
+              ) : (
+                <Lock className="w-4 h-4 text-amber-600 dark:text-amber-300 shrink-0" />
+              )}
             </button>
           )}
-          {permissions.canIssueSalesDocuments && (
+          {permissions.canPublishListings && (
             <button
               type="button"
               data-testid="panel-menu-recibo"
               onClick={() => {
+                if (!permissions.canIssueSalesDocuments) {
+                  openUpgradePrompt('Destaque VIP Ouro');
+                  return;
+                }
                 if (!activeToolTruck) {
                   showToast('Cadastre ou importe um veículo para emitir o recibo.', 'warning');
                   return;
@@ -1570,23 +1816,38 @@ export const PanelPage: React.FC = () => {
                   <FileCheck2 className="w-6 h-6 text-emerald-700 dark:text-[#4ade80]" />
                 </div>
                 <div className="space-y-0.5 min-w-0">
-                  <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white group-hover:text-emerald-700 dark:group-hover:text-[#4ade80] transition-colors truncate">
-                    Recibo de Compra e Venda
-                  </h3>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white group-hover:text-emerald-700 dark:group-hover:text-[#4ade80] transition-colors truncate">
+                      Recibo de Compra e Venda
+                    </h3>
+                    {!permissions.canIssueSalesDocuments && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-400/35">
+                        <Lock className="w-2.5 h-2.5" /> Destaque VIP
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs text-slate-600 dark:text-slate-300 font-medium">
                     Gerar recibo preenchido em PDF
                   </p>
                 </div>
               </div>
-              <ArrowRight className="w-5 h-5 text-slate-500 dark:text-slate-300 group-hover:text-emerald-700 dark:group-hover:text-[#4ade80] group-hover:translate-x-1 transition-transform shrink-0" />
+              {permissions.canIssueSalesDocuments ? (
+                <ArrowRight className="w-5 h-5 text-slate-500 dark:text-slate-300 group-hover:text-emerald-700 dark:group-hover:text-[#4ade80] group-hover:translate-x-1 transition-transform shrink-0" />
+              ) : (
+                <Lock className="w-4 h-4 text-amber-600 dark:text-amber-300 shrink-0" />
+              )}
             </button>
           )}
 
-          {permissions.canIssueSalesDocuments && (
+          {permissions.canPublishListings && (
             <button
               type="button"
               data-testid="panel-menu-contrato"
               onClick={() => {
+                if (!permissions.canIssueSalesDocuments) {
+                  openUpgradePrompt('Destaque VIP Ouro');
+                  return;
+                }
                 if (!activeToolTruck) {
                   showToast('Cadastre ou importe um veículo para emitir o contrato.', 'warning');
                   return;
@@ -1600,15 +1861,26 @@ export const PanelPage: React.FC = () => {
                   <FileSignature className="w-6 h-6 text-amber-600 dark:text-[#facc15]" />
                 </div>
                 <div className="space-y-0.5 min-w-0">
-                  <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white group-hover:text-amber-700 dark:group-hover:text-[#fde047] transition-colors truncate">
-                    Contrato de Compra e Venda
-                  </h3>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white group-hover:text-amber-700 dark:group-hover:text-[#fde047] transition-colors truncate">
+                      Contrato de Compra e Venda
+                    </h3>
+                    {!permissions.canIssueSalesDocuments && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-400/35">
+                        <Lock className="w-2.5 h-2.5" /> Destaque VIP
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs text-slate-600 dark:text-slate-300 font-medium">
                     Contrato formal, salvamento e PDF
                   </p>
                 </div>
               </div>
-              <ArrowRight className="w-5 h-5 text-slate-500 dark:text-slate-300 group-hover:text-amber-700 dark:group-hover:text-[#fde047] group-hover:translate-x-1 transition-transform shrink-0" />
+              {permissions.canIssueSalesDocuments ? (
+                <ArrowRight className="w-5 h-5 text-slate-500 dark:text-slate-300 group-hover:text-amber-700 dark:group-hover:text-[#fde047] group-hover:translate-x-1 transition-transform shrink-0" />
+              ) : (
+                <Lock className="w-4 h-4 text-amber-600 dark:text-amber-300 shrink-0" />
+              )}
             </button>
           )}
 
@@ -1701,8 +1973,33 @@ export const PanelPage: React.FC = () => {
         <EditTruckModal
           truck={editingTruck}
           allowAdminFlags={userRole === 'admin'}
-          onSave={updateTruck}
+          onSave={(id, updates) => {
+            const extra =
+              editingTruck.status_publicacao === 'reprovado'
+                ? ({ resubmit_for_review: true } as Partial<TruckItem>)
+                : {};
+            updateTruck(id, { ...updates, ...extra });
+          }}
           onClose={() => setEditingTruck(null)}
+        />
+      )}
+
+      {showVerificationModal && currentUser && (
+        <AccountVerificationModal
+          user={currentUser}
+          onVerified={(updated) => {
+            applyVerifiedUserProfile(updated);
+            showToast('Cadastro conferido com sucesso! Selo ativado nos seus anúncios.', 'success');
+            if (activeRoute.includes('verificar_cadastro=1')) {
+              navigate('/painel', { skipClickTracking: true });
+            }
+          }}
+          onClose={() => {
+            setShowVerificationModal(false);
+            if (activeRoute.includes('verificar_cadastro=1')) {
+              navigate('/painel', { skipClickTracking: true });
+            }
+          }}
         />
       )}
 

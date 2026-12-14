@@ -43,6 +43,13 @@ export const ADMIN_GROUPS: readonly AdminGroupMeta[] = [
 
 export const ADMIN_ROUTE_SPECS: readonly AdminRouteSpec[] = [
   {
+    path: '/admin/inteligencia',
+    label: 'Central de Inteligência',
+    shortLabel: 'Inteligência',
+    group: 'operacao',
+    description: 'Qualidade, duplicidade, confiança, preços, denúncias, renovação 7d e monitoramento',
+  },
+  {
     path: '/admin/pendentes',
     label: 'Moderação Pendente',
     shortLabel: 'Pendentes',
@@ -55,6 +62,13 @@ export const ADMIN_ROUTE_SPECS: readonly AdminRouteSpec[] = [
     shortLabel: 'Anúncios',
     group: 'operacao',
     description: 'Catálogo completo, destaques, reservas, vendidos e PDFs',
+  },
+  {
+    path: '/admin/denuncias',
+    label: 'Denúncias de Anúncios',
+    shortLabel: 'Denúncias',
+    group: 'operacao',
+    description: 'Fila de denúncias, alertas de golpe e pausa automática',
   },
   {
     path: '/admin/planos',
@@ -96,14 +110,14 @@ export const ADMIN_ROUTE_SPECS: readonly AdminRouteSpec[] = [
     label: 'Divulgação & Tráfego',
     shortLabel: 'Divulgação',
     group: 'marketing',
-    description: 'Meta Ads, YouTube, Google Ads e pacotes prontos para WhatsApp',
+    description: 'Central 23 canais, Tráfego Pago (Meta/Google/YouTube), XML DMS, Telegram e WhatsApp',
   },
   {
     path: '/admin/pdfs',
     label: 'Central de PDFs',
     shortLabel: 'Central PDFs',
     group: 'marketing',
-    description: 'Todos os geradores de ficha, contrato, recibo e catálogo em lote',
+    description: '11 geradores: Ficha, Dossiê IA, Catálogo, Carta, Autorização, Recibo, Contrato e WhatsApp',
   },
   {
     path: '/admin/carta-avaliacao',
@@ -160,7 +174,7 @@ export const ADMIN_ROUTE_SPECS: readonly AdminRouteSpec[] = [
     label: 'Guia de Vídeo Local',
     shortLabel: 'Guia Vídeo',
     group: 'sistema',
-    description: 'Documentação técnica do pipeline local Canvas/FFmpeg sem API paga',
+    description: 'Pipeline local Canvas/FFmpeg (MP4, Facebook e Montador Comercial Google Flow)',
     isTechnical: true,
   },
 ] as const;

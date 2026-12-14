@@ -30,16 +30,20 @@ import {
 import { resolveHeaderIconToSiteIconKey } from '../utils/siteIconEngine';
 import { DynamicSiteIcon } from './Icons3D';
 
-export const BrandTruckGraphic: React.FC<{ className?: string }> = memo(
-  ({ className = 'w-12 h-9' }) => {
+export const BrandTruckGraphic: React.FC<{ className?: string; logoUrl?: string }> = memo(
+  ({ className = 'w-12 h-9', logoUrl }) => {
     const [failed, setFailed] = useState(false);
+    const resolvedSrc = logoUrl && logoUrl.trim() ? logoUrl.trim() : '/assets/brand-logo-3d-sticker-sm.webp';
+    useEffect(() => {
+      setFailed(false);
+    }, [resolvedSrc]);
     if (failed) {
       return <Truck className={`${className} text-[#1d4ed8] dark:text-[#38bdf8]`} strokeWidth={2} />;
     }
     return (
       <img
-        src="/assets/brand-logo-3d-sticker-sm.webp"
-        alt="Caminhões à Venda"
+        src={resolvedSrc}
+        alt="Logo do Portal"
         referrerPolicy="no-referrer"
         onError={() => setFailed(true)}
         className={`${className} object-contain select-none`}
@@ -82,6 +86,7 @@ export const Header: React.FC = memo(() => {
     trucks,
     chatMessages,
     priceAlerts,
+    serverNotifications,
     unreadPriceAlertsCount,
     navigate,
     currentRouteLabel,
@@ -111,9 +116,10 @@ export const Header: React.FC = memo(() => {
       priceAlerts,
       trucks,
       users,
+      serverNotifications,
     });
     return countUnreadUserNotifications(list);
-  }, [currentUser, chatMessages, priceAlerts, trucks, users]);
+  }, [currentUser, chatMessages, priceAlerts, trucks, users, serverNotifications]);
 
   const navInput = useMemo(
     () => ({
@@ -140,8 +146,27 @@ export const Header: React.FC = memo(() => {
     ]
   );
 
-  const desktopItems = useMemo(() => resolveDesktopHeaderItems(navInput), [navInput]);
-  const mobileItems = useMemo(() => resolveMobileDrawerItems(navInput), [navInput]);
+  const launchMods = siteSettings.launchModules;
+  const filterLaunchItem = useCallback(
+    (item: { iconKey: HeaderIconKey }) => {
+      if (!launchMods) return true;
+      if (item.iconKey === 'freight' && !launchMods.showFreightNav) return false;
+      if (item.iconKey === 'store' && !launchMods.showPartnersNav) return false;
+      if (item.iconKey === 'plans' && !launchMods.showPlansNav) return false;
+      if (item.iconKey === 'map' && !launchMods.showMapNav) return false;
+      return true;
+    },
+    [launchMods]
+  );
+
+  const desktopItems = useMemo(
+    () => resolveDesktopHeaderItems(navInput).filter(filterLaunchItem),
+    [navInput, filterLaunchItem]
+  );
+  const mobileItems = useMemo(
+    () => resolveMobileDrawerItems(navInput).filter(filterLaunchItem),
+    [navInput, filterLaunchItem]
+  );
   const compactCtaLabel = useMemo(
     () =>
       getCompactCtaLabel(
@@ -246,14 +271,19 @@ export const Header: React.FC = memo(() => {
           aria-label="Caminhões à Venda — Ir para o início"
           className="flex items-center gap-2 text-left group min-w-0 shrink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1d4ed8] rounded-xl cursor-pointer"
         >
-          <BrandTruckGraphic className="w-10 h-8 sm:w-12 sm:h-9 shrink-0 transition-transform duration-150 group-hover:scale-105" />
+          <BrandTruckGraphic
+            className="w-10 h-8 sm:w-12 sm:h-9 shrink-0 transition-transform duration-150 group-hover:scale-105"
+            logoUrl={siteSettings.brandLogoUrl}
+          />
           <span className="font-display italic font-black tracking-tight text-[13.5px] sm:text-[18.5px] leading-none whitespace-nowrap truncate min-w-0 max-w-full hero-line-enter">
-            <span className="text-slate-900 dark:text-white">CAMINHÕES </span>
+            <span className="text-slate-900 dark:text-white">
+              {(siteSettings.brandNameTop || 'CAMINHÕES').trim()}{' '}
+            </span>
             <span
-              data-text="À VENDA"
+              data-text={(siteSettings.brandNameHighlight || 'À VENDA').trim()}
               className="text-[#1d4ed8] dark:text-[#38bdf8] hero-letter-reflect hero-letter-reflect-once"
             >
-              À VENDA
+              {(siteSettings.brandNameHighlight || 'À VENDA').trim()}
             </span>
           </span>
         </button>

@@ -9,6 +9,7 @@ import { getActiveSlotsByPlacement } from '../utils/adSenseSlots';
 import { scheduleCatalogImageWarmup } from '../utils/imageCacheWarmup';
 import { resolveHomeAuthCopy } from '../utils/siteCopy';
 import { ALL_BRAZIL_UFS } from '../utils/listingDescriptionParser';
+import { rankCatalogWithSmartDistribution } from '../utils/intelligenceCenter';
 
 const HOME_QUICK_BRANDS = ['Scania', 'Volvo', 'Mercedes-Benz', 'DAF', 'Iveco', 'Volkswagen'] as const;
 
@@ -34,12 +35,27 @@ export const Home: React.FC = memo(() => {
   );
 
   const featuredTrucks = useMemo(
-    () => trucks.filter((t) => t.status_publicacao === 'aprovado' && !t.vendido).slice(0, 8),
+    () =>
+      rankCatalogWithSmartDistribution(
+        trucks.filter(
+          (t) =>
+            t.status_publicacao === 'aprovado' &&
+            !t.vendido &&
+            !t.suspenso &&
+            !t.pausado_denuncias
+        )
+      ).slice(0, 8),
     [trucks]
   );
 
   useEffect(() => {
-    const approved = trucks.filter((t) => t.status_publicacao === 'aprovado' && !t.vendido);
+    const approved = trucks.filter(
+      (t) =>
+        t.status_publicacao === 'aprovado' &&
+        !t.vendido &&
+        !t.suspenso &&
+        !t.pausado_denuncias
+    );
     return scheduleCatalogImageWarmup(approved, {
       variant: 'card',
       maxListings: 16,

@@ -28,6 +28,7 @@ import {
   Clock,
   Plus,
   Layers,
+  Target,
 } from 'lucide-react';
 import { AudienceSegment, BroadcastChannel, GlobalBannerConfig } from '../types';
 import {
@@ -66,6 +67,7 @@ import { ExtraMassSharePanel } from '../components/ExtraMassSharePanel';
 import { PaidAdsIntelligencePanel } from '../components/PaidAdsIntelligencePanel';
 import { BroadcastHistoryPanel } from '../components/BroadcastHistoryPanel';
 import { MultichannelDistributionHub } from '../components/MultichannelDistributionHub';
+import { OperationalCommandCenter } from '../components/OperationalCommandCenter';
 
 function triggerDownload(content: string, filename: string, mimeType: string) {
   const blob = new Blob([content], { type: mimeType });
@@ -80,6 +82,7 @@ function triggerDownload(content: string, filename: string, mimeType: string) {
 }
 
 type WorkspaceTabId =
+  | 'comando_diario'
   | 'central_multicanal'
   | 'whatsapp'
   | 'email'
@@ -123,6 +126,7 @@ export const AdminDivulgacao: React.FC<AdminDivulgacaoProps> = ({ mode = 'admin'
     users,
     partners,
     currentUser,
+    permissions,
     siteSettings,
     campaigns,
     addCampaign,
@@ -857,6 +861,7 @@ export const AdminDivulgacao: React.FC<AdminDivulgacaoProps> = ({ mode = 'admin'
     icon: React.ComponentType<{ className?: string }>;
     badge?: number;
   }> = [
+    { id: 'comando_diario', label: 'Comando & Metas', icon: Target },
     { id: 'central_multicanal', label: 'Central Multicanal', icon: Layers },
     { id: 'whatsapp', label: 'WhatsApp Lote', icon: MessageCircle },
     { id: 'email', label: 'E-mail', icon: Mail },
@@ -1002,7 +1007,13 @@ export const AdminDivulgacao: React.FC<AdminDivulgacaoProps> = ({ mode = 'admin'
       </div>
 
       {/* Main Workspace */}
-      {isHistoryView ? (
+      {activeTab === 'comando_diario' ? (
+        <OperationalCommandCenter
+          mode={isPanelMode ? 'seller' : 'admin'}
+          showToast={(msg, type) => showToast(msg, type)}
+          onNavigate={navigate}
+        />
+      ) : isHistoryView ? (
         <BroadcastHistoryPanel
           campaigns={visibleCampaigns}
           channelLabels={CHANNEL_LABELS}
@@ -2394,6 +2405,7 @@ export const AdminDivulgacao: React.FC<AdminDivulgacaoProps> = ({ mode = 'admin'
             {activeTab === 'trafego_pago' && (
               <PaidAdsIntelligencePanel
                 embedded
+                canOpenVideoStudio={permissions.canUseVideoStudio}
                 selectedTrucks={selectedTrucks}
                 allTrucks={eligibleBaseTrucks}
                 campaignName={campaignName}

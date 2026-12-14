@@ -34,6 +34,7 @@ import {
   type PhotoCompressionPresetId,
 } from '../utils/memoryOptimization';
 import type { BlurRegion } from '../utils/imageBlur';
+import { analyzeCoverPhotoUrl, type CoverPhotoQualityReport } from '../utils/coverPhotoQuality';
 import { TruckPhotoCompressorModal } from './TruckPhotoCompressorModal';
 import {
   ALL_CAMBIO_OPTIONS,
@@ -122,6 +123,7 @@ export const EditTruckModal: React.FC<EditTruckModalProps> = ({
     getEffectiveNegotiationStatus(truck)
   );
   const [abaixoFipe, setAbaixoFipe] = useState<boolean>(Boolean(truck.abaixo_fipe));
+  const [repasse, setRepasse] = useState<boolean>(Boolean(truck.repasse));
   const [destaque, setDestaque] = useState<boolean>(Boolean(truck.destaque));
   const [verificado, setVerificado] = useState<boolean>(Boolean(truck.verificado));
 
@@ -360,6 +362,26 @@ export const EditTruckModal: React.FC<EditTruckModalProps> = ({
     }
   };
 
+  const [coverQualityReport, setCoverQualityReport] = useState<CoverPhotoQualityReport | null>(null);
+  const principalPhotoUrl = useMemo(() => {
+    const main = imagens.find((img) => img.principal) || imagens[0];
+    return main?.image_url || '';
+  }, [imagens]);
+
+  useEffect(() => {
+    let active = true;
+    if (!principalPhotoUrl) {
+      setCoverQualityReport(null);
+      return;
+    }
+    void analyzeCoverPhotoUrl(principalPhotoUrl, imagens.length, true).then((report) => {
+      if (active) setCoverQualityReport(report);
+    });
+    return () => {
+      active = false;
+    };
+  }, [principalPhotoUrl, imagens.length]);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -388,6 +410,7 @@ export const EditTruckModal: React.FC<EditTruckModalProps> = ({
         whatsapp,
         status_negociacao: statusNegociacao,
         abaixo_fipe: abaixoFipe,
+        repasse,
         destaque,
         verificado,
         imagens,
@@ -401,7 +424,17 @@ export const EditTruckModal: React.FC<EditTruckModalProps> = ({
       return;
     }
 
-    onSave(truck.id, validation.updates);
+    const enrichedUpdates: Partial<TruckItem> = {
+      ...validation.updates,
+      ...(coverQualityReport
+        ? {
+            cover_quality_level: coverQualityReport.level,
+            cover_quality_score: coverQualityReport.score,
+          }
+        : {}),
+    };
+
+    onSave(truck.id, enrichedUpdates);
     onClose();
   };
 
@@ -465,6 +498,29 @@ export const EditTruckModal: React.FC<EditTruckModalProps> = ({
             <p className="text-[11px] text-amber-800 dark:text-amber-200/90">
               Dica: qualquer campo deixado em branco fica oculto na ficha pública (sem exibir &ldquo;Não informado&rdquo; ou &ldquo;Novo / Zero&rdquo;).
             </p>
+          </div>
+        )}
+
+        {truck.status_publicacao === 'reprovado' && (
+          <div
+            data-testid="edit-truck-rejection-checklist"
+            className="rounded-2xl border border-red-300 dark:border-red-500/40 bg-red-50 dark:bg-red-950/35 px-4 py-3 space-y-2"
+          >
+            <div className="text-xs font-extrabold text-red-900 dark:text-red-200 flex items-center gap-1.5">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>Anúncio reprovado — corrija os itens abaixo e salve para reavaliar automaticamente:</span>
+            </div>
+            {Array.isArray(truck.motivos_reprovacao) && truck.motivos_reprovacao.length > 0 ? (
+              <ul className="list-disc pl-5 text-xs text-red-800 dark:text-red-200/95 space-y-0.5">
+                {truck.motivos_reprovacao.map((motivo, idx) => (
+                  <li key={`${idx}-${motivo}`}>{motivo}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-red-800 dark:text-red-200/95">
+                {truck.motivo_reprovacao || 'Revise as fotos (mínimo 3 fotos nítidas) e os detalhes completos do veículo.'}
+              </p>
+            )}
           </div>
         )}
 
@@ -1076,6 +1132,18 @@ export const EditTruckModal: React.FC<EditTruckModalProps> = ({
                     />
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                     <span>Abaixo da FIPE</span>
+                  </label>
+
+                  <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-teal-50 dark:bg-[#09132b] border border-teal-200 dark:border-teal-500/35 text-xs font-bold text-teal-800 dark:text-teal-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      data-testid="edit-truck-flag-repasse"
+                      checked={repasse}
+                      onChange={(e) => setRepasse(e.target.checked)}
+                      className="rounded accent-teal-600 dark:accent-teal-500"
+                    />
+                    <Tag className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                    <span>Repasse (alerta lojistas se abaixo da FIPE)</span>
                   </label>
 
                   {allowAdminFlags && (

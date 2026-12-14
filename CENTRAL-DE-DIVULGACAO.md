@@ -155,10 +155,26 @@ O sistema separa explicitamente ações orgânicas de investimentos publicitári
 
 | Arquivo | Responsabilidade |
 |---|---|
-| `src/components/MultichannelDistributionHub.tsx` | Componente visual principal da Central de Divulgação: Seletor de posicionamentos, inspetor de formatos, gerador de criativo, fila de monitoramento e configurador de mídia paga. |
+| `src/pages/AdminDivulgacao.tsx` | Workspace completo com **7 abas**: Central Multicanal, WhatsApp, E-mail, Redes & Materiais (XML/Telegram), Tráfego Pago, Portal & Banner Global e Histórico (operando em `/admin/divulgacao` e em modo isolado em `/painel/divulgacao`). |
+| `src/components/MultichannelDistributionHub.tsx` | Seletor de 23 posicionamentos, inspetor dinâmico de formatos, gerador de criativo, fila de monitoramento OAuth e configurador de mídia paga. |
+| `src/components/PaidAdsIntelligencePanel.tsx` | Painel de tráfego pago inteligente para Meta Ads, Google Ads, YouTube Ads e TikTok Ads (estrutura de campanha, criativos 1:1/9:16, UTMs e integração com feeds Meta AIA). |
+| `src/components/DealerXmlAndTelegramPanel.tsx` | Importador e sincronizador de Feeds XML de revendas (DMS) com prévia, agendador server-side (`1h/6h/24h`) e baixa automática de vendidos, além da configuração de Bot do Telegram. |
+| `src/components/ManualQueueRunner.tsx` | Executor assistido 1-a-1 para fila manual quando o canal não possui credencial OAuth ativa. |
+| `src/components/ChannelAttributionPanel.tsx` | Relatório de atribuição de visitas reais por origem/canal UTM (`POST /api/multichannel/attribution/visit` e `GET /api/multichannel/attribution/summary`). |
+| `src/components/ExtraMassSharePanel.tsx` | Exportação de pacotes para LinkedIn B2B, X/Twitter, SMS, Vitrine QR, Cartão Open Graph e CSVs. |
+| `src/components/BroadcastHistoryPanel.tsx` | Histórico persistido de campanhas e canais disparados (`/api/broadcast/campaigns`). |
 | `src/utils/multichannelEngine.ts` | Motor de adaptação multicanal: especificações técnicas de cada formato (`PLACEMENT_FORMAT_SPECS`), adaptadores por plataforma, cálculo de orçamentos e validação estrita. |
-| `src/services/multichannelService.ts` | Camada de serviços para comunicação segura com os endpoints da API (`/api/multichannel/*`). |
-| `src/utils/multichannelServerHandler.ts` | Handlers de backend Express: rotas OAuth, persistência de tarefas, controle de retentativas e integração com as APIs oficiais. |
+| `src/services/multichannelService.ts` | Camada de serviços para comunicação segura com os **23 endpoints** de `/api/multichannel/*`. |
+| `src/utils/multichannelServerHandler.ts` | Handlers Express de OAuth + callbacks, persistência de tarefas, campanhas pagas, webhooks, XML DMS, Telegram e atribuição UTM. |
 | `src/utils/paidAdsCreativeCanvas.ts` | Motor de desenho e renderização em Canvas dos criativos 1:1 e 9:16 com as fotos originais do veículo, selos FIPE e CTA. |
 | `src/utils/smartShareCardRenderer.ts` | Renderizador em alta resolução (2x supersampling) para cartões comerciais de oportunidade com 4 colunas de especificações e selo Compra Segura. |
-| `src/pages/AdminDivulgacao.tsx` | Página de montagem da Central de Divulgação para o Administrador e Vendedor. |
+
+---
+
+## 10. Feeds Automotivos, XML DMS e Atribuição UTM (Operacionais Hoje)
+
+- **Feeds Meta AIA (Automotive Inventory Ads)**: `GET /api/feeds/meta-aia.xml` e `GET /api/feeds/meta-aia.csv` gerados diretamente a partir do estoque aprovado no servidor.
+- **Sincronizador XML de Revendas (DMS)**: rotas `/api/multichannel/xml-feeds*` permitem cadastrar URLs de feed da loja, pré-visualizar novos itens/atualizações, aplicar em lote e ativar o agendador com baixa automática quando um veículo sai do XML.
+- **Telegram Bot**: configuração em `POST /api/multichannel/accounts/telegram/configure` para envio direto em canais/grupos quando `TELEGRAM_BOT_TOKEN` ou o token do bot estiver configurado.
+- **Atribuição UTM Real**: visitas com parâmetros UTM são contabilizadas separadamente de cliques em WhatsApp e leads LGPD, mantendo transparência total entre alcance, visita e contato.
+

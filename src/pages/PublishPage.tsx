@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState, lazy, Suspense } from 'react';
+import React, { useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react';
 import { useApp } from '../context/AppContext';
 import {
   Sparkles,
@@ -14,6 +14,9 @@ import {
   Undo2,
   RefreshCw,
   Facebook,
+  AlertTriangle,
+  ShieldCheck,
+  ExternalLink,
 } from 'lucide-react';
 import {
   Icon3DCaminhoes,
@@ -63,6 +66,11 @@ import { TruckPhotoCompressorModal } from '../components/TruckPhotoCompressorMod
 import type { ExtractedFacebookAd } from '../utils/facebookAdExtractor';
 import { estimateHeavyVehicleFipe, isBelowFipeDeal } from '../utils/fipeLookup';
 import { resolvePartnerStoreIdForUser } from '../utils/accessControl';
+import { analyzeCoverPhotoUrl, type CoverPhotoQualityReport } from '../utils/coverPhotoQuality';
+import {
+  evaluateListingAutoQuality,
+  isUnrealisticPriceBelowFipe,
+} from '../utils/listingQualityAndDuplicate';
 
 const PhotoBlurEditor = lazy(() =>
   import('../components/PhotoBlurEditor').then((m) => ({ default: m.PhotoBlurEditor }))
@@ -84,6 +92,13 @@ interface AdPhotoDraft {
 export const PublishPage: React.FC = () => {
   const { currentUser, partners, addTruck, showToast, navigate } = useApp();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [duplicateBlock, setDuplicateBlock] = useState<{
+    message: string;
+    existingId?: string;
+    existingTitle?: string;
+  } | null>(null);
+  const [coverQualityReport, setCoverQualityReport] = useState<CoverPhotoQualityReport | null>(null);
 
   const [perfil, setPerfil] = useState<CategoriaVeiculo>('caminhoes');
   const [marca, setMarca] = useState('');
@@ -94,6 +109,7 @@ export const PublishPage: React.FC = () => {
   const [anoModelo, setAnoModelo] = useState(2023);
   const [preco, setPreco] = useState(500000);
   const [precoFipe, setPrecoFipe] = useState<string>('');
+  const [repasse, setRepasse] = useState<boolean>(false);
   const [loadingFipe, setLoadingFipe] = useState(false);
   const [fipeHint, setFipeHint] = useState<string | null>(null);
   const [quilometragem, setQuilometragem] = useState(150000);
@@ -525,8 +541,78 @@ export const PublishPage: React.FC = () => {
     showToast('Descrição gerada com IA!', 'success');
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const orderedPhotosForPreview = useMemo(
+    () => [...photos.filter((p) => p.principal), ...photos.filter((p) => !p.principal)],
+    [photos]
+  );
+  const principalPreviewUrl = orderedPhotosForPreview[0]?.displayUrl || '';
+
+  useEffect(() => {
+    let active = true;
+    if (!principalPreviewUrl) {
+      setCoverQualityReport(null);
+      return;
+    }
+    void analyzeCoverPhotoUrl(principalPreviewUrl, orderedPhotosForPreview.length, true).then((report) => {
+      if (active) setCoverQualityReport(report);
+    });
+    return () => {
+      active = false;
+    };
+  }, [principalPreviewUrl, orderedPhotosForPreview.length]);
+
+  const draftTitle = `${marca} ${modelo} ${carroceria} ${anoFabricacao}`.trim();
+  const numericFipePreview = Number(precoFipe) || undefined;
+  const qualityPreview = useMemo(
+    () =>
+      evaluateListingAutoQuality({
+        titulo: draftTitle,
+        marca,
+        modelo,
+        descricao,
+        preco: Number(preco),
+        preco_fipe: numericFipePreview,
+        ano_fabricacao: Number(anoFabricacao),
+        ano_modelo: Number(anoModelo),
+        quilometragem: Number(quilometragem),
+        cidade,
+        estado,
+        whatsapp,
+        perfil,
+        imagens: orderedPhotosForPreview.map((p, idx) => ({
+          id: p.id,
+          image_url: p.displayUrl,
+          principal: idx === 0,
+          ordem: idx + 1,
+        })),
+        cover_quality_level: coverQualityReport?.level,
+        cover_quality_score: coverQualityReport?.score,
+      }),
+    [
+      draftTitle,
+      marca,
+      modelo,
+      descricao,
+      preco,
+      numericFipePreview,
+      anoFabricacao,
+      anoModelo,
+      quilometragem,
+      cidade,
+      estado,
+      whatsapp,
+      perfil,
+      orderedPhotosForPreview,
+      coverQualityReport,
+    ]
+  );
+  const unrealisticPricePreview = isUnrealisticPriceBelowFipe(Number(preco), numericFipePreview);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+    setDuplicateBlock(null);
+
     if (!marca.trim() || !modelo.trim() || !whatsapp.trim() || !cidade.trim()) {
       showToast('Preencha todos os campos obrigatórios.', 'error');
       return;
@@ -540,51 +626,66 @@ export const PublishPage: React.FC = () => {
       return;
     }
 
-    const orderedPhotos = [
-      ...photos.filter((p) => p.principal),
-      ...photos.filter((p) => !p.principal),
-    ];
-
+    const orderedPhotos = orderedPhotosForPreview;
     const numericFipe = Number(precoFipe) || undefined;
     const revendaId = resolvePartnerStoreIdForUser(partners, currentUser);
     const titulo = `${marca} ${modelo} ${carroceria} ${anoFabricacao}`;
-    addTruck({
-      user_id: currentUser?.id || 'user-vendedor-1',
-      ...(revendaId ? { revenda_id: revendaId } : {}),
-      titulo,
-      marca,
-      modelo,
-      ano_fabricacao: Number(anoFabricacao),
-      ano_modelo: Number(anoModelo),
-      preco: Number(preco),
-      preco_fipe: numericFipe,
-      quilometragem: Number(quilometragem),
-      cidade,
-      estado,
-      perfil,
-      carroceria,
-      tracao,
-      cambio,
-      combustivel,
-      cor: cor || undefined,
-      motor: motor.trim() || undefined,
-      descricao,
-      whatsapp,
-      destaque: false,
-      verificado: false,
-      abaixo_fipe: isBelowFipeDeal(Number(preco), numericFipe),
-      status: 'Pendente',
-      status_publicacao: 'pendente',
-      status_negociacao: 'disponivel',
-      vendido: false,
-      reservado: false,
-      imagens: orderedPhotos.map((p, idx) => ({
-        id: `img-new-${idx + 1}`,
-        image_url: p.displayUrl,
-        principal: idx === 0,
-        ordem: idx + 1,
-      })),
-    });
+
+    setSubmitting(true);
+    try {
+      const result = await addTruck({
+        user_id: currentUser?.id || 'user-vendedor-1',
+        ...(revendaId ? { revenda_id: revendaId } : {}),
+        titulo,
+        marca,
+        modelo,
+        ano_fabricacao: Number(anoFabricacao),
+        ano_modelo: Number(anoModelo),
+        preco: Number(preco),
+        preco_fipe: numericFipe,
+        quilometragem: Number(quilometragem),
+        cidade,
+        estado,
+        perfil,
+        carroceria,
+        tracao,
+        cambio,
+        combustivel,
+        cor: cor || undefined,
+        motor: motor.trim() || undefined,
+        descricao,
+        whatsapp,
+        destaque: false,
+        verificado: false,
+        abaixo_fipe: isBelowFipeDeal(Number(preco), numericFipe),
+        repasse,
+        status: 'Pendente',
+        status_publicacao: 'pendente',
+        status_negociacao: 'disponivel',
+        vendido: false,
+        reservado: false,
+        cover_quality_level: coverQualityReport?.level,
+        cover_quality_score: coverQualityReport?.score,
+        imagens: orderedPhotos.map((p, idx) => ({
+          id: `img-new-${idx + 1}`,
+          image_url: p.displayUrl,
+          principal: idx === 0,
+          ordem: idx + 1,
+        })),
+      });
+
+      if (!result.ok && result.code === 'DUPLICATE_LISTING') {
+        setDuplicateBlock({
+          message:
+            result.error ||
+            'Detectamos um anúncio muito semelhante já ativo na sua conta. Edite o existente ou aguarde o reanúncio automático de 7 dias.',
+          existingId: result.duplicateOfId,
+          existingTitle: result.duplicateOfTitle,
+        });
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -991,6 +1092,36 @@ export const PublishPage: React.FC = () => {
               <span>{loadingFipe ? 'Consultando FIPE...' : 'Consultar Tabela FIPE'}</span>
             </button>
           </div>
+
+          {/* Opção Repasse para Lojistas (dispara alerta por e-mail quando abaixo da FIPE) */}
+          <label
+            data-testid="publish-repasse-toggle"
+            className={`p-4 rounded-2xl border flex items-start gap-3 cursor-pointer transition ${
+              repasse
+                ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-400 dark:border-emerald-500/50'
+                : 'bg-slate-50 dark:bg-[#060f24] border-slate-200 dark:border-blue-500/25 hover:border-emerald-400/60'
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={repasse}
+              onChange={(e) => setRepasse(e.target.checked)}
+              className="mt-0.5 rounded accent-emerald-600"
+            />
+            <div className="space-y-0.5">
+              <div className="text-xs font-extrabold text-slate-900 dark:text-white">
+                Marcar como Anúncio de Repasse (oportunidade para lojistas e revendas)
+              </div>
+              <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                Quando o valor estiver <strong>abaixo da Tabela FIPE</strong> e esta opção estiver marcada, lojistas cadastrados e usuários inscritos serão notificados automaticamente por e-mail e alerta no painel.
+              </p>
+              {repasse && !(numericFipePreview && Number(preco) > 0 && Number(preco) < numericFipePreview) && (
+                <p className="text-[11px] font-bold text-amber-700 dark:text-[#fde047] pt-0.5">
+                  Dica: informe o Preço Tabela FIPE acima do valor anunciado para ativar o envio automático de alerta de repasse.
+                </p>
+              )}
+            </div>
+          </label>
 
           {/* Especificações Técnicas */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
@@ -1409,6 +1540,89 @@ export const PublishPage: React.FC = () => {
             />
           </div>
 
+          {/* Prévia de Qualidade Automática antes de enviar */}
+          <div
+            data-testid="publish-quality-preview"
+            className={`p-4 rounded-2xl border space-y-2 ${
+              qualityPreview.approvedForReview
+                ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-500/40'
+                : 'bg-amber-50 dark:bg-amber-950/30 border-amber-300 dark:border-amber-500/40'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-extrabold flex items-center gap-1.5 text-slate-900 dark:text-white">
+                {qualityPreview.approvedForReview ? (
+                  <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-[#4ade80]" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-[#fde047]" />
+                )}
+                <span>
+                  {qualityPreview.approvedForReview
+                    ? 'Verificação prévia de qualidade aprovada'
+                    : `Ajustes recomendados antes de enviar (${qualityPreview.reasons.length})`}
+                </span>
+              </div>
+              {coverQualityReport && (
+                <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 tabular-nums">
+                  Foto de capa: {coverQualityReport.levelLabel} ({coverQualityReport.score}/100)
+                </span>
+              )}
+            </div>
+
+            {!qualityPreview.approvedForReview ? (
+              <ul className="list-disc pl-5 text-xs text-amber-900 dark:text-amber-200 space-y-0.5">
+                {qualityPreview.reasons.map((reason, idx) => (
+                  <li key={`${idx}-${reason}`}>{reason}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-emerald-800 dark:text-emerald-200">
+                Fotos, descrição e dados principais atendem aos critérios mínimos de qualidade da plataforma.
+              </p>
+            )}
+
+            {unrealisticPricePreview && (
+              <div className="text-xs font-bold text-red-700 dark:text-red-300 flex items-center gap-1.5 pt-1 border-t border-amber-200 dark:border-amber-500/25">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  Atenção: o preço informado está mais de 40% abaixo da FIPE e será sinalizado para verificação reforçada.
+                </span>
+              </div>
+            )}
+          </div>
+
+          {duplicateBlock && (
+            <div
+              role="alert"
+              data-testid="publish-duplicate-block"
+              className="p-4 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-500/45 space-y-2.5"
+            >
+              <div className="text-xs font-extrabold text-red-900 dark:text-red-200 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{duplicateBlock.message}</span>
+              </div>
+              {duplicateBlock.existingId && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/caminhoes/${duplicateBlock.existingId}`)}
+                    className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#0b162f] border border-red-300 dark:border-red-500/40 text-red-800 dark:text-red-200 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Abrir anúncio existente{duplicateBlock.existingTitle ? ` (${duplicateBlock.existingTitle})` : ''}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/painel/anuncios')}
+                    className="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold cursor-pointer"
+                  >
+                    Editar no Meu Painel
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
             Ao publicar, você confirma a veracidade dos dados e fotos conforme os{' '}
             <button
@@ -1424,9 +1638,10 @@ export const PublishPage: React.FC = () => {
           <div className="pt-1">
             <button
               type="submit"
-              className="btn-ui btn-ui-success btn-ui-lg w-full"
+              disabled={submitting}
+              className="btn-ui btn-ui-success btn-ui-lg w-full disabled:opacity-60"
             >
-              <PlusCircle className="w-5 h-5" /> Publicar Anúncio
+              <PlusCircle className="w-5 h-5" /> {submitting ? 'Validando e publicando...' : 'Publicar Anúncio'}
             </button>
           </div>
         </form>

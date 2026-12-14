@@ -1,5 +1,6 @@
 import { TruckItem } from '../types';
 import { StorageLike, safeStorageWrite } from './memoryOptimization';
+import { getEffectiveCatalogSortTimestamp } from './listingQualityAndDuplicate';
 
 export interface IdleScheduler {
   schedule: (cb: () => void) => number;
@@ -102,7 +103,7 @@ export function buildTruckSearchIndex(trucks: readonly TruckItem[]): Map<string,
   for (let i = 0; i < trucks.length; i++) {
     const t = trucks[i];
     const searchText = `${t.titulo} ${t.marca} ${t.modelo} ${t.cidade} ${t.estado} ${t.descricao}`.toLowerCase();
-    const parsedTime = Date.parse(t.created_at);
+    const parsedTime = getEffectiveCatalogSortTimestamp(t);
     index.set(t.id, {
       searchText,
       createdAtMs: Number.isFinite(parsedTime) ? parsedTime : 0,
@@ -119,6 +120,7 @@ export interface TruckFilterOptions {
   selectedTraction?: string;
   selectedTransmission?: string;
   selectedRevendaId?: string;
+  selectedRevendaOwnerId?: string;
   minPrice: string;
   maxPrice: string;
   minYear: string;
@@ -145,15 +147,20 @@ export function filterAndSortTrucks(
   const tractionFilter = normalizeFilterToken(opts.selectedTraction);
   const transmissionFilter = normalizeFilterToken(opts.selectedTransmission);
   const revendaFilter = (opts.selectedRevendaId || '').trim();
+  const revendaOwnerFilter = (opts.selectedRevendaOwnerId || '').trim();
 
   const filtered: TruckItem[] = [];
   for (let i = 0; i < trucks.length; i++) {
     const t = trucks[i];
-    if (t.status_publicacao !== 'aprovado' || t.vendido) continue;
+    if (t.status_publicacao !== 'aprovado' || t.vendido || t.suspenso || t.pausado_denuncias) continue;
     if (opts.selectedCategory !== 'todos' && t.perfil !== opts.selectedCategory) continue;
     if (opts.selectedBrand !== 'todos' && t.marca !== opts.selectedBrand) continue;
     if (opts.selectedState !== 'todos' && t.estado !== opts.selectedState) continue;
-    if (revendaFilter && revendaFilter !== 'todos' && t.revenda_id !== revendaFilter) continue;
+    if (revendaFilter && revendaFilter !== 'todos') {
+      const matchesRevenda = t.revenda_id === revendaFilter;
+      const matchesOwner = Boolean(revendaOwnerFilter && t.user_id === revendaOwnerFilter);
+      if (!matchesRevenda && !matchesOwner) continue;
+    }
     if (tractionFilter && tractionFilter !== 'todos') {
       if (normalizeFilterToken(t.tracao) !== tractionFilter) continue;
     }
@@ -180,7 +187,11 @@ export function filterAndSortTrucks(
   }
 
   if (opts.sortBy === 'menor-preco') {
-    filtered.sort((a, b) => a.preco - b.preco);
+    filtered.sort((a, b) => {
+      const pa = a.preco > 0 ? a.preco : Number.POSITIVE_INFINITY;
+      const pb = b.preco > 0 ? b.preco : Number.POSITIVE_INFINITY;
+      return pa - pb;
+    });
   } else if (opts.sortBy === 'maior-preco') {
     filtered.sort((a, b) => b.preco - a.preco);
   } else if (opts.sortBy === 'recente') {
@@ -191,6 +202,15 @@ export function filterAndSortTrucks(
     });
   } else if (opts.sortBy === 'mais-vistos') {
     filtered.sort((a, b) => b.views - a.views);
+  } else {
+    // Default relevancia: destaques first, then most recent republished_at/published_at/created_at
+    filtered.sort((a, b) => {
+      const featDiff = (b.destaque ? 1 : 0) - (a.destaque ? 1 : 0);
+      if (featDiff !== 0) return featDiff;
+      const tb = searchIndex.get(b.id)?.createdAtMs ?? getEffectiveCatalogSortTimestamp(b);
+      const ta = searchIndex.get(a.id)?.createdAtMs ?? getEffectiveCatalogSortTimestamp(a);
+      return tb - ta;
+    });
   }
 
   return filtered;
@@ -203,6 +223,8 @@ export type RouteChunkKey =
   | 'video-studio'
   | 'planos'
   | 'map'
+  | 'frete'
+  | 'commercial-video'
   | 'partners'
   | 'login'
   | 'register'
@@ -213,6 +235,7 @@ export type RouteChunkKey =
   | 'panel-mensagens'
   | 'panel-favoritos'
   | 'admin'
+  | 'admin-inteligencia'
   | 'admin-pendentes'
   | 'admin-assistente'
   | 'admin-desenvolvedor'
@@ -248,6 +271,8 @@ export function resolveRoutePrefetchKey(route: string): RouteChunkKey | null {
   if (cleanPath === '/planos') return 'planos';
   if (cleanPath === '/admin/planos') return 'admin-planos';
   if (cleanPath === '/mapa') return 'map';
+  if (cleanPath === '/frete' || cleanPath === '/calculadora-frete') return 'frete';
+  if (cleanPath === '/video-comercial' || cleanPath === '/comercial') return 'commercial-video';
   if (cleanPath === '/parcerias/revendas' || cleanPath === '/admin/revendas') return 'partners';
   if (cleanPath === '/login') return 'login';
   if (cleanPath === '/cadastro') return 'register';

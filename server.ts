@@ -65,6 +65,21 @@ import {
   buildLocalSticker3DPlan,
   type Sticker3DVehicleContext,
 } from './src/utils/sticker3dPromptEngine';
+import {
+  FLOW_LIGHTWEIGHT_GEMINI_MODEL,
+  MAX_TOTAL_ASSEMBLY_BYTES,
+  formatFlowPromptForAspectRatio,
+  getDefaultFlowScenePacks,
+  getFlowScenePackById,
+  normalizeAssemblyRequestOptions,
+  validateFlowSceneRefinementRequest,
+  validateUploadedSceneClip,
+  validateUploadedVoiceover,
+} from './src/utils/googleFlowCommercial';
+import {
+  assembleCommercialVideoWithFfmpeg,
+  type UploadedBinaryPart,
+} from './src/utils/commercialAssemblerServer';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
   DEFAULT_PROFILE_TABLE_CANDIDATES,
@@ -94,7 +109,7 @@ import {
   validateUploadedImagePayload,
   type SiteSettings,
 } from './src/utils/siteAppearance';
-import { ActiveSessionRegistry } from './src/utils/authSessions';
+import { ActiveSessionRegistry, type SessionSlotReservation } from './src/utils/authSessions';
 import {
   validateFacebookAdUrl,
   extractFacebookHtmlMetadata,
@@ -141,7 +156,7 @@ import {
 import { injectRouteSeoIntoHtml } from './src/utils/dynamicSeo';
 import { estimateHeavyVehicleFipe } from './src/utils/fipeLookup';
 import { evaluateProductionReadiness } from './src/utils/runtimeMode';
-import { INITIAL_TRUCKS } from './src/data/mockData';
+import { INITIAL_TRUCKS, INITIAL_USERS } from './src/data/mockData';
 import { SwrCache } from './src/utils/supabaseCatalogCache';
 import { SlidingWindowRateLimiter } from './src/utils/authRateLimit';
 import {
@@ -161,6 +176,40 @@ import {
   AdminPersistenceStore,
   registerAdminPersistenceRoutes,
 } from './src/utils/adminPersistenceHandler';
+import {
+  ListingMetricsStore,
+  registerListingMetricsRoutes,
+} from './src/utils/listingMetricsStore';
+import {
+  ListingReportsStore,
+  registerListingReportsRoutes,
+} from './src/utils/listingReportsHandler';
+import {
+  createResendEmailBatchSender,
+  PlatformNotificationsStore,
+  registerPlatformNotificationRoutes,
+} from './src/utils/platformNotificationsHandler';
+import {
+  applySevenDayAutoRepublish,
+  detectDuplicateListing,
+  evaluateListingAutoQuality,
+  isUnrealisticPriceBelowFipe,
+} from './src/utils/listingQualityAndDuplicate';
+import {
+  checkListingSpamPayload,
+  evaluateListingSubmissionIntelligence,
+  evaluateQualityScore,
+} from './src/utils/intelligenceCenter';
+import {
+  IntelligenceCenterStore,
+  registerIntelligenceCenterRoutes,
+} from './src/utils/intelligenceCenterHandler';
+import { MultiProviderAiOrchestrator } from './src/utils/aiOrchestrator';
+import {
+  GrowthOperationsStore,
+  registerGrowthOperationsRoutes,
+} from './src/utils/growthOperationsStore';
+import { validateTruckDistributionEligibility } from './src/utils/multichannelQueueHelpers';
 import { buildMetaAiaCsvFeed, buildMetaAiaXmlFeed } from './src/utils/multichannelQueueHelpers';
 import {
   buildSupabaseListingRow,
@@ -230,6 +279,19 @@ function getAiClient() {
   if (!apiKey) return null;
   return createAiClientForKey(apiKey);
 }
+
+// Dedicated module-scope TTS client using v1beta for speechMetadata / speechConfig compatibility
+const ttsAi = process.env.GEMINI_API_KEY
+  ? new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    })
+  : null;
 
 const videoAccountPool = new VideoAccountPool(
   loadGeminiAccountsFromEnv(process.env),
@@ -670,8 +732,13 @@ const activeServerSessions = new ActiveSessionRegistry();
 const SESSION_COOKIE_NAME = 'cv_session';
 const adminPersistenceStore = new AdminPersistenceStore(path.resolve(__dirname, 'data'));
 const userProfileStore = new UserProfileStore(path.resolve(__dirname, 'data'));
+const platformNotificationsStore = new PlatformNotificationsStore(path.resolve(__dirname, 'data'));
+const intelligenceCenterStore = new IntelligenceCenterStore(path.resolve(__dirname, 'data'));
+const resendEmailBatchSender = createResendEmailBatchSender();
 void adminPersistenceStore.ensureLoaded();
 void userProfileStore.ensureLoaded();
+void platformNotificationsStore.ensureLoaded();
+void intelligenceCenterStore.ensureLoaded();
 
 function rememberSessionProfile(profile: UserProfile): void {
   const withStored = userProfileStore.mergeStoredProfile(profile);
@@ -775,7 +842,10 @@ interface SessionPayload {
   exp: number;
 }
 
-function issueSessionToken(user: UserProfile): string | null {
+function issueSessionToken(
+  user: UserProfile,
+  reservation?: SessionSlotReservation
+): string | null {
   rememberSessionProfile(user);
   const expiresAt = Date.now() + SESSION_TTL_MS;
   const payload: SessionPayload = {
@@ -785,7 +855,10 @@ function issueSessionToken(user: UserProfile): string | null {
     sid: crypto.randomUUID(),
     exp: expiresAt,
   };
-  if (!activeServerSessions.register(payload.sid, user.id, expiresAt)) return null;
+  const registered = reservation
+    ? reservation.commit(payload.sid, user.id, expiresAt)
+    : activeServerSessions.register(payload.sid, user.id, expiresAt);
+  if (!registered) return null;
   const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const signature = crypto
     .createHmac('sha256', SESSION_SIGNING_SECRET)
@@ -867,7 +940,36 @@ const requireRoles = (...allowedRoles: UserRole[]): express.RequestHandler => (r
   next();
 };
 const requireAdmin = requireRoles('admin');
-const requireBroadcastUser = requireRoles('admin', 'comprador', 'vendedor', 'revenda');
+
+const requirePaidPlan = (minTier: 'destaque' | 'revenda'): express.RequestHandler => async (req, res, next) => {
+  const auth = verifySessionFromRequest(req);
+  if (!auth) {
+    return res.status(401).json({ error: 'Sessão expirada ou não autenticada. Faça login novamente.' });
+  }
+  if (auth.role === 'admin') {
+    return next();
+  }
+  await adminPersistenceStore.ensureLoaded();
+  const effective = adminPersistenceStore.getEffectiveUserPlanSync(auth.uid, auth.role);
+  const activePlanId = effective.plano_status === 'ativo' ? effective.plano_id : 'plano-gratis';
+  const allowed =
+    minTier === 'destaque'
+      ? activePlanId === 'plano-destaque' || activePlanId === 'plano-revenda'
+      : activePlanId === 'plano-revenda';
+  if (!allowed) {
+    const requiredPlanLabel =
+      minTier === 'revenda' ? 'Plano Revenda Pro' : 'Plano Destaque VIP Ouro ou Revenda Pro';
+    return res.status(403).json({
+      ok: false,
+      code: 'PLAN_REQUIRED',
+      requiredPlan: minTier === 'revenda' ? 'plano-revenda' : 'plano-destaque',
+      error: `Este recurso exige assinatura ativa (${requiredPlanLabel}). Acesse /planos para ativar.`,
+    });
+  }
+  return next();
+};
+
+const requireBroadcastUser = requirePaidPlan('revenda');
 
 async function persistProfileToSupabase(
   profile: UserProfile
@@ -1054,7 +1156,7 @@ async function startServer() {
   });
 
   // Free-tier Gemini Multimodal 3D Sticker Editor & Master Prompt Generator
-  app.post('/api/gemini/sticker-3d-prompt', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
+  app.post('/api/gemini/sticker-3d-prompt', requirePaidPlan('destaque'), async (req, res) => {
     const rawVehicle = (req.body?.vehicle && typeof req.body.vehicle === 'object' ? req.body.vehicle : {}) as Sticker3DVehicleContext;
     const instruction = typeof req.body?.instruction === 'string' ? req.body.instruction.trim().slice(0, 2000) : '';
     const imageDataUrl = typeof req.body?.imageDataUrl === 'string' ? req.body.imageDataUrl.trim() : '';
@@ -1220,8 +1322,199 @@ async function startServer() {
     }
   });
 
+  // Commercial video Portuguese studio narration via Gemini 3.8 Flash Lite TTS (v1beta)
+  app.post('/api/gemini/commercial-voiceover', requireAdmin, async (req, res) => {
+    const allowedVoices = new Set(['Charon', 'Fenrir', 'Kore', 'Puck', 'Zephyr']);
+    const rawScript = typeof req.body?.script === 'string' ? req.body.script.trim() : '';
+    const requestedVoice = typeof req.body?.voiceName === 'string' ? req.body.voiceName.trim() : 'Charon';
+    const voiceName = allowedVoices.has(requestedVoice) ? requestedVoice : 'Charon';
+
+    if (rawScript.length < 20 || rawScript.length > 2200) {
+      return res.status(400).json({
+        error: 'Informe um roteiro de locução entre 20 e 2.200 caracteres.',
+      });
+    }
+
+    if (!ttsAi) {
+      return res.status(503).json({
+        error: 'Locução Gemini TTS indisponível: configure GEMINI_API_KEY no servidor para gerar voz de estúdio.',
+      });
+    }
+
+    try {
+      const response = await ttsAi.models.generateContent({
+        model: 'gemini-3.8-flash-lite-tts',
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: rawScript,
+                speechMetadata: {
+                  style: 'Locutor comercial brasileiro experiente, voz firme, acolhedora e autêntica de quem conhece a estrada e o pátio de caminhões, ritmo natural de comercial institucional',
+                },
+              },
+            ],
+          },
+        ],
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName },
+            },
+          },
+        },
+      });
+
+      const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      if (!base64Audio) {
+        return res.status(502).json({
+          error: 'O modelo TTS não retornou áudio utilizável. Tente novamente.',
+        });
+      }
+
+      return res.json({
+        audioBase64: base64Audio,
+        mimeType: 'audio/wav',
+        voiceName,
+        model: 'gemini-3.8-flash-lite-tts',
+      });
+    } catch (error: any) {
+      const isQuota = isGeminiQuotaExhaustedError(error);
+      recordGeminiDiagnostic({
+        err: error,
+        route: '/api/gemini/commercial-voiceover',
+        model: 'gemini-3.8-flash-lite-tts',
+        httpStatus: isQuota ? 429 : 500,
+      });
+      return res.status(isQuota ? 429 : 500).json({
+        error: isQuota
+          ? 'Cota temporária do Gemini TTS atingida (HTTP 429). Aguarde alguns instantes ou use a trilha local.'
+          : error?.message || 'Não foi possível gerar a locução comercial no momento.',
+      });
+    }
+  });
+
+  // Lightweight zero-cost Google Flow scene prompt director powered by gemini-3.5-flash-lite
+  app.post('/api/gemini/flow-scene-prompt', requireAdmin, async (req, res) => {
+    const validated = validateFlowSceneRefinementRequest(req.body);
+    if (!validated.ok) {
+      return res.status(400).json({ error: validated.error });
+    }
+
+    const pack = getFlowScenePackById(validated.data.sceneId);
+    if (!pack) {
+      return res.status(400).json({ error: 'Cena do roteiro não encontrada.' });
+    }
+
+    const ai = getAiClient();
+    if (!ai) {
+      return res.status(503).json({
+        error: 'Chave GEMINI_API_KEY não configurada no servidor. Você pode usar a adaptação local gratuita ou configurar sua chave em Settings > Secrets.',
+      });
+    }
+
+    try {
+      const promptInput = [
+        `Você é um diretor de fotografia comercial especializado em caminhões pesados brasileiros e produção para Google Flow (Veo).`,
+        `Adapte a cena "${pack.chapterLabel}" para a marca "${validated.data.brandName}" no formato ${validated.data.aspectRatio}.`,
+        `Prompt base atual (EN): ${validated.data.currentPromptEn}`,
+        `Pedido de ajuste do diretor (PT-BR): ${validated.data.instruction}`,
+        `Regras obrigatórias:`,
+        `1. promptEn deve ser em inglês cinematográfico natural, pronto para colar direto no Google Flow (${pack.recommendedToolLabel}), descrevendo sujeito, movimento de câmera, luz, lente e ambiente rodoviário brasileiro realista.`,
+        `2. Nunca inclua texto sobreposto ou marcas d'água dentro da cena gerada ("no on-screen text, no watermark").`,
+        `3. promptPtSummary, cameraDirection, lightingNote e audioAmbienceCue devem ser em português brasileiro direto e prático.`,
+      ].join('\n');
+
+      const response = await ai.models.generateContent({
+        model: FLOW_LIGHTWEIGHT_GEMINI_MODEL,
+        contents: promptInput,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              promptEn: {
+                type: Type.STRING,
+                description: 'Cinematic English prompt ready for Google Flow (Veo) without on-screen text.',
+              },
+              promptPtSummary: {
+                type: Type.STRING,
+                description: 'Concise Portuguese summary of the adapted scene.',
+              },
+              cameraDirection: {
+                type: Type.STRING,
+                description: 'Camera movement and lens note in Portuguese.',
+              },
+              lightingNote: {
+                type: Type.STRING,
+                description: 'Lighting direction in Portuguese.',
+              },
+              audioAmbienceCue: {
+                type: Type.STRING,
+                description: 'Ambient road/yard sound cue in Portuguese.',
+              },
+            },
+            required: [
+              'promptEn',
+              'promptPtSummary',
+              'cameraDirection',
+              'lightingNote',
+              'audioAmbienceCue',
+            ],
+          },
+        },
+      });
+
+      const rawJson = (response.text ?? '').trim();
+      const parsed = JSON.parse(rawJson || '{}');
+      const promptEn =
+        typeof parsed.promptEn === 'string' && parsed.promptEn.trim().length >= 30
+          ? formatFlowPromptForAspectRatio({ promptEn: parsed.promptEn.trim() }, validated.data.aspectRatio)
+          : formatFlowPromptForAspectRatio({ promptEn: pack.promptEn }, validated.data.aspectRatio);
+
+      return res.json({
+        sceneId: pack.sceneId,
+        promptEn,
+        promptPtSummary:
+          typeof parsed.promptPtSummary === 'string' && parsed.promptPtSummary.trim()
+            ? parsed.promptPtSummary.trim()
+            : pack.promptPtSummary,
+        cameraDirection:
+          typeof parsed.cameraDirection === 'string' && parsed.cameraDirection.trim()
+            ? parsed.cameraDirection.trim()
+            : pack.cameraDirection,
+        lightingNote:
+          typeof parsed.lightingNote === 'string' && parsed.lightingNote.trim()
+            ? parsed.lightingNote.trim()
+            : pack.lightingNote,
+        audioAmbienceCue:
+          typeof parsed.audioAmbienceCue === 'string' && parsed.audioAmbienceCue.trim()
+            ? parsed.audioAmbienceCue.trim()
+            : pack.audioAmbienceCue,
+        model: FLOW_LIGHTWEIGHT_GEMINI_MODEL,
+        source: 'gemini-lite',
+      });
+    } catch (error: any) {
+      const isQuota = isGeminiQuotaExhaustedError(error);
+      recordGeminiDiagnostic({
+        err: error,
+        route: '/api/gemini/flow-scene-prompt',
+        model: FLOW_LIGHTWEIGHT_GEMINI_MODEL,
+        httpStatus: isQuota ? 429 : 500,
+      });
+      return res.status(isQuota ? 429 : 500).json({
+        error: isQuota
+          ? 'Cota temporária do Gemini Lite atingida (HTTP 429). Aguarde alguns segundos ou use a adaptação local.'
+          : error?.message || 'Não foi possível refinar o prompt da cena via Gemini Lite.',
+      });
+    }
+  });
+
   // Extract structured listing form fields from a pasted description using Gemini
-  app.post('/api/gemini/extract-listing', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
+  app.post('/api/gemini/extract-listing', requirePaidPlan('destaque'), async (req, res) => {
     try {
       const description = typeof req.body?.description === 'string' ? req.body.description.trim() : '';
       if (description.length < 8) {
@@ -1687,7 +1980,7 @@ async function startServer() {
 
   // Executive AI Strategist Assistant (100% Free-Tier Gemini 4 Flash: gemini-4-hydrogen)
   // Supports deep thinking (LOW/MEDIUM/HIGH/XHIGH), multi-turn context, Google Search grounding, and PDF/Image analysis
-  app.post('/api/gemini/assistant', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
+  app.post('/api/gemini/assistant', requireAdmin, async (req, res) => {
     try {
       const rawQuestion = typeof req.body?.question === 'string' ? req.body.question.trim() : '';
       if (!rawQuestion || rawQuestion.length > 6000) {
@@ -1846,7 +2139,7 @@ async function startServer() {
   });
 
   // Free-Tier AI PDF Blueprint Generator (gemini-4-hydrogen -> rendered locally via jsPDF)
-  app.post('/api/gemini/pdf-blueprint', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
+  app.post('/api/gemini/pdf-blueprint', requireAdmin, async (req, res) => {
     try {
       const topic = typeof req.body?.topic === 'string' ? req.body.topic.trim() : '';
       const audience = typeof req.body?.audience === 'string' ? req.body.audience.trim().slice(0, 180) : '';
@@ -2001,7 +2294,7 @@ async function startServer() {
   });
 
   // Free-Tier AI Vector SVG Icon Generator (gemini-4-hydrogen -> 3 sanitized SVG icons, zero paid image API)
-  app.post('/api/gemini/svg-icons', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
+  app.post('/api/gemini/svg-icons', requireAdmin, async (req, res) => {
     try {
       const concept = typeof req.body?.concept === 'string' ? req.body.concept.trim() : '';
       const style =
@@ -2155,7 +2448,7 @@ async function startServer() {
   });
 
   // Multimodal Smart Social Share Copy Generator (analyzes vehicle photo + specs)
-  app.post('/api/gemini/social-copy', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
+  app.post('/api/gemini/social-copy', requirePaidPlan('revenda'), async (req, res) => {
     const validated = validateSocialCopyAiRequest(req.body);
     if (!validated.ok) {
       return res.status(400).json({ error: validated.error });
@@ -2323,7 +2616,7 @@ async function startServer() {
 
   // Multi-channel AI Promo Kit (generates Facebook, Instagram & WhatsApp captions in one call)
   // AI Creative Director for Ad Artworks, WhatsApp Status, Instagram Square & Reels
-  app.post('/api/gemini/creative-studio', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
+  app.post('/api/gemini/creative-studio', requirePaidPlan('destaque'), async (req, res) => {
     const validated = validateCreativeStudioAiRequest(req.body);
     if (!validated.ok) {
       return res.status(400).json({ error: validated.error });
@@ -2554,7 +2847,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/gemini/promo-kit', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
+  app.post('/api/gemini/promo-kit', requirePaidPlan('revenda'), async (req, res) => {
     const validated = validatePromoKitAiRequest(req.body);
     if (!validated.ok) {
       return res.status(400).json({ error: validated.error });
@@ -2736,7 +3029,7 @@ async function startServer() {
   });
 
   // Paid Ads Intelligence Engine (Meta Ads FB/IG, YouTube In-Stream/Shorts, Google Search, TikTok)
-  app.post('/api/gemini/paid-ads', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
+  app.post('/api/gemini/paid-ads', requirePaidPlan('revenda'), async (req, res) => {
     const validated = validatePaidAdsCampaignRequest(req.body);
     if (!validated.ok) {
       return res.status(400).json({ error: validated.error });
@@ -2986,7 +3279,7 @@ async function startServer() {
   });
 
   // Image Generation & Photo Editing using Gemini Image Model (gemini-3.1-flash-lite-image) with strict seller/admin access & usage quota
-  app.post('/api/gemini/generate-image', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
+  app.post('/api/gemini/generate-image', requirePaidPlan('destaque'), async (req, res) => {
     const auth = verifySessionFromRequest(req);
     const actorKey = auth?.uid || req.ip || 'anon';
     if (
@@ -3132,7 +3425,7 @@ async function startServer() {
 
   // Image-to-Video Animation using Gemini Interactions API (gemini-omni-1.2-flash)
   // with strict seller/admin access, per-user usage quota, multi-account rotation & failover
-  app.post('/api/gemini/animate-video', requireRoles('comprador', 'vendedor', 'revenda', 'admin'), async (req, res) => {
+  app.post('/api/gemini/animate-video', requireAdmin, async (req, res) => {
     const auth = verifySessionFromRequest(req);
     const actorKey = auth?.uid || req.ip || 'anon';
     if (
@@ -3339,7 +3632,7 @@ async function startServer() {
   // Instagram Reels, WhatsApp Status, iOS, and Android.
   app.post(
     '/api/video/finalize-mp4',
-    requireRoles('comprador', 'vendedor', 'revenda', 'admin'),
+    requireAdmin,
     express.raw({ type: ['video/*', 'application/octet-stream'], limit: '80mb' }),
     async (req, res) => {
       const body = req.body;
@@ -3432,6 +3725,116 @@ async function startServer() {
     }
   );
 
+  // Zero-cost local FFmpeg Commercial Master Assembler:
+  // Combines user-uploaded Google Flow / real camera scene clips (slots 1..6),
+  // fills unfilled chapters automatically, mixes microphone voiceover + road soundtrack,
+  // and returns an H.264/AAC +faststart MP4 ready for WhatsApp, Reels, and YouTube.
+  app.post(
+    '/api/video/assemble-commercial',
+    requireAdmin,
+    express.raw({ type: 'multipart/form-data', limit: '160mb' }),
+    async (req, res) => {
+      const contentType = req.headers['content-type'] || '';
+      if (!contentType.includes('multipart/form-data') || !Buffer.isBuffer(req.body) || req.body.length === 0) {
+        return res.status(400).json({
+          error: 'Envie os clipes e configurações em multipart/form-data.',
+        });
+      }
+
+      if (req.body.length > MAX_TOTAL_ASSEMBLY_BYTES) {
+        return res.status(413).json({
+          error: `O pacote total ultrapassou o limite de ${Math.round(MAX_TOTAL_ASSEMBLY_BYTES / (1024 * 1024))} MB.`,
+        });
+      }
+
+      try {
+        const webReq = new Request('http://localhost/api/video/assemble-commercial', {
+          method: 'POST',
+          headers: { 'content-type': contentType },
+          body: new Uint8Array(req.body),
+        });
+        const formData = await webReq.formData();
+
+        const rawConfigStr = formData.get('config');
+        let rawConfig: Record<string, unknown> = {};
+        if (typeof rawConfigStr === 'string' && rawConfigStr.trim()) {
+          try {
+            rawConfig = JSON.parse(rawConfigStr);
+          } catch {
+            return res.status(400).json({ error: 'Configuração JSON da montagem inválida.' });
+          }
+        }
+        const options = normalizeAssemblyRequestOptions(rawConfig);
+
+        const uploadedClipsBySceneId = new Map<string, UploadedBinaryPart>();
+        let voiceover: UploadedBinaryPart | null = null;
+
+        for (const [fieldName, value] of formData.entries()) {
+          if (typeof value === 'string') continue;
+          const fileEntry = value as File;
+
+          if (fieldName.startsWith('scene_')) {
+            const sceneId = fieldName.slice('scene_'.length).trim();
+            const matchedPack = getFlowScenePackById(sceneId);
+            const scriptPacks = getDefaultFlowScenePacks(options.scriptId);
+            if (!matchedPack || !scriptPacks.some((p) => p.sceneId === sceneId)) {
+              return res.status(400).json({ error: `Cena desconhecida para o roteiro selecionado: ${sceneId}` });
+            }
+            const clipCheck = validateUploadedSceneClip({
+              name: fileEntry.name || `${sceneId}.mp4`,
+              type: fileEntry.type || '',
+              size: fileEntry.size,
+            });
+            if (!clipCheck.ok) {
+              return res.status(400).json({ error: clipCheck.error });
+            }
+            const arrBuf = await fileEntry.arrayBuffer();
+            uploadedClipsBySceneId.set(sceneId, {
+              buffer: Buffer.from(arrBuf),
+              filename: fileEntry.name || `${sceneId}.mp4`,
+              mimeType: fileEntry.type || 'video/mp4',
+            });
+          } else if (fieldName === 'voiceover') {
+            const voiceCheck = validateUploadedVoiceover({
+              name: fileEntry.name || 'locucao.webm',
+              type: fileEntry.type || '',
+              size: fileEntry.size,
+            });
+            if (!voiceCheck.ok) {
+              return res.status(400).json({ error: voiceCheck.error });
+            }
+            const arrBuf = await fileEntry.arrayBuffer();
+            voiceover = {
+              buffer: Buffer.from(arrBuf),
+              filename: fileEntry.name || 'locucao.webm',
+              mimeType: fileEntry.type || 'audio/webm',
+            };
+          }
+        }
+
+        const result = await assembleCommercialVideoWithFfmpeg({
+          options,
+          uploadedClipsBySceneId,
+          voiceover,
+        });
+
+        res.setHeader('Content-Type', 'video/mp4');
+        res.setHeader('Content-Length', String(result.sizeBytes));
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('X-Video-Duration', String(result.durationSec));
+        res.setHeader('X-Video-Resolution', `${result.width}x${result.height}`);
+        res.setHeader('X-Real-Scenes-Count', String(result.realScenesCount));
+        res.setHeader('X-Has-Voiceover', result.hasVoiceover ? '1' : '0');
+        return res.status(200).send(result.mp4Buffer);
+      } catch (err: any) {
+        console.error('[CommercialAssembler] Erro na montagem FFmpeg:', err);
+        return res.status(500).json({
+          error: 'Não foi possível concluir a montagem do MP4 no servidor. Verifique se os clipes enviados estão íntegros e tente novamente.',
+        });
+      }
+    }
+  );
+
   // Dedicated Facebook Video Optimizer:
   // Automatically resizes any source video to 4:5 (1080x1350) or 1:1 (1080x1080),
   // applies Facebook-ideal H.264 bitrate (5.5/5.0 Mbps VBV), 30fps CFR, Closed GOP 2s,
@@ -3439,7 +3842,7 @@ async function startServer() {
   // creation_time, rotate=0) verified via ffprobe.
   app.post(
     '/api/video/export-facebook',
-    requireRoles('comprador', 'vendedor', 'revenda', 'admin'),
+    requireAdmin,
     express.raw({ type: ['video/*', 'application/octet-stream'], limit: '80mb' }),
     async (req, res) => {
       const body = req.body;
@@ -3984,11 +4387,34 @@ async function startServer() {
   });
 
   // Supabase Integration: Serve production-ready SQL schema + RLS script for 1-click setup
-  app.get('/api/supabase/schema-sql', requireAdmin, async (_req, res) => {
+  app.get('/api/supabase/schema-sql', requireAdmin, async (req, res) => {
     try {
+      const requested = String(req.query.file || '').trim().toLowerCase();
+      if (requested === 'control_plane') {
+        const sql = await fs.readFile(
+          path.join(__dirname, 'supabase', 'control_plane_extensions.sql'),
+          'utf8'
+        );
+        return res.json({ sql, file: 'control_plane_extensions.sql' });
+      }
+      if (requested === 'all') {
+        const files = [
+          'schema_profiles_rls.sql',
+          'schema_site_appearance_storage.sql',
+          'schema_laudos_inspecao.sql',
+          'control_plane_extensions.sql',
+        ];
+        const parts = await Promise.all(
+          files.map(async (f) => {
+            const content = await fs.readFile(path.join(__dirname, 'supabase', f), 'utf8');
+            return `-- >>> FILE: supabase/${f}\n${content}`;
+          })
+        );
+        return res.json({ sql: parts.join('\n\n'), files });
+      }
       const schemaPath = path.join(__dirname, 'supabase', 'schema_profiles_rls.sql');
       const sql = await fs.readFile(schemaPath, 'utf8');
-      return res.json({ sql });
+      return res.json({ sql, file: 'schema_profiles_rls.sql' });
     } catch {
       return res.status(404).json({ error: 'Script SQL de configuração do Supabase não encontrado.' });
     }
@@ -4010,74 +4436,103 @@ async function startServer() {
       });
     }
 
-    const nowIso = new Date().toISOString();
-    const newId: string = crypto.randomUUID();
+    const sessionSlot = activeServerSessions.reserveSlot();
+    if (!sessionSlot) {
+      return res.status(503).json({
+        error: 'Capacidade de sessões temporariamente esgotada. Tente novamente em instantes.',
+      });
+    }
 
-    // If Supabase service_role is configured, also register user in Supabase Auth safely
-    let finalId: string = newId;
-    const cfg = getServerSupabaseConfig();
-    if (cfg.configured && cfg.client && cfg.keyMode === 'service_role') {
-      try {
-        const { data: authCreated } = await cfg.client.auth.admin.createUser({
-          email: data.email,
-          password: data.senha,
-          email_confirm: true,
-          user_metadata: {
-            nome: data.nome,
-            role: data.role,
-            empresa_nome: data.empresa_nome || null,
-          },
-        });
-        if (authCreated?.user?.id) {
-          finalId = authCreated.user.id;
+    try {
+      const nowIso = new Date().toISOString();
+      const newId: string = crypto.randomUUID();
+
+      // If Supabase service_role is configured, also register user in Supabase Auth safely
+      let finalId: string = newId;
+      const cfg = getServerSupabaseConfig();
+      if (cfg.configured && cfg.client && cfg.keyMode === 'service_role') {
+        try {
+          const { data: authCreated } = await cfg.client.auth.admin.createUser({
+            email: data.email,
+            password: data.senha,
+            email_confirm: true,
+            user_metadata: {
+              nome: data.nome,
+              role: data.role,
+              empresa_nome: data.empresa_nome || null,
+            },
+          });
+          if (authCreated?.user?.id) {
+            finalId = authCreated.user.id;
+          }
+        } catch {
+          // Fallback to UUID if Supabase Auth already has email or is disabled
         }
-      } catch {
-        // Fallback to UUID if Supabase Auth already has email or is disabled
       }
+
+      const profile: UserProfile = {
+        id: finalId,
+        email: data.email,
+        nome: data.nome,
+        telefone: data.telefone,
+        whatsapp: data.whatsapp,
+        facebook_url: data.facebook_url,
+        instagram_url: data.instagram_url,
+        empresa_nome: data.empresa_nome,
+        empresa_url: data.empresa_url,
+        cidade: data.cidade,
+        estado: data.estado,
+        role: data.role,
+        ativo: true,
+        created_at: nowIso,
+        updated_at: nowIso,
+        ultimo_acesso: 'Agora',
+      };
+
+      const passwordHash = hashPasswordScrypt(data.senha);
+      const syncResult = await persistProfileToSupabase(profile);
+      profile.supabase_synced = syncResult.synced;
+      await userProfileStore.upsertProfile(profile, { passwordHash });
+
+      const record: StoredServerAccount = {
+        profile,
+        passwordHash,
+      };
+      serverAccountsByEmail.set(profile.email, record);
+      serverAccountsById.set(profile.id, record);
+
+      let provisionedPartner = null;
+      if (profile.role === 'revenda') {
+        const prov = await adminPersistenceStore.ensurePartnerForRevendaProfile(profile);
+        provisionedPartner = prov.partner;
+        await adminPersistenceStore.appendAuditLog({
+          actor_id: profile.id,
+          actor_email: profile.email,
+          actor_role: profile.role,
+          acao: 'PROVISIONAMENTO_REVENDA',
+          recurso: `partner:${prov.partner.id}`,
+          detalhes: `Nova conta revenda (${profile.email}) provisionou a loja "${prov.partner.nome}" (${prov.partner.id}) sem pré-verificação.`,
+        });
+      }
+
+      const effectiveProfile = adminPersistenceStore.applyUserOverrideSync(profile);
+      const token = issueSessionToken(effectiveProfile, sessionSlot);
+      if (!token) {
+        return res.status(503).json({
+          error: 'Capacidade de sessões temporariamente esgotada. Tente fazer login novamente em instantes.',
+        });
+      }
+      setSessionCookie(res, req, token);
+      return res.status(201).json({
+        user: effectiveProfile,
+        partner: provisionedPartner,
+        token,
+        supabaseSynced: syncResult.synced,
+        supabaseMessage: syncResult.message,
+      });
+    } finally {
+      sessionSlot.release();
     }
-
-    const profile: UserProfile = {
-      id: finalId,
-      email: data.email,
-      nome: data.nome,
-      telefone: data.telefone,
-      whatsapp: data.whatsapp,
-      facebook_url: data.facebook_url,
-      instagram_url: data.instagram_url,
-      empresa_nome: data.empresa_nome,
-      empresa_url: data.empresa_url,
-      cidade: data.cidade,
-      estado: data.estado,
-      role: data.role,
-      ativo: true,
-      created_at: nowIso,
-      updated_at: nowIso,
-      ultimo_acesso: 'Agora',
-    };
-
-    const passwordHash = hashPasswordScrypt(data.senha);
-    const syncResult = await persistProfileToSupabase(profile);
-    profile.supabase_synced = syncResult.synced;
-    await userProfileStore.upsertProfile(profile, { passwordHash });
-
-    const record: StoredServerAccount = {
-      profile,
-      passwordHash,
-    };
-    serverAccountsByEmail.set(profile.email, record);
-    serverAccountsById.set(profile.id, record);
-
-    const token = issueSessionToken(profile);
-    if (!token) {
-      return res.status(503).json({ error: 'Capacidade de sessões temporariamente esgotada. Tente fazer login novamente em instantes.' });
-    }
-    setSessionCookie(res, req, token);
-    return res.status(201).json({
-      user: profile,
-      token,
-      supabaseSynced: syncResult.synced,
-      supabaseMessage: syncResult.message,
-    });
   });
 
   // Auth: Login with server-side scrypt verification (or Supabase Auth if configured)
@@ -4993,6 +5448,98 @@ async function startServer() {
     await fs.rename(tmpFile, LOCAL_LISTINGS_STORE_FILE);
   }
 
+  async function applySevenDayRepublishSweep(listings: TruckItem[]): Promise<TruckItem[]> {
+    const { updatedTrucks, republishedIds } = applySevenDayAutoRepublish(listings);
+    if (republishedIds.length > 0) {
+      try {
+        const localStore = await readLocalListingsStore();
+        const updatedMap = new Map(updatedTrucks.map((t) => [t.id, t]));
+        for (const id of republishedIds) {
+          const item = updatedMap.get(id);
+          if (item) {
+            localStore.upserted[id] = item;
+          }
+        }
+        await writeLocalListingsStore(localStore);
+      } catch {
+        // Non-fatal: refreshed timestamps are still served
+      }
+    }
+    return updatedTrucks;
+  }
+
+  async function syncOwnerListingsFlags(
+    ownerUserId: string,
+    patch: { destaque?: boolean; verificado?: boolean }
+  ): Promise<void> {
+    try {
+      const catalog = await loadPublicCatalogForServer();
+      const targets = catalog.filter(
+        (item) => item.user_id === ownerUserId && !item.vendido && item.status_publicacao !== 'arquivado'
+      );
+      if (targets.length === 0) return;
+      const localStore = await readLocalListingsStore();
+      const nowIso = new Date().toISOString();
+      for (const item of targets) {
+        localStore.upserted[item.id] = {
+          ...item,
+          ...(typeof patch.destaque === 'boolean' ? { destaque: patch.destaque } : {}),
+          ...(typeof patch.verificado === 'boolean' ? { verificado: patch.verificado } : {}),
+          updated_at: nowIso,
+        };
+      }
+      await writeLocalListingsStore(localStore);
+      catalogSwrCache.invalidateAll();
+    } catch {
+      // Non-fatal sync
+    }
+  }
+
+  function resolveOwnerRole(ownerId: string, fallbackRole: string): string {
+    const ov = adminPersistenceStore.getUserOverrideSync(ownerId);
+    if (ov?.role) return ov.role;
+    const acc = serverAccountsById.get(ownerId)?.profile || sessionProfilesById.get(ownerId);
+    if (acc?.role) return acc.role;
+    const initial = INITIAL_USERS.find((u) => u.id === ownerId);
+    return initial?.role || fallbackRole;
+  }
+
+  function getAllEffectiveProfilesForNotifications(): UserProfile[] {
+    const map = new Map<string, UserProfile>();
+    for (const u of INITIAL_USERS) {
+      map.set(u.id, adminPersistenceStore.applyUserOverrideSync(u));
+    }
+    for (const p of sessionProfilesById.values()) {
+      map.set(p.id, adminPersistenceStore.applyUserOverrideSync(p));
+    }
+    for (const acc of serverAccountsById.values()) {
+      map.set(acc.profile.id, adminPersistenceStore.applyUserOverrideSync(acc.profile));
+    }
+    return Array.from(map.values());
+  }
+
+  async function triggerListingWorkflowNotifications(
+    event: 'created' | 'approved',
+    truck: TruckItem,
+    req: express.Request
+  ) {
+    try {
+      const allUsers = getAllEffectiveProfilesForNotifications();
+      const owner = allUsers.find((u) => u.id === truck.user_id);
+      const origin = resolveRequestOrigin(req);
+      return await platformNotificationsStore.processListingEvent({
+        event,
+        truck,
+        ownerName: owner?.empresa_nome || owner?.nome,
+        allUsers,
+        appOrigin: origin,
+        sendEmailBatch: resendEmailBatchSender,
+      });
+    } catch {
+      return null;
+    }
+  }
+
   async function fetchSupabaseCatalogFresh(options?: {
     listingsTable?: string;
     imagesTable?: string;
@@ -5002,7 +5549,9 @@ async function startServer() {
     const cfg = getServerSupabaseConfig();
     if (!cfg.configured || !cfg.client) {
       const localStore = await readLocalListingsStore();
-      const mergedLocal = mergeCatalogWithLocalListings(INITIAL_TRUCKS, localStore);
+      const mergedLocal = await applySevenDayRepublishSweep(
+        mergeCatalogWithLocalListings(INITIAL_TRUCKS, localStore)
+      );
       return {
         source: 'development-local',
         supabaseConfigured: false,
@@ -5122,10 +5671,11 @@ async function startServer() {
 
     // Overlay any local-server tombstones or upserted items (e.g. dev seller items whose user_id isn't in Supabase auth.users)
     const localStore = await readLocalListingsStore();
-    const finalListings =
+    const mergedListings =
       Object.keys(localStore.upserted).length > 0 || localStore.deletedIds.length > 0
         ? mergeCatalogWithLocalListings(mapped, localStore)
         : mapped;
+    const finalListings = await applySevenDayRepublishSweep(mergedListings);
 
     return {
       source: 'supabase',
@@ -5601,7 +6151,7 @@ async function startServer() {
         ? allListings
         : allListings.filter((item) => {
             const pubStatus = (item.status_publicacao || 'aprovado').toLowerCase();
-            if (pubStatus === 'aprovado') return true;
+            if (pubStatus === 'aprovado' && !item.suspenso && !item.pausado_denuncias) return true;
             return Boolean(auth && item.user_id && item.user_id === auth.uid);
           });
 
@@ -5749,7 +6299,130 @@ async function startServer() {
     if (!validated.ok) {
       return res.status(400).json({ ok: false, error: validated.error });
     }
+
+    const currentCatalog = await loadPublicCatalogForServer();
+
+    // Server-side plan listing quota enforcement (Admin is unrestricted)
+    if (auth.role !== 'admin') {
+      const planQuota = await adminPersistenceStore.getListingLimitForUser(auth.uid, auth.role);
+      const activeOwnedCount = currentCatalog.filter(
+        (item) => item.user_id === auth.uid && !item.vendido && item.status_publicacao !== 'arquivado'
+      ).length;
+      if (activeOwnedCount >= planQuota.listingLimit) {
+        return res.status(403).json({
+          ok: false,
+          code: 'PLAN_LIMIT_REACHED',
+          listingLimit: planQuota.listingLimit,
+          activeCount: activeOwnedCount,
+          planId: planQuota.planId,
+          error: `Seu plano atual (${planQuota.planName}) permite até ${planQuota.listingLimit} anúncio(s) ativo(s). Assine um plano superior em /planos para publicar mais veículos.`,
+        });
+      }
+    }
+
     const newTruck = validated.truck;
+    const ownerRole = resolveOwnerRole(newTruck.user_id, auth.role);
+
+    // 0. Server-authoritative Spam Protection (rate-limit + link/pattern spam filter)
+    const spamActorKey = auth.uid || String(req.ip || 'unknown');
+    const spamPayloadCheck = checkListingSpamPayload(newTruck);
+    if (spamPayloadCheck.isSpam && auth.role !== 'admin') {
+      await intelligenceCenterStore.recordSpamEvent({
+        actorKey: spamActorKey,
+        userId: auth.uid,
+        reason: spamPayloadCheck.reason || 'Padrão de spam detectado.',
+        listingTitulo: newTruck.titulo,
+      });
+      return res.status(400).json({
+        ok: false,
+        code: 'SPAM_BLOCKED',
+        error: spamPayloadCheck.reason || 'Conteúdo bloqueado pela proteção anti-spam.',
+      });
+    }
+    const spamRate = await intelligenceCenterStore.checkAndTrackSubmissionSpam({
+      actorKey: spamActorKey,
+      userId: auth.uid,
+      role: auth.role,
+      titulo: newTruck.titulo,
+    });
+    if (!spamRate.allowed) {
+      return res.status(429).json({
+        ok: false,
+        code: 'SPAM_RATE_LIMIT',
+        error: spamRate.reason,
+      });
+    }
+
+    // 1. Server-authoritative duplicate check + Intelligence Quality Evaluation (0-100)
+    const intelConfig = await intelligenceCenterStore.getConfig();
+    const intelEval = evaluateListingSubmissionIntelligence(
+      newTruck,
+      currentCatalog,
+      intelConfig
+    );
+    const dupCheck = intelEval.duplicate;
+    if (dupCheck.shouldBlock && auth.role !== 'admin') {
+      return res.status(409).json({
+        ok: false,
+        code: 'DUPLICATE_LISTING',
+        duplicateOfId: dupCheck.matchedListingId,
+        duplicateOfTitle: dupCheck.matchedListingTitle,
+        error:
+          dupCheck.reason ||
+          'Anúncio duplicado detectado. Edite seu anúncio já existente ou aguarde o reanúncio automático de 7 dias.',
+      });
+    }
+    if (dupCheck.isDuplicate && !dupCheck.sameOwner) {
+      newTruck.possivel_duplicado = true;
+      newTruck.duplicado_referencia_id = dupCheck.matchedListingId;
+      newTruck.duplicado_motivo = dupCheck.reason;
+    }
+
+    // 2. Server-authoritative automatic Destaque (plan with destaque_automatico OR admin)
+    const autoFeature = await adminPersistenceStore.shouldAutoFeatureForUser(
+      newTruck.user_id,
+      ownerRole
+    );
+    if (auth.role === 'admin') {
+      newTruck.destaque = req.body?.destaque !== undefined ? Boolean(req.body.destaque) : autoFeature;
+    } else {
+      newTruck.destaque = autoFeature;
+    }
+
+    // 3. Inherit Cadastro Conferido from user account verification
+    await adminPersistenceStore.ensureLoaded();
+    if (auth.role !== 'admin') {
+      newTruck.verificado = adminPersistenceStore.isUserVerifiedSync(newTruck.user_id);
+    } else if (req.body?.verificado === undefined) {
+      newTruck.verificado = adminPersistenceStore.isUserVerifiedSync(newTruck.user_id);
+    }
+
+    // 4. Server-authoritative quality score (0-100) + auto-rejection + unrealistic price alert
+    newTruck.quality_score = intelEval.quality.score;
+    newTruck.quality_band = intelEval.quality.band;
+    newTruck.quality_suggestions = intelEval.quality.suggestions;
+    newTruck.alerta_preco_irreal = intelEval.alertaPrecoIrreal;
+    newTruck.confirmado_em = newTruck.created_at;
+    if (auth.role !== 'admin' && intelEval.shouldAutoReject) {
+      newTruck.status_publicacao = 'reprovado';
+      newTruck.status = 'Reprovado';
+      newTruck.motivos_reprovacao =
+        intelEval.quality.criticalIssues.length > 0
+          ? intelEval.quality.criticalIssues
+          : intelEval.quality.suggestions;
+      newTruck.motivo_reprovacao = newTruck.motivos_reprovacao.join(' ');
+      newTruck.published_at = undefined;
+      newTruck.republished_at = undefined;
+      await adminPersistenceStore.appendAuditLog({
+        actor_id: 'sistema-qualidade',
+        actor_email: 'sistema@caminhoesavenda',
+        actor_role: 'admin',
+        acao: 'REPROVACAO_AUTOMATICA_QUALIDADE',
+        recurso: `listing:${newTruck.id}`,
+        detalhes: `Anúncio "${newTruck.titulo}" (nota ${intelEval.quality.score}/100) reprovado automaticamente: ${newTruck.motivo_reprovacao}`,
+      });
+    }
+
     const cfg = getServerSupabaseConfig();
 
     if (cfg.configured && cfg.client) {
@@ -5806,14 +6479,21 @@ async function startServer() {
             }
 
             catalogSwrCache.invalidateAll();
+            const createdListingForNotif: TruckItem = {
+              ...normalizedTruck,
+              user_id: auth.uid,
+            };
+            const notifSummary = await triggerListingWorkflowNotifications(
+              'created',
+              createdListingForNotif,
+              req
+            );
             return res.status(201).json({
               ok: true,
               storage: 'supabase',
               table: resolved.table,
-              listing: {
-                ...normalizedTruck,
-                user_id: auth.uid,
-              },
+              listing: createdListingForNotif,
+              notifications: notifSummary || undefined,
               message: `Anúncio salvo no Supabase (${resolved.table}) com sucesso!`,
             });
           }
@@ -5830,10 +6510,13 @@ async function startServer() {
       await writeLocalListingsStore(localStore);
       catalogSwrCache.invalidateAll();
 
+      const notifSummary = await triggerListingWorkflowNotifications('created', newTruck, req);
+
       return res.status(201).json({
         ok: true,
         storage: 'local-server',
         listing: newTruck,
+        notifications: notifSummary || undefined,
         message: 'Anúncio salvo no banco local do servidor.',
       });
     } catch (err: any) {
@@ -5898,6 +6581,69 @@ async function startServer() {
               return res.status(400).json({ ok: false, error: validated.error });
             }
 
+            const patchCatalog = await loadPublicCatalogForServer();
+            const patchDup = detectDuplicateListing(validated.updated, patchCatalog, existing.id);
+            if (patchDup.shouldBlock && auth.role !== 'admin') {
+              return res.status(409).json({
+                ok: false,
+                code: 'DUPLICATE_LISTING',
+                duplicateOfId: patchDup.matchedListingId,
+                duplicateOfTitle: patchDup.matchedListingTitle,
+                error: patchDup.reason || 'Alteração gera duplicidade com outro anúncio seu ativo.',
+              });
+            }
+            if (patchDup.isDuplicate && !patchDup.sameOwner) {
+              validated.updated.possivel_duplicado = true;
+              validated.updated.duplicado_referencia_id = patchDup.matchedListingId;
+              validated.updated.duplicado_motivo = patchDup.reason;
+            }
+
+            const targetOwnerRole = resolveOwnerRole(validated.updated.user_id, auth.role);
+            const targetAutoFeature = await adminPersistenceStore.shouldAutoFeatureForUser(
+              validated.updated.user_id,
+              targetOwnerRole
+            );
+            if (auth.role !== 'admin') {
+              validated.updated.destaque = targetAutoFeature;
+              validated.updated.verificado = adminPersistenceStore.isUserVerifiedSync(
+                validated.updated.user_id
+              );
+              const isResubmitOrFixingRejected =
+                existing.status_publicacao === 'reprovado' || req.body?.resubmit_for_review === true;
+              if (isResubmitOrFixingRejected) {
+                const qEval = evaluateListingAutoQuality(validated.updated);
+                validated.updated.alerta_preco_irreal = qEval.alertaPrecoIrreal;
+                if (!qEval.approvedForReview) {
+                  validated.updated.status_publicacao = 'reprovado';
+                  validated.updated.status = 'Reprovado';
+                  validated.updated.motivos_reprovacao = qEval.reasons;
+                  validated.updated.motivo_reprovacao = qEval.summary;
+                } else {
+                  validated.updated.status_publicacao = 'pendente';
+                  validated.updated.status = 'Pendente';
+                  validated.updated.motivos_reprovacao = undefined;
+                  validated.updated.motivo_reprovacao = undefined;
+                }
+              }
+            } else if (
+              validated.updated.status_publicacao === 'aprovado' &&
+              existing.status_publicacao !== 'aprovado' &&
+              req.body?.destaque === undefined
+            ) {
+              validated.updated.destaque = targetAutoFeature;
+            }
+            const updatedQuality = evaluateQualityScore(validated.updated);
+            validated.updated.quality_score = updatedQuality.score;
+            validated.updated.quality_band = updatedQuality.band;
+            validated.updated.quality_suggestions = updatedQuality.suggestions;
+            validated.updated.confirmado_em = validated.updated.updated_at;
+            validated.updated.aviso_confirmacao_enviado_em = undefined;
+            validated.updated.prioridade_reduzida = false;
+            validated.updated.alerta_preco_irreal = isUnrealisticPriceBelowFipe(
+              validated.updated.preco,
+              validated.updated.preco_fipe
+            );
+
             const row = buildSupabaseListingRow(validated.updated, {
               tableName: resolved.table,
               knownColumns: schemaInfo.columns,
@@ -5936,6 +6682,34 @@ async function startServer() {
             await writeLocalListingsStore(localStore);
 
             catalogSwrCache.invalidateAll();
+            if (
+              auth.role === 'admin' &&
+              existing.status_publicacao !== validated.updated.status_publicacao
+            ) {
+              await adminPersistenceStore.appendAuditLog({
+                actor_id: auth.uid,
+                actor_email: auth.email,
+                actor_role: auth.role,
+                acao:
+                  validated.updated.status_publicacao === 'aprovado'
+                    ? 'APROVACAO_ANUNCIO'
+                    : validated.updated.status_publicacao === 'reprovado'
+                      ? 'REPROVACAO_ANUNCIO'
+                      : 'MODERACAO_ANUNCIO',
+                recurso: `listing:${validated.updated.id}`,
+                detalhes:
+                  validated.updated.status_publicacao === 'reprovado'
+                    ? `Anúncio "${validated.updated.titulo}" reprovado — Motivo: ${validated.updated.motivo_reprovacao || 'não informado'}.`
+                    : `Anúncio "${validated.updated.titulo}" alterado para ${validated.updated.status_publicacao}.`,
+              });
+            }
+            if (
+              validated.updated.status_publicacao === 'aprovado' &&
+              (existing.status_publicacao !== 'aprovado' ||
+                (validated.updated.repasse && validated.updated.abaixo_fipe))
+            ) {
+              await triggerListingWorkflowNotifications('approved', validated.updated, req);
+            }
             return res.json({
               ok: true,
               storage: 'supabase',
@@ -5974,10 +6748,110 @@ async function startServer() {
         return res.status(400).json({ ok: false, error: validated.error });
       }
 
+      const patchDup = detectDuplicateListing(validated.updated, merged, existing.id);
+      if (patchDup.shouldBlock && auth.role !== 'admin') {
+        return res.status(409).json({
+          ok: false,
+          code: 'DUPLICATE_LISTING',
+          duplicateOfId: patchDup.matchedListingId,
+          duplicateOfTitle: patchDup.matchedListingTitle,
+          error: patchDup.reason || 'Alteração gera duplicidade com outro anúncio seu ativo.',
+        });
+      }
+      if (patchDup.isDuplicate && !patchDup.sameOwner) {
+        validated.updated.possivel_duplicado = true;
+        validated.updated.duplicado_referencia_id = patchDup.matchedListingId;
+        validated.updated.duplicado_motivo = patchDup.reason;
+      }
+
+      const targetOwnerRole = resolveOwnerRole(validated.updated.user_id, auth.role);
+      const targetAutoFeature = await adminPersistenceStore.shouldAutoFeatureForUser(
+        validated.updated.user_id,
+        targetOwnerRole
+      );
+      if (auth.role !== 'admin') {
+        validated.updated.destaque = targetAutoFeature;
+        validated.updated.verificado = adminPersistenceStore.isUserVerifiedSync(
+          validated.updated.user_id
+        );
+        const isResubmitOrFixingRejected =
+          existing.status_publicacao === 'reprovado' || req.body?.resubmit_for_review === true;
+        if (isResubmitOrFixingRejected) {
+          const qEval = evaluateListingAutoQuality(validated.updated);
+          validated.updated.alerta_preco_irreal = qEval.alertaPrecoIrreal;
+          if (!qEval.approvedForReview) {
+            validated.updated.status_publicacao = 'reprovado';
+            validated.updated.status = 'Reprovado';
+            validated.updated.motivos_reprovacao = qEval.reasons;
+            validated.updated.motivo_reprovacao = qEval.summary;
+          } else {
+            validated.updated.status_publicacao = 'pendente';
+            validated.updated.status = 'Pendente';
+            validated.updated.motivos_reprovacao = undefined;
+            validated.updated.motivo_reprovacao = undefined;
+          }
+        }
+      } else if (
+        validated.updated.status_publicacao === 'aprovado' &&
+        existing.status_publicacao !== 'aprovado' &&
+        req.body?.destaque === undefined
+      ) {
+        validated.updated.destaque = targetAutoFeature;
+      }
+      const updatedQuality = evaluateQualityScore(validated.updated);
+      validated.updated.quality_score = updatedQuality.score;
+      validated.updated.quality_band = updatedQuality.band;
+      validated.updated.quality_suggestions = updatedQuality.suggestions;
+      validated.updated.confirmado_em = validated.updated.updated_at;
+      validated.updated.aviso_confirmacao_enviado_em = undefined;
+      validated.updated.prioridade_reduzida = false;
+      validated.updated.alerta_preco_irreal = isUnrealisticPriceBelowFipe(
+        validated.updated.preco,
+        validated.updated.preco_fipe
+      );
+
       localStore.upserted[existing.id] = validated.updated;
       localStore.deletedIds = localStore.deletedIds.filter((id) => id !== existing.id);
       await writeLocalListingsStore(localStore);
       catalogSwrCache.invalidateAll();
+
+      const updatedElig = validateTruckDistributionEligibility(validated.updated, {
+        uid: auth.uid,
+        role: 'admin',
+      });
+      if (!updatedElig.ok && cancelUnavailableTruckTasksHook) {
+        await cancelUnavailableTruckTasksHook(existing.id, updatedElig.error).catch(() => undefined);
+      }
+
+      if (
+        auth.role === 'admin' &&
+        existing.status_publicacao !== validated.updated.status_publicacao
+      ) {
+        await adminPersistenceStore.appendAuditLog({
+          actor_id: auth.uid,
+          actor_email: auth.email,
+          actor_role: auth.role,
+          acao:
+            validated.updated.status_publicacao === 'aprovado'
+              ? 'APROVACAO_ANUNCIO'
+              : validated.updated.status_publicacao === 'reprovado'
+                ? 'REPROVACAO_ANUNCIO'
+                : 'MODERACAO_ANUNCIO',
+          recurso: `listing:${existing.id}`,
+          detalhes:
+            validated.updated.status_publicacao === 'reprovado'
+              ? `Anúncio "${validated.updated.titulo}" reprovado — Motivo: ${validated.updated.motivo_reprovacao || 'não informado'}.`
+              : `Anúncio "${validated.updated.titulo}" alterado para ${validated.updated.status_publicacao}.`,
+        });
+      }
+
+      if (
+        validated.updated.status_publicacao === 'aprovado' &&
+        (existing.status_publicacao !== 'aprovado' ||
+          (validated.updated.repasse && validated.updated.abaixo_fipe))
+      ) {
+        await triggerListingWorkflowNotifications('approved', validated.updated, req);
+      }
 
       return res.json({
         ok: true,
@@ -6056,6 +6930,14 @@ async function startServer() {
             await writeLocalListingsStore(localStore);
 
             catalogSwrCache.invalidateAll();
+            await adminPersistenceStore.appendAuditLog({
+              actor_id: auth.uid,
+              actor_email: auth.email,
+              actor_role: auth.role,
+              acao: 'EXCLUSAO_ANUNCIO',
+              recurso: `listing:${listingId}`,
+              detalhes: `Anúncio ${listingId} excluído do Supabase (${resolved.table}).`,
+            });
             return res.json({
               ok: true,
               id: listingId,
@@ -6096,6 +6978,14 @@ async function startServer() {
       }
       await writeLocalListingsStore(localStore);
       catalogSwrCache.invalidateAll();
+      await adminPersistenceStore.appendAuditLog({
+        actor_id: auth.uid,
+        actor_email: auth.email,
+        actor_role: auth.role,
+        acao: 'EXCLUSAO_ANUNCIO',
+        recurso: `listing:${existing.id}`,
+        detalhes: `Anúncio "${existing.titulo}" (${existing.id}) excluído do banco local do servidor.`,
+      });
 
       return res.json({
         ok: true,
@@ -7380,15 +8270,28 @@ async function startServer() {
     }
   });
 
+  // Hook shared across PATCH /api/listings/:id and moderation actions to auto-cancel scheduled posts on sold/suspended
+  let cancelUnavailableTruckTasksHook:
+    | ((truckId: string, reason: string) => Promise<void>)
+    | null = null;
+
   // Central Multicanal de Divulgação (OAuth Oficial, Fila, Status, Webhooks, Telegram Bot e XML Importer)
-  registerMultichannelRoutes(app, {
+  const multichannelHandle = registerMultichannelRoutes(app, {
     dataDir: path.resolve(__dirname, 'data'),
     sessionSecret: SESSION_SIGNING_SECRET,
     requireAdmin,
     requireBroadcastUser,
     verifySessionToken,
+    verifyAuth: (req) => verifySessionFromRequest(req),
     getCatalog: loadPublicCatalogForServer,
   });
+
+  cancelUnavailableTruckTasksHook = async (truckId: string, reason: string) => {
+    await multichannelHandle.cancelUnavailableTruckTasks(
+      new Set([truckId]),
+      new Map([[truckId, reason]])
+    );
+  };
 
   // Captação e Fila de Leads de Parceiros com Consentimento LGPD (Financiamento, Seguro/Rastreador e Laudo)
   registerPartnerLeadRoutes(app, {
@@ -7415,10 +8318,11 @@ async function startServer() {
     getCatalog: loadPublicCatalogForServer,
   });
 
-  // Persistência Administrativa Real de Usuários (/admin/usuarios) e Selo de Revendas (/admin/revendas)
+  // Persistência Administrativa Real de Usuários (/admin/usuarios), Verificação de Cadastro e Selo de Revendas (/admin/revendas)
   registerAdminPersistenceRoutes(app, {
     store: adminPersistenceStore,
     requireAdmin,
+    requireAuthenticated: requireRoles('comprador', 'vendedor', 'revenda', 'admin'),
     verifyAuth: (req) => verifySessionFromRequest(req),
     activeServerSessions,
     listServerProfiles: () => {
@@ -7442,8 +8346,396 @@ async function startServer() {
       sessionProfilesById.set(userId, updated);
       return updated;
     },
+    applyProfileVerificationInMemory: (userId, patch) => {
+      const acc = serverAccountsById.get(userId);
+      const cached = sessionProfilesById.get(userId);
+      const base = acc?.profile || cached;
+      if (!base) return null;
+      const updated: UserProfile = {
+        ...base,
+        cadastro_conferido: patch.cadastro_conferido,
+        ...(patch.cadastro_conferido_em ? { cadastro_conferido_em: patch.cadastro_conferido_em } : {}),
+        ...(patch.cadastro_perfil ? { cadastro_perfil: patch.cadastro_perfil } : {}),
+        ...(patch.cadastro_documento_tipo ? { cadastro_documento_tipo: patch.cadastro_documento_tipo } : {}),
+        ...(patch.cadastro_documento_mascarado
+          ? { cadastro_documento_mascarado: patch.cadastro_documento_mascarado }
+          : {}),
+        ...(patch.whatsapp ? { whatsapp: patch.whatsapp } : {}),
+        ...(patch.cidade ? { cidade: patch.cidade } : {}),
+        ...(patch.estado ? { estado: patch.estado } : {}),
+        ...(patch.empresa_nome ? { empresa_nome: patch.empresa_nome } : {}),
+        updated_at: new Date().toISOString(),
+      };
+      if (acc) acc.profile = updated;
+      sessionProfilesById.set(userId, updated);
+      return updated;
+    },
+    onUserPlanChanged: async (userId, autoFeature) => {
+      await syncOwnerListingsFlags(userId, { destaque: autoFeature });
+    },
+    onUserVerificationChanged: async (userId, verified) => {
+      await syncOwnerListingsFlags(userId, { verificado: verified });
+    },
     syncUserToSupabase: (profile) => persistProfileToSupabase(profile),
   });
+
+  // Denúncias de anúncios (público + fila administrativa + pausa automática a partir de 3 denúncias distintas)
+  const listingReportsStore = new ListingReportsStore(path.resolve(__dirname, 'data'));
+  registerListingReportsRoutes(app, {
+    store: listingReportsStore,
+    sessionSalt: SESSION_SIGNING_SECRET,
+    requireAdmin,
+    verifyAuth: (req) => verifySessionFromRequest(req),
+    getCatalog: loadPublicCatalogForServer,
+    onAutoPauseListing: async (listingId, distinctReportsCount) => {
+      const catalog = await loadPublicCatalogForServer();
+      const target = catalog.find((item) => item.id === listingId);
+      if (!target) return;
+      const localStore = await readLocalListingsStore();
+      localStore.upserted[target.id] = {
+        ...target,
+        status_publicacao: 'pendente',
+        status: 'Pendente',
+        pausado_denuncias: true,
+        denuncias_count: distinctReportsCount,
+        updated_at: new Date().toISOString(),
+      };
+      await writeLocalListingsStore(localStore);
+      catalogSwrCache.invalidateAll();
+    },
+    onAdminListingAction: async (listingId, action, actor, motivo) => {
+      const catalog = await loadPublicCatalogForServer();
+      const target = catalog.find((item) => item.id === listingId);
+      if (!target) return;
+      const localStore = await readLocalListingsStore();
+      const nowIso = new Date().toISOString();
+      if (action === 'pausar') {
+        localStore.upserted[target.id] = {
+          ...target,
+          status_publicacao: 'pendente',
+          status: 'Pendente',
+          pausado_denuncias: true,
+          moderated_by: actor.uid,
+          moderated_at: nowIso,
+          updated_at: nowIso,
+        };
+      } else if (action === 'reprovar') {
+        localStore.upserted[target.id] = {
+          ...target,
+          status_publicacao: 'reprovado',
+          status: 'Reprovado',
+          pausado_denuncias: false,
+          motivo_reprovacao: motivo || 'Anúncio reprovado após análise de denúncias.',
+          moderated_by: actor.uid,
+          moderated_at: nowIso,
+          updated_at: nowIso,
+        };
+      } else if (action === 'reativar') {
+        localStore.upserted[target.id] = {
+          ...target,
+          status_publicacao: 'aprovado',
+          status: 'Publicado',
+          pausado_denuncias: false,
+          republished_at: target.republished_at || target.published_at || nowIso,
+          moderated_by: actor.uid,
+          moderated_at: nowIso,
+          updated_at: nowIso,
+        };
+      }
+      await writeLocalListingsStore(localStore);
+      catalogSwrCache.invalidateAll();
+    },
+    appendAuditLog: (entry) => adminPersistenceStore.appendAuditLog(entry),
+  });
+
+  // Notificações de fluxo do admin, alertas de correção ao criador, push por modelo parecido e e-mail de repasse abaixo da FIPE
+  registerPlatformNotificationRoutes(app, {
+    store: platformNotificationsStore,
+    verifyAuth: (req) => verifySessionFromRequest(req),
+    requireAdmin,
+    getCatalog: loadPublicCatalogForServer,
+    onMarkListingNeedsCorrection: async (listingId, motivo, actor) => {
+      const catalog = await loadPublicCatalogForServer();
+      const target = catalog.find((item) => item.id === listingId);
+      if (!target) return;
+      const localStore = await readLocalListingsStore();
+      const nowIso = new Date().toISOString();
+      localStore.upserted[target.id] = {
+        ...target,
+        status_publicacao: 'reprovado',
+        status: 'Reprovado',
+        motivo_reprovacao: motivo,
+        motivos_reprovacao: [motivo],
+        moderated_by: actor.uid,
+        moderated_at: nowIso,
+        updated_at: nowIso,
+      };
+      await writeLocalListingsStore(localStore);
+      catalogSwrCache.invalidateAll();
+    },
+    appendAuditLog: (entry) => adminPersistenceStore.appendAuditLog(entry),
+  });
+
+  // Central de Inteligência de Anúncios (backend único: usuário restrito aos próprios anúncios + admin completo + rotina 7d/monitoramento)
+  const saveIntelligenceUpdatedTrucks = async (trucksToSave: readonly TruckItem[]) => {
+    if (trucksToSave.length === 0) return;
+    const localStore = await readLocalListingsStore();
+    for (const item of trucksToSave) {
+      localStore.upserted[item.id] = item;
+    }
+    await writeLocalListingsStore(localStore);
+    catalogSwrCache.invalidateAll();
+  };
+
+  registerIntelligenceCenterRoutes(app, {
+    store: intelligenceCenterStore,
+    verifyAuth: (req) => verifySessionFromRequest(req),
+    requireAdmin,
+    getCatalog: loadPublicCatalogForServer,
+    getAllUsers: async () => getAllEffectiveProfilesForNotifications(),
+    getReports: () => listingReportsStore.listReports(),
+    getAuditLogs: async (limit = 150) => {
+      const state = await adminPersistenceStore.ensureLoaded();
+      return (state.auditLogs || []).slice(0, limit);
+    },
+    getUserPlanSummary: async (userId, role) => {
+      const [limitInfo, autoDestaque] = await Promise.all([
+        adminPersistenceStore.getListingLimitForUser(userId, role as UserProfile['role']),
+        adminPersistenceStore.shouldAutoFeatureForUser(userId, role),
+      ]);
+      return {
+        ...limitInfo,
+        autoDestaque,
+      };
+    },
+    saveUpdatedTrucks: saveIntelligenceUpdatedTrucks,
+    notificationsStore: platformNotificationsStore,
+    appendAuditLog: (entry) => adminPersistenceStore.appendAuditLog(entry),
+    onAdminModerationAction: async ({ listingId, action, actor, motivo }) => {
+      const catalog = await loadPublicCatalogForServer();
+      const target = catalog.find((item) => item.id === listingId);
+      if (!target) {
+        return { ok: false, status: 404, error: 'Anúncio não encontrado.' };
+      }
+
+      const nowIso = new Date().toISOString();
+      if (action === 'remover') {
+        const localStore = await readLocalListingsStore();
+        delete localStore.upserted[target.id];
+        if (!localStore.deletedIds.includes(target.id)) {
+          localStore.deletedIds.push(target.id);
+        }
+        await writeLocalListingsStore(localStore);
+        catalogSwrCache.invalidateAll();
+        await adminPersistenceStore.appendAuditLog({
+          actor_id: actor.uid,
+          actor_email: actor.email || '',
+          actor_role: actor.role,
+          acao: 'ADMIN_REMOVER_ANUNCIO',
+          recurso: `listing:${target.id}`,
+          detalhes: `Anúncio "${target.titulo}" removido pela Central de Inteligência.`,
+        });
+        return { ok: true };
+      }
+
+      const next: TruckItem = { ...target, updated_at: nowIso };
+      let auditAction = 'ADMIN_INTELIGENCIA_ACAO';
+      let auditDetail = `Ação ${action} aplicada em "${target.titulo}".`;
+
+      if (action === 'aprovar') {
+        const ownerRole = resolveOwnerRole(target.user_id, 'vendedor');
+        const autoFeat = await adminPersistenceStore.shouldAutoFeatureForUser(target.user_id, ownerRole);
+        next.status_publicacao = 'aprovado';
+        next.status = 'Publicado';
+        next.suspenso = false;
+        next.suspenso_motivo = undefined;
+        next.pausado_denuncias = false;
+        next.motivo_reprovacao = undefined;
+        next.motivos_reprovacao = undefined;
+        next.published_at = target.published_at || nowIso;
+        next.republished_at = target.republished_at || nowIso;
+        next.destaque = target.destaque || autoFeat;
+        next.moderated_by = actor.uid;
+        next.moderated_at = nowIso;
+        auditAction = 'APROVACAO_ANUNCIO';
+      } else if (action === 'reprovar' || action === 'solicitar_correcao') {
+        const reasonText =
+          motivo || 'Ajuste fotos, descrição e especificações técnicas para nova aprovação.';
+        next.status_publicacao = 'reprovado';
+        next.status = 'Reprovado';
+        next.motivo_reprovacao = reasonText;
+        next.motivos_reprovacao = [reasonText];
+        next.moderated_by = actor.uid;
+        next.moderated_at = nowIso;
+        auditAction = 'REPROVACAO_CORRECAO_ANUNCIO';
+        auditDetail = `${auditDetail} Motivo: ${reasonText}`;
+        if (target.user_id) {
+          await platformNotificationsStore.addNotification({
+            recipient_user_id: target.user_id,
+            type: 'correcao_anuncio',
+            title: `Correção solicitada: ${target.titulo}`,
+            message: reasonText,
+            listing_id: target.id,
+            listing_titulo: target.titulo,
+            action_label: 'Corrigir e Reenviar',
+            action_route: '/painel/anuncios',
+            metadata: { quality_issues: [reasonText] },
+          });
+        }
+      } else if (action === 'suspender') {
+        next.suspenso = true;
+        next.suspenso_motivo = motivo || 'Suspenso temporariamente pela moderação.';
+        next.moderated_by = actor.uid;
+        next.moderated_at = nowIso;
+        auditAction = 'SUSPENSAO_ANUNCIO';
+      } else if (action === 'reativar') {
+        next.suspenso = false;
+        next.suspenso_motivo = undefined;
+        next.pausado_denuncias = false;
+        next.prioridade_reduzida = false;
+        next.confirmado_em = nowIso;
+        next.status_publicacao = 'aprovado';
+        next.status = 'Publicado';
+        auditAction = 'REATIVACAO_ANUNCIO';
+      } else if (action === 'destacar') {
+        next.destaque = true;
+        auditAction = 'DESTAQUE_MANUAL_ADMIN';
+      } else if (action === 'remover_destaque') {
+        next.destaque = false;
+        auditAction = 'REMOCAO_DESTAQUE_ADMIN';
+      } else if (action === 'marcar_vendido') {
+        next.vendido = true;
+        next.reservado = false;
+        next.status_negociacao = 'vendido';
+        next.status = 'Vendido';
+        auditAction = 'MARCAR_VENDIDO_ADMIN';
+      } else if (action === 'reabrir') {
+        next.vendido = false;
+        next.reservado = false;
+        next.status_negociacao = 'disponivel';
+        next.status = next.status_publicacao === 'aprovado' ? 'Publicado' : 'Pendente';
+        auditAction = 'REABRIR_ANUNCIO_ADMIN';
+      }
+
+      const q = evaluateQualityScore(next);
+      next.quality_score = q.score;
+      next.quality_band = q.band;
+      next.quality_suggestions = q.suggestions;
+
+      await saveIntelligenceUpdatedTrucks([next]);
+      const nextElig = validateTruckDistributionEligibility(next, { uid: actor.uid, role: 'admin' });
+      if (!nextElig.ok && cancelUnavailableTruckTasksHook) {
+        await cancelUnavailableTruckTasksHook(target.id, nextElig.error).catch(() => undefined);
+      }
+      await adminPersistenceStore.appendAuditLog({
+        actor_id: actor.uid,
+        actor_email: actor.email || '',
+        actor_role: actor.role,
+        acao: auditAction,
+        recurso: `listing:${target.id}`,
+        detalhes: auditDetail,
+      });
+      return { ok: true, truck: next };
+    },
+  });
+
+  // Guarded persistent background scheduler (runs 7d renewal + availability monitoring without duplicate timers)
+  const runMaintenanceCycle = (source: 'boot_sweep' | 'scheduled') =>
+    intelligenceCenterStore
+      .runScheduledMaintenance({
+        source,
+        getCatalog: loadPublicCatalogForServer,
+        getReports: () => listingReportsStore.listReports(),
+        saveUpdatedTrucks: saveIntelligenceUpdatedTrucks,
+        notificationsStore: platformNotificationsStore,
+        appendAuditLog: (entry) => adminPersistenceStore.appendAuditLog(entry),
+      })
+      .catch(() => undefined);
+
+  setTimeout(() => void runMaintenanceCycle('boot_sweep'), 4000);
+  const maintenanceTimer = setInterval(() => void runMaintenanceCycle('scheduled'), 6 * 60 * 60 * 1000);
+  if (typeof maintenanceTimer.unref === 'function') {
+    maintenanceTimer.unref();
+  }
+
+  // Eventos server-side deduplicados de visualização e clique no WhatsApp (com isolamento por dono/admin)
+  const listingMetricsStore = new ListingMetricsStore(path.resolve(__dirname, 'data'));
+  registerListingMetricsRoutes(app, {
+    dataDir: path.resolve(__dirname, 'data'),
+    store: listingMetricsStore,
+    sessionSalt: SESSION_SIGNING_SECRET,
+    requireAuthenticated: requireRoles('comprador', 'vendedor', 'revenda', 'admin'),
+    verifyAuth: (req) => verifySessionFromRequest(req),
+    getCatalog: loadPublicCatalogForServer,
+    countPartnerLeads: async ({ scope, ownerUid, period }) => {
+      try {
+        const raw = await fs.readFile(
+          path.resolve(__dirname, 'data', 'partner-leads.json'),
+          'utf8'
+        );
+        const parsed = JSON.parse(raw) as { leads?: Array<{ ownerUserId?: string; createdAt?: string }> };
+        const leads = Array.isArray(parsed?.leads) ? parsed.leads : [];
+        const periodDays = period === '7d' ? 7 : period === '30d' ? 30 : null;
+        const cutoff = periodDays !== null ? Date.now() - periodDays * 24 * 60 * 60 * 1000 : null;
+        return leads.filter((lead) => {
+          if (scope === 'owner' && lead.ownerUserId !== ownerUid) return false;
+          if (cutoff !== null) {
+            const ts = Date.parse(String(lead.createdAt || ''));
+            if (!Number.isFinite(ts) || ts < cutoff) return false;
+          }
+          return true;
+        }).length;
+      } catch {
+        return 0;
+      }
+    },
+  });
+
+  // Central de Metas Diárias, Melhores Horários, IA Multiprovedor e Automação de Divulgação
+  const aiOrchestrator = new MultiProviderAiOrchestrator({ env: process.env });
+  const growthOperationsStore = new GrowthOperationsStore(path.resolve(__dirname, 'data'));
+  registerGrowthOperationsRoutes(app, {
+    store: growthOperationsStore,
+    multichannelHandle,
+    aiOrchestrator,
+    notificationsStore: platformNotificationsStore,
+    requireAdmin,
+    requireBroadcastUser,
+    verifyAuth: (req) => verifySessionFromRequest(req),
+    getCatalog: loadPublicCatalogForServer,
+    getMetricEvents: () => listingMetricsStore.getEvents(),
+    getSellerPlanMeta: async (uid) => {
+      const [limitInfo, autoDestaque] = await Promise.all([
+        adminPersistenceStore.getListingLimitForUser(uid, 'vendedor'),
+        adminPersistenceStore.shouldAutoFeatureForUser(uid, 'vendedor'),
+      ]);
+      return {
+        autoDestaque,
+        listingLimit: limitInfo.listingLimit,
+      };
+    },
+    appendAuditLog: async (entry) => {
+      await adminPersistenceStore.appendAuditLog(entry);
+    },
+  });
+
+  const runGrowthAutomationTick = (trigger: 'boot' | 'scheduled') =>
+    growthOperationsStore
+      .runAutomationCycle({
+        trigger,
+        multichannelHandle,
+        getCatalog: loadPublicCatalogForServer,
+        getMetricEvents: () => listingMetricsStore.getEvents(),
+        aiOrchestrator,
+        notificationsStore: platformNotificationsStore,
+      })
+      .catch(() => undefined);
+
+  setTimeout(() => void runGrowthAutomationTick('boot'), 7000);
+  const growthTimer = setInterval(() => void runGrowthAutomationTick('scheduled'), 5 * 60 * 1000);
+  if (typeof growthTimer.unref === 'function') {
+    growthTimer.unref();
+  }
 
   const isProduction = process.env.NODE_ENV === 'production';
 
@@ -7625,11 +8917,18 @@ async function startServer() {
   }, 5 * 60_000);
   memorySweepTimer.unref();
 
+  // Periodic 7-day auto-republish sweep (unref'd hourly interval + initial startup pass)
+  const autoRepublishTimer = setInterval(() => {
+    void loadPublicCatalogForServer().catch(() => {});
+  }, 60 * 60_000);
+  autoRepublishTimer.unref();
+
   let shuttingDown = false;
   const gracefulShutdown = () => {
     if (shuttingDown) return;
     shuttingDown = true;
     clearInterval(memorySweepTimer);
+    clearInterval(autoRepublishTimer);
     void viteDevServer?.close().catch(() => {});
     httpServer.close(() => {
       process.exit(0);
@@ -7641,15 +8940,12 @@ async function startServer() {
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Server running on http://localhost:${PORT}`);
-    // Pre-warm Supabase catalog cache in the background so the very first visitor gets instant <5ms responses
-    const cfg = getServerSupabaseConfig();
-    if (cfg.configured) {
-      setTimeout(() => {
-        void loadSupabaseCatalogCached({ limit: 250 }).catch(() => {
-          // Ignore startup pre-warm failure; live requests will retry automatically
-        });
-      }, 150);
-    }
+    // Pre-warm catalog & run initial 7-day auto-republish check in the background
+    setTimeout(() => {
+      void loadSupabaseCatalogCached({ limit: 250 }).catch(() => {
+        // Ignore startup pre-warm failure; live requests will retry automatically
+      });
+    }, 150);
   });
 }
 

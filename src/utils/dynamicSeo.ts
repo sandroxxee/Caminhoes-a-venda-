@@ -351,6 +351,39 @@ export function resolveRouteSeoMeta(
     };
   }
 
+  // 3b. Freight & Real-Time Toll Calculator (/frete)
+  if (pathname === '/frete' || pathname === '/calculadora-frete') {
+    const title = formatRouteTitle('Calculadora de Frete e Pedágio em Tempo Real', siteName);
+    const description = clampSeoText(
+      'Calcule rotas no mapa, distância, consumo médio de diesel, pedágio em tempo real por eixo e tempo de percurso para caminhões no Brasil.',
+      160
+    );
+    const canonicalUrl = `${origin}/frete`;
+    return {
+      path: '/frete',
+      title,
+      description,
+      canonicalUrl,
+      robots: 'index, follow',
+      ogType: 'website',
+      siteName,
+      locale: 'pt_BR',
+      imageUrl: defaultImage,
+      imageWidth: OG_CARD_WIDTH,
+      imageHeight: OG_CARD_HEIGHT,
+      twitterCard: 'summary_large_image',
+      jsonLd: {
+        '@context': 'https://schema.org',
+        '@type': 'WebApplication',
+        name: title,
+        description,
+        url: canonicalUrl,
+        applicationCategory: 'BusinessApplication',
+        inLanguage: 'pt-BR',
+      },
+    };
+  }
+
   // 4. Partner Dealership Directory (/parcerias/revendas)
   if (pathname === '/parcerias/revendas') {
     const title = formatRouteTitle('Revendas e Concessionárias Parceiras', siteName);

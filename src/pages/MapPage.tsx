@@ -290,7 +290,7 @@ export const MapPage: React.FC = () => {
                         </span>
                       </p>
                       <div className="text-xs font-black text-slate-950 dark:text-[#fde047] tabular-nums">
-                        {brlFormatter.format(truck.preco)}
+                        {truck.preco > 0 ? brlFormatter.format(truck.preco) : 'Valor a consultar'}
                       </div>
                     </div>
                   </button>

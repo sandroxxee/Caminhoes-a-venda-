@@ -373,7 +373,7 @@ export const MobileBottomNav: React.FC = memo(() => {
                         const thumb =
                           truck.imagens?.find((i) => i.principal)?.image_url ||
                           truck.imagens?.[0]?.image_url ||
-                          '/assets/aistudio/Marketplace-de-Caminhoes-em-Destaque_b4007576.jpg';
+                          '/src/assets/images/truck_actros_white_1794670547112.jpg';
                         return (
                           <button
                             key={truck.id}
@@ -400,7 +400,7 @@ export const MobileBottomNav: React.FC = memo(() => {
                               </p>
                             </div>
                             <span className="text-xs font-black text-emerald-700 dark:text-emerald-300 tabular-nums shrink-0">
-                              R$ {Math.round(truck.preco || 0).toLocaleString('pt-BR')}
+                              {truck.preco > 0 ? `R$ ${Math.round(truck.preco).toLocaleString('pt-BR')}` : 'Valor a consultar'}
                             </span>
                           </button>
                         );

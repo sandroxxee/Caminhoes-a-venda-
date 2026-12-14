@@ -1,8 +1,13 @@
 # Próximas correções com IA — Caminhões à Venda
 
-**Data:** 26 de novembro de 2026
+**Data original da auditoria:** 26 de novembro de 2026
+**Última atualização verificada em código:** 13 de dezembro de 2026
 **Escopo:** tradução dos achados da análise funcional existente em uma orientação de implementação incremental, priorizada por risco operacional e dependências.
-**Limite da revisão:** esta auditoria é **estática** e se baseia nos achados registrados em `ANALISE-FUNCIONAL-E-MELHORIAS-COMERCIAIS.md` e nos caminhos presentes no repositório. Não houve comprovação em runtime de deploy, permissões, configuração de provedores, comportamento com credenciais reais ou gravação em banco. A revisão não garante venda, conversão, aumento de leads ou receita e **este documento não aplica as mudanças**. Antes de implementar, releia o código e o `README.md`; confirme os fluxos no ambiente apropriado.
+**Limite da revisão:** o backlog original de 26/11/2026 é mantido abaixo como referência histórica. Em **13/12/2026** foram aplicados os **Lotes 1, 2 e 3** e executada a suíte completa (`npm test`: **647/647** + 18/18 nos testes complementares; `tsc --noEmit` e `vite build` com 0 erros), sem execução contra credenciais reais de Supabase/produção.
+
+> ### Delta verificado em 13/12/2026 (Lotes 1, 2 e 3 concluídos vs. bloqueios externos remanescentes)
+> - **Concluído em código até 13/12/2026:** autenticação com sessão revogável `sid` + `reserveSlot` + rate-limit; CRUD `/api/listings*` com ownership e `revenda_id` server-side; `GET /api/listings` ocultando pendentes/reprovados do público; `PlanosPage.tsx` travando simulação PIX apenas em `DEV`; `ListingsPage.tsx` com texto honesto em Buscas Salvas; `DetailModalOrPage.tsx` com 404 limpo e `relatedTrucks` filtrando `aprovado && !vendido`; `CommercialVideoPage.tsx` corrigido para `/login`; 40/40 imagens WebP otimizadas (incluindo Roteiro 02); isolamento multi-revenda + validação de ownership e elegibilidade de estoque em `multichannelServerHandler.ts`; provisionamento automático de loja `rev-${uid}` no cadastro/promoção `revenda` + distinção `Cadastrada` vs `Demonstração` em `PartnerDirectoryPage.tsx`; moderação real com `RejectListingModal.tsx` (motivo >= 5 chars no servidor, fila por idade e reenvio `resubmit_for_review`); trilha de auditoria real no servidor (`GET /api/admin/audit-logs`, `data/admin-state.json`) em `AdminSeguranca` e `AdminDashboard`; ledger deduplicado de métricas server-side (`POST /api/metrics/listing-event` + `GET /api/metrics/summary`, `data/listing-metrics.json`) com funil transparente em `AdminMetricas` e `AdminDashboard`.
+> - **Bloqueios externos / decisões de operação mantidos abertos:** implantação/validação real no Supabase + RLS em produção (A3, substituindo `data/*.json` por banco compartilhado), store multi-réplica de sessões como Redis/DB (A1), decisão e credenciais de gateway PIX real com webhook assinado (A10) e credenciais/opt-out em banco para disparos externos reais (A8/A9).
 
 ## Prompt para abrir a conversa com a IA
 

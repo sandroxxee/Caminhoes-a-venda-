@@ -32,6 +32,8 @@ import {
   ClipboardCheck,
   MessageCircle,
   Send,
+  Flag,
+  AlertTriangle,
 } from 'lucide-react';
 import { DetailPageSkeleton } from '../components/PageSkeleton';
 import { buildTruckOpenGraphMeta, syncDocumentOpenGraphMeta } from '../utils/openGraphCard';
@@ -62,6 +64,9 @@ const FinancingSimulatorModal = lazy(() =>
 );
 const EditTruckModal = lazy(() =>
   import('../components/EditTruckModal').then((m) => ({ default: m.EditTruckModal }))
+);
+const ReportListingModal = lazy(() =>
+  import('../components/ReportListingModal').then((m) => ({ default: m.ReportListingModal }))
 );
 const TruckDatasheetModal = lazy(() =>
   import('../components/TruckDatasheetModal').then((m) => ({ default: m.TruckDatasheetModal }))
@@ -131,6 +136,7 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
   const [showEditModal, setShowEditModal] = useState(false);
   const [showDatasheetModal, setShowDatasheetModal] = useState(false);
   const [showCommercialInspectionModal, setShowCommercialInspectionModal] = useState(false);
+  const [showReportModal, setShowReportModal] = useState(false);
 
   useEffect(() => {
     if (truck) {
@@ -149,7 +155,13 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
     () =>
       truck
         ? trucks
-            .filter((t) => t.id !== truck.id && (t.marca === truck.marca || t.perfil === truck.perfil))
+            .filter(
+              (t) =>
+                t.id !== truck.id &&
+                t.status_publicacao === 'aprovado' &&
+                !t.vendido &&
+                (t.marca === truck.marca || t.perfil === truck.perfil)
+            )
             .slice(0, 3)
         : [],
     [trucks, truck]
@@ -312,6 +324,14 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
             onClick={() => void handleShare()}
             fallbackIcon={<Share2 className="w-5 h-5 text-[#1877f2]" />}
           />
+          {!canEditListing && (
+            <DetailStickerActionButton
+              testId="detail-report-listing-btn"
+              label="Denunciar anúncio"
+              onClick={() => setShowReportModal(true)}
+              fallbackIcon={<Flag className="w-5 h-5 text-red-500" />}
+            />
+          )}
           {canEditListing && (
             <div data-testid="detail-owner-actions" className="flex flex-nowrap items-center gap-2 shrink-0 pl-1.5 ml-0.5 border-l border-slate-200 dark:border-slate-700">
               <DetailStickerActionButton
@@ -331,7 +351,7 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
               <DetailStickerActionButton
                 testId="detail-reserve-truck-btn"
                 iconKey="detail-bookmark"
-                label={truck.reservado ? 'Disponível' : 'Marcar Reservado'}
+                label={truck.reservado ? 'Cancelar reserva' : 'Marcar Reservado'}
                 active={Boolean(truck.reservado)}
                 activeTone="amber"
                 ariaPressed={Boolean(truck.reservado)}
@@ -362,6 +382,23 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
             canUseMarketingTools={canManageCreativeForTruck}
             onOpenShare={() => setShowShareModal(true)}
           />
+
+          {/* Discreet anti-fraud caution alert when price is >40% below FIPE */}
+          {truck.alerta_preco_irreal && (
+            <div
+              role="status"
+              data-testid="detail-unrealistic-price-alert"
+              className="rounded-2xl border border-amber-300 dark:border-amber-500/45 bg-amber-50 dark:bg-amber-950/35 px-4 py-3 flex items-start gap-3 text-xs text-amber-900 dark:text-amber-200"
+            >
+              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <p className="font-extrabold">Atenção ao valor anunciado (muito abaixo da Tabela FIPE)</p>
+                <p className="text-[11px] opacity-90">
+                  Verifique presencialmente o veículo, documentação e nunca faça transferências antecipadas antes de confirmar a procedência.
+                </p>
+              </div>
+            </div>
+          )}
 
           {/* Visual Price Drop Alert Banner */}
           {(priceMonitorSummary.totalSavingsFromBaseline > 0 || priceMonitorSummary.latestAlert) && (
@@ -657,6 +694,18 @@ export const DetailPage: React.FC<{ truckId: string; isLoading?: boolean }> = ({
             isVipPro={Boolean(currentUser && vipUserIds.includes(currentUser.id))}
             onClose={() => setShowCommercialInspectionModal(false)}
             onNotify={(msg, type = 'info') => showToast(msg, type)}
+          />
+        </Suspense>
+      )}
+
+      {/* Report Listing Modal */}
+      {showReportModal && (
+        <Suspense fallback={null}>
+          <ReportListingModal
+            listingId={truck.id}
+            listingTitle={truck.titulo}
+            onClose={() => setShowReportModal(false)}
+            onSuccess={(msg) => showToast(msg, 'success')}
           />
         </Suspense>
       )}

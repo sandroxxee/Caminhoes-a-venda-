@@ -94,10 +94,29 @@ export interface InstalledIconPack {
   installedAt?: string;
 }
 
+export interface LaunchMenuSettings {
+  showFreightNav: boolean;
+  showMapNav: boolean;
+  showPlansNav: boolean;
+  showPartnersNav: boolean;
+  showCommercialShowcase: boolean;
+}
+
+export const DEFAULT_LAUNCH_MENU_SETTINGS: LaunchMenuSettings = {
+  showFreightNav: true,
+  showMapNav: true,
+  showPlansNav: true,
+  showPartnersNav: true,
+  showCommercialShowcase: false,
+};
+
 export interface SiteSettings {
   phone: string;
   email: string;
   tagline: string;
+  brandNameTop?: string;
+  brandNameHighlight?: string;
+  brandLogoUrl?: string;
   brandSubtitle: string;
   heroSubtitle: string;
   heroTitleTop: string;
@@ -108,6 +127,7 @@ export interface SiteSettings {
   heroOverlayOpacity: number;
   activeIconPackId: string;
   installedIconPacks: InstalledIconPack[];
+  launchModules?: LaunchMenuSettings;
   iconColorMode: IconColorMode;
   customIconOverrides: Partial<Record<SiteIconKey, string>>;
   heroTypography: HeroTypographyConfig;
@@ -1257,6 +1277,9 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   phone: '(11) 99999-9999',
   email: 'contato@caminhoesavenda.com',
   tagline: 'Portal brasileiro de anúncios de caminhões e veículos pesados',
+  brandNameTop: 'CAMINHÕES',
+  brandNameHighlight: 'À VENDA',
+  brandLogoUrl: '',
   brandSubtitle: 'Portal de Anúncios de Veículos Pesados',
   heroSubtitle:
     'Portal brasileiro de classificados para divulgar e encontrar caminhões, implementos, máquinas e utilitários anunciados por terceiros, com negociação direta entre comprador e anunciante.',
@@ -1271,6 +1294,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   iconColorMode: 'brand',
   customIconOverrides: {},
   heroTypography: DEFAULT_HERO_TYPOGRAPHY,
+  launchModules: DEFAULT_LAUNCH_MENU_SETTINGS,
 };
 
 export const ICON_COLOR_HEX: Record<IconColorMode, string> = {
@@ -1608,12 +1632,66 @@ export function validateSiteSettingsInput(
     Object.assign(customIconOverrides, fallback.customIconOverrides);
   }
 
+  let brandLogoUrl = fallback.brandLogoUrl || '';
+  if (typeof input.brandLogoUrl === 'string') {
+    const trimmedLogo = input.brandLogoUrl.trim();
+    if (!trimmedLogo) {
+      brandLogoUrl = '';
+    } else {
+      const checkedLogo = sanitizeAppearanceAssetUrl(trimmedLogo);
+      if (!checkedLogo.ok) {
+        return { ok: false, error: `Logo da marca inválida: ${checkedLogo.error}` };
+      }
+      brandLogoUrl = checkedLogo.url;
+    }
+  }
+
+  const rawBrandTop =
+    typeof input.brandNameTop === 'string' && input.brandNameTop.trim()
+      ? input.brandNameTop.trim().slice(0, 40)
+      : fallback.brandNameTop || 'CAMINHÕES';
+  const rawBrandHighlight =
+    typeof input.brandNameHighlight === 'string' && input.brandNameHighlight.trim()
+      ? input.brandNameHighlight.trim().slice(0, 40)
+      : fallback.brandNameHighlight || 'À VENDA';
+
+  const rawModules =
+    input.launchModules && typeof input.launchModules === 'object'
+      ? (input.launchModules as Record<string, unknown>)
+      : null;
+  const fallbackModules = fallback.launchModules || DEFAULT_LAUNCH_MENU_SETTINGS;
+  const launchModules: LaunchMenuSettings = {
+    showFreightNav:
+      typeof rawModules?.showFreightNav === 'boolean'
+        ? rawModules.showFreightNav
+        : fallbackModules.showFreightNav,
+    showMapNav:
+      typeof rawModules?.showMapNav === 'boolean'
+        ? rawModules.showMapNav
+        : fallbackModules.showMapNav,
+    showPlansNav:
+      typeof rawModules?.showPlansNav === 'boolean'
+        ? rawModules.showPlansNav
+        : fallbackModules.showPlansNav,
+    showPartnersNav:
+      typeof rawModules?.showPartnersNav === 'boolean'
+        ? rawModules.showPartnersNav
+        : fallbackModules.showPartnersNav,
+    showCommercialShowcase:
+      typeof rawModules?.showCommercialShowcase === 'boolean'
+        ? rawModules.showCommercialShowcase
+        : fallbackModules.showCommercialShowcase,
+  };
+
   return {
     ok: true,
     value: {
       phone: str('phone', 40),
       email: str('email', 120),
       tagline: str('tagline', 160),
+      brandNameTop: rawBrandTop,
+      brandNameHighlight: rawBrandHighlight,
+      brandLogoUrl,
       brandSubtitle: str('brandSubtitle', 100),
       heroSubtitle: str('heroSubtitle', 320),
       heroTitleTop: str('heroTitleTop', 60),
@@ -1627,6 +1705,7 @@ export function validateSiteSettingsInput(
       iconColorMode,
       customIconOverrides,
       heroTypography: sanitizeHeroTypographyConfig(input.heroTypography, fallback.heroTypography),
+      launchModules,
     },
   };
 }

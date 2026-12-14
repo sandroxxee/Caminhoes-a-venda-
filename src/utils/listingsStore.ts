@@ -1,5 +1,6 @@
 import type { CategoriaVeiculo, TruckImage, TruckItem } from '../types';
 import { isSafeHttpUrl } from './multichannelQueueHelpers';
+import { isUnrealisticPriceBelowFipe } from './listingQualityAndDuplicate';
 
 export interface LocalListingsStoreData {
   upserted: Record<string, TruckItem>;
@@ -236,12 +237,25 @@ export function validateCreateListingPayload(
     destaque: isAdmin ? Boolean(body.destaque) : false,
     verificado: isAdmin ? Boolean(body.verificado) : false,
     abaixo_fipe: Boolean(precoFipe && preco < precoFipe),
+    repasse: Boolean(body.repasse),
+    alerta_preco_irreal: isUnrealisticPriceBelowFipe(preco, precoFipe),
+    ...(body.cover_quality_level === 'excelente' ||
+    body.cover_quality_level === 'boa' ||
+    body.cover_quality_level === 'atencao' ||
+    body.cover_quality_level === 'critica'
+      ? { cover_quality_level: body.cover_quality_level }
+      : {}),
+    ...(typeof body.cover_quality_score === 'number' && Number.isFinite(body.cover_quality_score)
+      ? { cover_quality_score: clampInt(body.cover_quality_score, 0, 100, 0) }
+      : {}),
     views: 0,
     visualizacoes: 0,
     cliques_whatsapp: 0,
     created_at: nowIso,
     updated_at: nowIso,
     published_at: isAdmin ? nowIso : undefined,
+    republished_at: isAdmin ? nowIso : undefined,
+    republish_count: 0,
     imagens,
   };
 
@@ -371,31 +385,80 @@ export function validateUpdateListingPayload(
     }
   }
 
+  if (
+    body.cover_quality_level === 'excelente' ||
+    body.cover_quality_level === 'boa' ||
+    body.cover_quality_level === 'atencao' ||
+    body.cover_quality_level === 'critica'
+  ) {
+    next.cover_quality_level = body.cover_quality_level;
+  }
+  if (typeof body.cover_quality_score === 'number' && Number.isFinite(body.cover_quality_score)) {
+    next.cover_quality_score = clampInt(body.cover_quality_score, 0, 100, 0);
+  }
+  if (typeof body.repasse === 'boolean') {
+    next.repasse = body.repasse;
+  }
+
+  // Owner can resubmit a rejected listing back to pending review after fixing issues
+  if (!isAdmin && body.resubmit_for_review === true && existing.status_publicacao === 'reprovado') {
+    next.status_publicacao = 'pendente';
+    next.status = 'Pendente';
+    next.motivo_reprovacao = undefined;
+    next.motivos_reprovacao = undefined;
+  }
+
   // Privileged moderation/promotion fields: strictly admin-only
   if (isAdmin) {
     if (typeof body.destaque === 'boolean') next.destaque = body.destaque;
     if (typeof body.verificado === 'boolean') next.verificado = body.verificado;
+    if (typeof body.pausado_denuncias === 'boolean') next.pausado_denuncias = body.pausado_denuncias;
+    const sanitizedReason =
+      body.motivo_reprovacao !== undefined
+        ? sanitizeListingText(body.motivo_reprovacao, 240)
+        : '';
+
     if (body.status_publicacao !== undefined) {
       const pub = String(body.status_publicacao).trim().toLowerCase();
       if (pub === 'aprovado' || pub === 'pendente' || pub === 'reprovado' || pub === 'arquivado' || pub === 'rascunho') {
-        next.status_publicacao = pub;
-        if (pub === 'aprovado') {
-          next.status = next.vendido ? 'Vendido' : next.reservado ? 'Reservado' : 'Publicado';
-          next.published_at = next.published_at || new Date().toISOString();
-          next.motivo_reprovacao = undefined;
-        } else if (pub === 'reprovado') {
+        if (pub === 'reprovado') {
+          const effectiveReason = sanitizedReason || sanitizeListingText(existing.motivo_reprovacao, 240);
+          if (effectiveReason.length < 5) {
+            return {
+              ok: false,
+              error: 'Informe um motivo de reprovação claro (mínimo de 5 caracteres) para orientar o anunciante.',
+            };
+          }
+          next.status_publicacao = 'reprovado';
           next.status = 'Reprovado';
+          next.motivo_reprovacao = effectiveReason;
+          next.moderated_by = actor.uid;
+          next.moderated_at = new Date().toISOString();
+        } else if (pub === 'aprovado') {
+          const approvedAt = new Date().toISOString();
+          next.status_publicacao = 'aprovado';
+          next.status = next.vendido ? 'Vendido' : next.reservado ? 'Reservado' : 'Publicado';
+          next.published_at = next.published_at || approvedAt;
+          next.republished_at = next.republished_at || next.published_at || approvedAt;
+          next.motivo_reprovacao = undefined;
+          next.motivos_reprovacao = undefined;
+          next.pausado_denuncias = false;
+          next.moderated_by = actor.uid;
+          next.moderated_at = approvedAt;
         } else if (pub === 'pendente') {
+          next.status_publicacao = 'pendente';
           next.status = 'Pendente';
+        } else {
+          next.status_publicacao = pub;
         }
       }
-    }
-    if (body.motivo_reprovacao !== undefined) {
-      next.motivo_reprovacao = sanitizeListingText(body.motivo_reprovacao, 240) || undefined;
+    } else if (body.motivo_reprovacao !== undefined) {
+      next.motivo_reprovacao = sanitizedReason || undefined;
     }
   }
 
   next.abaixo_fipe = Boolean(next.preco_fipe && next.preco < next.preco_fipe);
+  next.alerta_preco_irreal = isUnrealisticPriceBelowFipe(next.preco, next.preco_fipe);
 
   return { ok: true, updated: next };
 }

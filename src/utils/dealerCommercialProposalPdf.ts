@@ -118,62 +118,62 @@ export const DEALER_PLATFORM_CAPABILITY_MODULES: DealerCapabilityModule[] = [
   },
   {
     id: 'ficha-catalogo-pdf',
-    badge: 'MÓDULO 03 • DOSSIÊS DE VENDA NO WHATSAPP',
-    title: 'Ficha Técnica A4 (Zero Links Externos) & Catálogo Executivo em PDF',
+    badge: 'MÓDULO 03 • CENTRAL DE 11 PDFS & DOSSIÊ IA',
+    title: 'Ficha Técnica A4, Dossiê Visual IA & Catálogo Executivo em Lote',
     icon: 'check',
     technicalSummary:
-      'Motor vetorial A4 com Bento Grid fotográfico adaptativo (sem cortar teto ou pneus do caminhão), 12 especificações técnicas, selo de verificação, QR Code exclusivo para o WhatsApp da loja e bloqueio de URLs externas.',
+      'Central com 11 geradores de peças e documentos: Ficha Técnica A4/Mobile (zero links externos), Dossiê Visual / Laudo Comercial assistido por IA, Arte Oportunidade 3D, Anúncio Visual Universal e Catálogo Executivo multipágina com QR do WhatsApp.',
     commercialPitch:
-      'O vendedor envia uma Ficha Técnica de padrão concessionária no WhatsApp do comprador sem risco de o cliente clicar em um link e cair no anúncio de outra loja concorrente.',
+      'O vendedor envia ficha técnica, dossiê fotográfico e catálogo com padrão de concessionária direto no WhatsApp do comprador, sem vazamento de lead para concorrentes.',
     highlights: [
-      'Zero vazamento de lead: sem links externos na Ficha Técnica PDF',
-      'Catálogo Executivo multipágina com soma de frota para frotistas',
-      'Tipografia ajustável com telefone e WhatsApp da revenda em destaque',
+      'Zero vazamento de lead: Ficha Técnica PDF sem links externos',
+      'Dossiê Visual IA com protocolo e Catálogo Executivo de frota',
+      'Arte Oportunidade 3D e Anúncio Visual prontos em 1 clique',
     ],
   },
   {
     id: 'fechamento-juridico',
-    badge: 'MÓDULO 04 • FECHAMENTO JURÍDICO NA LOJA',
-    title: 'Recibo de Sinal/Quitação & Contrato Particular de Compra e Venda',
+    badge: 'MÓDULO 04 • FECHAMENTO JURÍDICO & LINK WHATSAPP',
+    title: 'Recibo, Contrato, Autorização & Preenchimento Remoto via WhatsApp',
     icon: 'fileText',
     technicalSummary:
-      'Emissão instantânea de Recibo de Compra e Venda (Sinal/Arras ou Quitação Total) e Contrato Particular de Veículo Pesado com 7 cláusulas formais (Código Civil arts. 481-502, CTB ATPV-e, ANTT/RNTRC, multas e foro).',
+      'Emissão instantânea de Recibo (Sinal/Quitação), Contrato Particular de Compra e Venda (7 cláusulas formais: Código Civil, ATPV-e, ANTT/RNTRC), Autorização de Intermediação e link seguro para o cliente preencher os dados no celular via WhatsApp.',
     commercialPitch:
-      'Padroniza a documentação da revenda no fechamento do negócio, calculando entrada, saldo parcelado e valores por extenso automaticamente.',
+      'Agiliza a captação e o fechamento no pátio ou à distância: o cliente preenche os próprios dados pelo link do WhatsApp e a revenda emite o PDF conferido na hora.',
     highlights: [
+      'Preenchimento remoto pelo cliente via link seguro no WhatsApp',
+      'Autorização de Intermediação, Recibo e Contrato com valor por extenso',
       'Auto-preenchimento de Marca, Modelo, Ano, Placa, RENAVAM, Chassi e KM',
-      'Cálculo automático de entrada + parcelas com valor por extenso em BRL',
-      'Assinaturas formais para Vendedor, Comprador e 2 Testemunhas',
     ],
   },
   {
     id: 'estudio-ia-video',
-    badge: 'MÓDULO 05 • ESTÚDIO CRIATIVO & ARTES',
-    title: 'Laboratório de Artes, Enquadramento & Kit Criativo (Feed / Stories)',
+    badge: 'MÓDULO 05 • LABORATÓRIO IA, ARTES & VÍDEO FLOW/FFMPEG',
+    title: 'Laboratório IA (3 Modos), Prévia de Capa & Estúdio de Vídeo Comercial',
     icon: 'camera',
     technicalSummary:
-      'Estúdio criativo com enquadramento editorial (1:1 Feed, 4:5 Retrato, 9:16 Stories/Reels), molduras com preço e contato da revenda, diagnóstico visual de anúncios e extrator de texto para cadastro rápido.',
+      'Laboratório IA unificado em 3 modos (Realce Profissional, Foto Limpa de Estúdio e Arte Editorial 1:1 / 4:5 / 9:16 + Feirão 2×2), Prévia de Qualidade da Foto de Capa e Estúdio de Vídeo Comercial com produção Google Flow + Montador FFmpeg MP4 H.264.',
     commercialPitch:
-      'Transforma fotos simples de pátio em peças comerciais padronizadas para Instagram, Facebook e Status do WhatsApp sem depender de designer externo.',
+      'Transforma fotos reais de pátio em anúncios de capa nítidos, criativos para Feed/Stories e vídeos comerciais narrados prontos para WhatsApp, Instagram e YouTube.',
     highlights: [
-      'Pré-visualização em tempo real com tarja de preço, telefone e logo da loja',
-      'Exportação de criativos prontos nos formatos Feed, Retrato e Stories',
-      'Extrator que converte descrições de anúncios em fichas estruturadas',
+      '3 modos no Laboratório IA: Realce, Foto Limpa e Arte Editorial/Feirão',
+      'Prévia de Qualidade de Capa, desfoque de placa e compressor em lote',
+      'Estúdio Comercial com prompts Google Flow, narração e montagem MP4 FFmpeg',
     ],
   },
   {
     id: 'multicanal-utm-leads',
-    badge: 'MÓDULO 06 • DISTRIBUIÇÃO 23 CANAIS & LEADS LGPD',
-    title: 'Central Multicanal (23 Destinos), Fila LGPD (Crédito/Seguro/Laudo) & UTM',
+    badge: 'MÓDULO 06 • 23 CANAIS, TRÁFEGO PAGO, FRETE & LEADS LGPD',
+    title: 'Central 23 Destinos, Tráfego Pago, Calculadora de Frete & Fila LGPD',
     icon: 'mapPin',
     technicalSummary:
-      'Distribuição adaptada para 23 posicionamentos (Meta AIA, Facebook, Instagram, YouTube/Shorts, Google Ads, Mercado Livre MLB1743, OLX, Webmotors, WhatsApp, Telegram), captação de Leads de Parceiros com consentimento LGPD (financiamento, seguro/rastreador e laudo) e rastreamento UTM no servidor.',
+      'Distribuição para 23 posicionamentos (Meta, Instagram, YouTube, Google Ads, Mercado Livre MLB1743, OLX, Webmotors, WhatsApp, Telegram), Painel de Tráfego Pago com Feeds Meta AIA XML/CSV, Calculadora de Frete com Google Maps e pedágio real por eixos, Leads LGPD e atribuição UTM.',
     commercialPitch:
-      'Garante distribuição diária de estoque e organiza leads qualificados de crédito, seguro e vistoria na fila isolada da loja (/painel/mensagens), sem confundir clique com conversão.',
+      'Conecta distribuição diária, campanhas de tráfego pago, simulação real de frete/pedágio e fila isolada de leads LGPD (crédito, seguro e laudo) em um único painel.',
     highlights: [
-      'Captação LGPD para pré-análise de crédito, seguro/rastreador e laudo cautelar',
-      'Fila 1-a-1 com Copy + Link UTM + Arte pronta para 23 posicionamentos',
-      'Blindagem VIP nos planos pagos: zero banners de concorrentes no seu anúncio',
+      'Painel de Tráfego Pago (Meta/Google/YouTube/TikTok) + Feeds Meta AIA',
+      'Calculadora de Frete com rota Google Maps, pedágio real por eixos e diesel',
+      'Fila LGPD isolada por loja (/painel/mensagens) + Blindagem VIP sem concorrentes',
     ],
   },
 ];

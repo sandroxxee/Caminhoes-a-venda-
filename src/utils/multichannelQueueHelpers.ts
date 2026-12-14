@@ -1,9 +1,13 @@
 import type { TruckItem } from '../types';
 import type {
   DistributionTaskItem,
+  MultichannelOperationLog,
   MultichannelPlacementId,
   MultichannelPlatformId,
+  PaidCampaignConfig,
 } from './multichannelEngine';
+import type { ChannelAttributionEvent, XmlSchedulerConfig } from './channelAttribution';
+import type { DealerXmlFeedConfig } from './dealerXmlFeedParser';
 import { buildTruckListingUrl } from './smartShare';
 
 export interface ManualComposerTarget {
@@ -303,6 +307,7 @@ export function filterActiveFeedTrucks(trucks: TruckItem[]): TruckItem[] {
     }
     const mod = String((t as unknown as { moderationStatus?: string }).moderationStatus || '').toLowerCase();
     if (mod === 'rejeitado' || mod === 'pendente') return false;
+    if (t.suspenso || t.pausado_denuncias) return false;
     if (!(Number(t.preco) > 0)) return false;
     return true;
   });
@@ -466,3 +471,151 @@ export function buildMetaAiaCsvFeed(trucks: TruckItem[], originUrl: string): str
 
   return [headers.join(','), ...rows].join('\n');
 }
+
+export interface MultichannelActorContext {
+  uid: string;
+  role: string;
+}
+
+export type TruckDistributionEligibilityResult =
+  | { ok: true }
+  | { ok: false; statusCode: 403 | 404 | 422; error: string };
+
+/**
+ * Enforces server-side ownership and stock eligibility before enqueueing
+ * a vehicle into the multichannel distribution queue.
+ */
+export function validateTruckDistributionEligibility(
+  truck: TruckItem | undefined | null,
+  actor: MultichannelActorContext
+): TruckDistributionEligibilityResult {
+  if (!truck || !truck.id) {
+    return {
+      ok: false,
+      statusCode: 404,
+      error: 'Veículo não encontrado no catálogo para divulgação.',
+    };
+  }
+
+  if (actor.role !== 'admin' && truck.user_id !== actor.uid) {
+    return {
+      ok: false,
+      statusCode: 403,
+      error: 'Sem permissão para enfileirar divulgação de veículo de outra conta.',
+    };
+  }
+
+  const neg = String(truck.status_negociacao || 'disponivel').toLowerCase();
+  const status = String(truck.status || 'ativo').toLowerCase();
+  if (truck.vendido || neg === 'vendido' || status === 'vendido') {
+    return {
+      ok: false,
+      statusCode: 422,
+      error: 'Veículo marcado como vendido não é elegível para divulgação.',
+    };
+  }
+
+  if (truck.reservado || neg === 'reservado') {
+    return {
+      ok: false,
+      statusCode: 422,
+      error: 'Veículo reservado não pode ser enviado para nova divulgação.',
+    };
+  }
+
+  if (truck.suspenso || truck.pausado_denuncias) {
+    return {
+      ok: false,
+      statusCode: 422,
+      error: truck.pausado_denuncias
+        ? 'Veículo pausado por acúmulo de denúncias não pode ser divulgado.'
+        : 'Veículo suspenso pela moderação não é elegível para divulgação.',
+    };
+  }
+
+  const pub = String(truck.status_publicacao || 'aprovado').toLowerCase();
+  if (pub !== 'aprovado') {
+    return {
+      ok: false,
+      statusCode: 422,
+      error: 'Apenas anúncios aprovados podem ser enviados para divulgação multicanal.',
+    };
+  }
+
+  if (
+    status === 'inativo' ||
+    status === 'arquivado' ||
+    status === 'rejeitado' ||
+    status === 'reprovado' ||
+    status === 'pendente' ||
+    status === 'pausado'
+  ) {
+    return {
+      ok: false,
+      statusCode: 422,
+      error: 'Veículo inativo ou fora de publicação não é elegível para divulgação.',
+    };
+  }
+
+  return { ok: true };
+}
+
+export interface MultichannelScopeInput {
+  distributions: DistributionTaskItem[];
+  logs: MultichannelOperationLog[];
+  paidCampaigns: PaidCampaignConfig[];
+  xmlFeeds: DealerXmlFeedConfig[];
+  xmlSyncedCount: number;
+  xmlScheduler: XmlSchedulerConfig;
+  channelEvents: ChannelAttributionEvent[];
+}
+
+export interface MultichannelScopedCollections {
+  distributions: DistributionTaskItem[];
+  logs: MultichannelOperationLog[];
+  paidCampaigns: PaidCampaignConfig[];
+  xmlFeeds: DealerXmlFeedConfig[];
+  xmlSyncedCount: number;
+  xmlScheduler: XmlSchedulerConfig;
+  channelEvents: ChannelAttributionEvent[];
+}
+
+/**
+ * Isolates multichannel queue, logs, paid campaigns, XML feeds, and UTM attribution
+ * so non-admin dealers/sellers can only see their own data.
+ */
+export function scopeMultichannelCollectionsForActor(
+  input: MultichannelScopeInput,
+  actor: MultichannelActorContext,
+  ownedTruckIds?: ReadonlySet<string>
+): MultichannelScopedCollections {
+  if (actor.role === 'admin') {
+    return {
+      distributions: input.distributions,
+      logs: input.logs.slice(0, 60),
+      paidCampaigns: input.paidCampaigns,
+      xmlFeeds: input.xmlFeeds,
+      xmlSyncedCount: input.xmlSyncedCount,
+      xmlScheduler: input.xmlScheduler,
+      channelEvents: input.channelEvents,
+    };
+  }
+
+  const allowedIds = ownedTruckIds ?? new Set<string>();
+  return {
+    distributions: input.distributions.filter((d) => d.createdBy === actor.uid),
+    logs: input.logs.filter((l) => l.actorId === actor.uid).slice(0, 60),
+    paidCampaigns: [],
+    xmlFeeds: [],
+    xmlSyncedCount: 0,
+    xmlScheduler: {
+      enabled: false,
+      intervalMinutes: 60,
+      updatedAt: '',
+    },
+    channelEvents: input.channelEvents.filter(
+      (ev) => Boolean(ev.truckId && allowedIds.has(ev.truckId))
+    ),
+  };
+}
+

@@ -67,6 +67,8 @@ export const routeLoaders = {
   publish: () => import('../pages/PublishPage'),
   planos: () => import('../pages/PlanosPage'),
   map: () => import('../pages/MapPage'),
+  frete: () => import('../pages/FreightCalculatorPage'),
+  'commercial-video': () => import('../pages/CommercialVideoPage'),
   partners: () => import('../pages/PartnerDirectoryPage'),
   login: () => import('../pages/LoginPage'),
   register: () => import('../pages/RegisterPage'),
@@ -76,6 +78,7 @@ export const routeLoaders = {
   'panel-mensagens': () => import('../pages/PanelMensagensPage'),
   'panel-favoritos': () => import('../pages/PanelFavoritosPage'),
   admin: () => import('../pages/AdminDashboard'),
+  'admin-inteligencia': () => import('../pages/AdminIntelligencePage'),
   'admin-pendentes': () => import('../pages/AdminPendentes'),
   'admin-assistente': () => import('../pages/AdminAssistente'),
   'admin-desenvolvedor': () => import('../pages/AdminDesenvolvedor'),
@@ -96,6 +99,8 @@ const CHUNK_REPRESENTATIVE_HREF: Partial<Record<RouteChunkKey, string>> = {
   'video-studio': '/animar-video',
   partners: '/parcerias/revendas',
   map: '/mapa',
+  frete: '/frete',
+  'commercial-video': '/video-comercial',
   planos: '/planos',
   login: '/login',
   register: '/cadastro',
@@ -106,6 +111,7 @@ const CHUNK_REPRESENTATIVE_HREF: Partial<Record<RouteChunkKey, string>> = {
   'panel-mensagens': '/painel/mensagens',
   'panel-favoritos': '/painel/favoritos',
   admin: '/admin',
+  'admin-inteligencia': '/admin/inteligencia',
   'admin-pendentes': '/admin/pendentes',
   'admin-assistente': '/admin/assistente',
   'admin-desenvolvedor': '/admin/desenvolvedor',
@@ -125,6 +131,8 @@ const BASE_ROUTE_WEIGHTS: Record<RouteChunkKey, number> = {
   publish: 48,
   partners: 44,
   map: 42,
+  frete: 43,
+  'commercial-video': 36,
   planos: 40,
   panel: 24,
   'panel-favoritos': 22,
@@ -135,6 +143,7 @@ const BASE_ROUTE_WEIGHTS: Record<RouteChunkKey, number> = {
   'panel-estudio-ia': 17,
   login: 18,
   admin: 16,
+  'admin-inteligencia': 15,
   'admin-pendentes': 14,
   'admin-tools': 14,
   'admin-divulgacao': 13,
@@ -297,6 +306,8 @@ export function isRouteKeyEligibleForPrefetch(
     case 'detail':
     case 'partners':
     case 'map':
+    case 'frete':
+    case 'commercial-video':
     case 'planos':
     case 'institutional':
       return true;
@@ -318,6 +329,7 @@ export function isRouteKeyEligibleForPrefetch(
     case 'admin-divulgacao':
       return Boolean(context.isAuthenticated && (context.canAccessAdmin || context.canPublishListings));
     case 'admin':
+    case 'admin-inteligencia':
     case 'admin-pendentes':
     case 'admin-assistente':
     case 'admin-desenvolvedor':

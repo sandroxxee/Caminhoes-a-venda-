@@ -1,0 +1,143 @@
+================================================================================
+BRIEFING COMPLETO PARA PESQUISA DE IDEIAS E ESTRATÉGIAS DE LANÇAMENTO
+Projeto: Caminhões à Venda (Plataforma Brasileira de Veículos Pesados)
+Atualizado em: 13/12/2026
+================================================================================
+
+COMO USAR ESTE ARQUIVO EM OUTRO CHAT
+Cole o conteúdo inteiro deste arquivo no outro chat. Ele já explica exatamente o
+que o projeto tem pronto hoje, o que é gratuito, o que é pago, quais são os
+limites técnicos reais no momento e no final traz o pedido pronto para gerar
+ideias alternativas de lançamento, posicionamento, aquisição orgânica e
+monetização.
+
+--------------------------------------------------------------------------------
+1. O QUE É O PROJETO HOJE
+--------------------------------------------------------------------------------
+O "Caminhões à Venda" é uma plataforma web completa (React 19 + TypeScript +
+Vite + Tailwind CSS + servidor Node/Express + PWA instalável) focada no mercado
+brasileiro de caminhões e veículos pesados.
+
+Ele foi pensado para resolver não só o anúncio, mas a rotina real de quem compra,
+intermedia e vende pesados no Brasil: caminhões (3/4, toco, truck, bitruck,
+cavalo mecânico), carretas, implementos, ônibus, utilitários, máquinas pesadas,
+linha agrícola e peças/acessórios (incluindo itens com "Valor a consultar").
+
+Além de funcionar como marketplace público, o sistema já possui estrutura
+white-label configurável pelo administrador (nome da marca, logo própria, cores,
+banners e escolha de quais menus e seções aparecem no lançamento público).
+
+--------------------------------------------------------------------------------
+2. O QUE JÁ ESTÁ PRONTO E FUNCIONANDO NO SISTEMA
+--------------------------------------------------------------------------------
+A) Experiência pública (aberta a qualquer visitante, sem login):
+- Home com busca rápida por texto, categoria e estado, vitrine de destaques e
+  seções configuráveis pelo admin.
+- Catálogo com 8 categorias, filtros avançados, ordenação e páginas de detalhe
+  com galeria HD, zoom/lightbox, comparação lado a lado e selo automático
+  "Abaixo da FIPE".
+- Calculadora de Frete real integrada ao Google Maps + Routes API v2 com cálculo
+  de distância, tempo, consumo de diesel, custos extras, margem líquida e valor
+  real de pedágio conforme quantidade de eixos (2 a 9 eixos).
+- Mapa nacional interativo com distribuição do estoque pelos 27 estados.
+- Diretório de Revendas Parceiras com vitrine dedicada por loja e estoque
+  filtrado.
+- Simulador de financiamento (Price/SAC), cotação de seguro/rastreador e pedido
+  de laudo/vistoria com captura de lead e consentimento LGPD.
+- Página de Planos com comparativo, alternância mensal/anual e simulador simples
+  de retorno (quantos anos de assinatura 1 única venda paga).
+- Preenchimento remoto de documento por link (o vendedor gera um link seguro,
+  envia no WhatsApp do comprador e os dados voltam preenchidos para o contrato
+  ou recibo).
+
+B) Conta Gratuita (R$ 0 — após cadastro simples):
+- Tudo da área pública + favoritos, busca salva, alertas de queda de preço,
+  notificações, chat interno entre comprador e vendedor e painel pessoal.
+- Pode publicar e gerenciar até 1 anúncio ativo (editar, marcar em negociação,
+  reservado ou vendido) e usar desfoque de placa nas fotos.
+- Ferramentas avançadas de IA, PDFs comerciais, extração em lote e divulgação
+  multicanal ficam trancadas com aviso claro e botão para conhecer os planos.
+
+C) Plano Destaque VIP Ouro (referência atual: R$ 149,90/mês — editável no admin):
+- Até 5 anúncios ativos simultâneos com destaque VIP e sem banners concorrentes
+  na página do anúncio.
+- Laboratório Visual IA: realce automático de foto real, limpeza de estúdio com
+  IA e geração de artes editoriais prontas para Feed 1:1, Retrato 4:5, Stories
+  9:16 e WhatsApp 16:9 com preço, WhatsApp e QR Code.
+- Ferramentas de produtividade: compactador/redimensionador de fotos em lote e
+  extrator inteligente de anúncios/textos do Facebook com IA.
+- Documentos comerciais em PDF: Ficha Técnica A4 personalizada (sem vazar link
+  do concorrente), Recibo de Compra e Venda e Contrato de Compra e Venda.
+
+D) Plano Revenda Pro (referência atual: R$ 599,90/mês — editável no admin):
+- Tudo do Destaque VIP Ouro + até 50 anúncios simultâneos.
+- Vitrine exclusiva da revenda no portal com logo, banner e estoque próprio.
+- Central de Divulgação Multicanal (seletor de estoque próprio, legendas
+  prontas, disparo/preparação para WhatsApp, e-mail, redes sociais, exportação
+  CSV/XML e painel de inteligência para Tráfego Pago em Meta, Google e TikTok).
+
+E) Painel Administrativo (acesso exclusivo do Admin):
+- Único perfil com acesso total a todas as ferramentas (inclusive módulos
+  internos de vídeo comercial, que foram removidos da área pública para o
+  lançamento).
+- Moderação de anúncios (aprovar, reprovar, excluir), gestão de usuários,
+  definição/troca de plano ativo de cada usuário, selo VIP, verificação de
+  revendas, edição de preços/limites dos planos, logs de auditoria no servidor,
+  métricas deduplicadas de visualizações/WhatsApp, gestão de AdSense e
+  patrocinadores diretos, e gerador de Proposta Comercial em PDF para vender o
+  sistema para revendas.
+- Editor de Aparência e Lançamento: permite mudar nome da marca, logo, cores,
+  textos da capa e ligar/desligar menus públicos (Frete, Mapa, Planos, Revendas,
+  bloco comercial).
+
+--------------------------------------------------------------------------------
+3. VERDADE OPERACIONAL (LIMITES REAIS HOJE — NÃO INVENTAR O QUE NÃO EXISTE)
+--------------------------------------------------------------------------------
+- Cobrança/Pagamento: hoje a tela de planos gera código PIX Copia-e-Cola + QR
+  Code localmente, mas ainda NÃO há gateway de pagamento com baixa automática
+  via webhook. Na prática inicial, o cliente paga/contrata via PIX ou WhatsApp e
+  o Admin ativa o plano dele em 1 clique no painel de usuários.
+- Persistência: o sistema já suporta Supabase quando as variáveis de ambiente
+  estão configuradas; sem Supabase ativo, opera com persistência em arquivos
+  JSON no servidor (`data/*.json`).
+- Integrações externas opcionais: disparo automático de WhatsApp Cloud API,
+  e-mail via Resend e publicação direta por OAuth em redes sociais dependem das
+  credenciais configuradas no ambiente; sem elas, funcionam em modo manual
+  assistido (textos, links, artes e CSVs prontos para copiar/enviar).
+- Tráfego inicial: ainda não existe base orgânica grande de visitantes nem
+  verba alta de anúncios pagos — a estratégia precisa funcionar começando do
+  zero, de forma enxuta e realista.
+
+--------------------------------------------------------------------------------
+4. OBJETIVO DA PESQUISA NO OUTRO CHAT
+--------------------------------------------------------------------------------
+Quero explorar ideias ALTERNATIVAS e fora do óbvio para lançar e monetizar esta
+plataforma agora, aproveitando tudo o que já está pronto no código sem precisar
+construir um sistema gigante do zero.
+
+--------------------------------------------------------------------------------
+5. PEDIDO PRONTO PARA O OUTRO CHAT (PODE AJUSTAR SE QUISER)
+--------------------------------------------------------------------------------
+Com base no briefing real acima do meu projeto "Caminhões à Venda", me sugira
+ideias alternativas e criativas de lançamento, posicionamento e monetização que
+eu consiga executar de forma enxuta e rápida sem depender de grande investimento
+em tráfego pago.
+
+Quero que você pense além do modelo tradicional de "só mais um classificado" e
+me traga ângulos práticos como:
+- Como usar ferramentas gratuitas que já estão prontas (como a Calculadora de
+  Frete com pedágio real, consulta FIPE, comparador ou acessórios) como isca
+  orgânica para atrair caminhoneiros, transportadoras e revendas.
+- Formas alternativas de empacotar e vender o sistema para revendas, corretores
+  autônomos ou lojistas de implementos/peças (por exemplo: assinatura de
+  ferramentas de vendas, vitrine white-label dedicada por revenda, operação
+  assistida, patrocínio regional, parcerias com despachantes, financeiras,
+  seguradoras ou empresas de rastreamento).
+- Quais ajustes pequenos de oferta, copy ou sequência de lançamento fariam mais
+  diferença para conseguir os primeiros 5 a 20 clientes pagantes no 1 a 1.
+- Quais armadilhas evitar nesse tipo de lançamento no mercado brasileiro de
+  pesados.
+
+Seja direto, prático e pé no chão, considerando os limites reais listados na
+seção 3.
+================================================================================

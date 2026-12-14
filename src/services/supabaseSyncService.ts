@@ -232,6 +232,9 @@ export async function fetchSupabaseSchemaSql(): Promise<{ sql?: string; error?: 
 export interface ListingMutationResult {
   ok: boolean;
   status?: number;
+  code?: string;
+  duplicateOfId?: string;
+  duplicateOfTitle?: string;
   storage?: 'supabase' | 'local-server';
   table?: string;
   listing?: TruckItem;
@@ -254,6 +257,9 @@ export async function createListingApi(
       return {
         ok: false,
         status: resp.status,
+        code: typeof data?.code === 'string' ? data.code : undefined,
+        duplicateOfId: typeof data?.duplicateOfId === 'string' ? data.duplicateOfId : undefined,
+        duplicateOfTitle: typeof data?.duplicateOfTitle === 'string' ? data.duplicateOfTitle : undefined,
         storage: data?.storage,
         error: data?.error || 'Não foi possível criar o anúncio no servidor.',
       };
@@ -289,6 +295,9 @@ export async function updateListingApi(
       return {
         ok: false,
         status: resp.status,
+        code: typeof data?.code === 'string' ? data.code : undefined,
+        duplicateOfId: typeof data?.duplicateOfId === 'string' ? data.duplicateOfId : undefined,
+        duplicateOfTitle: typeof data?.duplicateOfTitle === 'string' ? data.duplicateOfTitle : undefined,
         storage: data?.storage,
         error: data?.error || 'Não foi possível atualizar o anúncio no servidor.',
       };

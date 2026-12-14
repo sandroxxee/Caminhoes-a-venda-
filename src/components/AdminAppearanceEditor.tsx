@@ -1352,9 +1352,49 @@ export const AdminAppearanceEditor: React.FC = () => {
             />
           </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                Nome da Marca (Parte Principal no Topo/Rodapé)
+              </label>
+              <input
+                type="text"
+                value={form.brandNameTop || 'CAMINHÕES'}
+                onChange={(e) => setForm({ ...form, brandNameTop: e.target.value })}
+                placeholder="Ex: CAMINHÕES"
+                className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/25 rounded-xl px-4 py-3 text-xs text-slate-900 dark:text-white"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                Nome da Marca (Destaque Colorido)
+              </label>
+              <input
+                type="text"
+                value={form.brandNameHighlight || 'À VENDA'}
+                onChange={(e) => setForm({ ...form, brandNameHighlight: e.target.value })}
+                placeholder="Ex: À VENDA"
+                className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/25 rounded-xl px-4 py-3 text-xs text-slate-900 dark:text-white"
+              />
+            </div>
+          </div>
+
           <div className="space-y-1.5">
             <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-              Subtítulo da Marca (Logo)
+              URL da Logo Personalizada (opcional — deixe em branco para usar a logo padrão)
+            </label>
+            <input
+              type="text"
+              value={form.brandLogoUrl || ''}
+              onChange={(e) => setForm({ ...form, brandLogoUrl: e.target.value })}
+              placeholder="https://... ou /assets/..."
+              className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/25 rounded-xl px-4 py-3 text-xs text-slate-900 dark:text-white"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+              Subtítulo da Marca (Rodapé)
             </label>
             <input
               type="text"
@@ -1365,6 +1405,56 @@ export const AdminAppearanceEditor: React.FC = () => {
             />
           </div>
 
+          <div className="pt-4 border-t border-slate-200 dark:border-blue-500/20 space-y-3">
+            <div>
+              <h4 className="text-xs font-black text-slate-900 dark:text-white">
+                Menus &amp; Seções Públicas (Lançamento)
+              </h4>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Controle quais links aparecem no topo, rodapé e Home para visitantes e usuários comuns.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {[
+                { key: 'showPartnersNav' as const, label: 'Menu: Revendas Parceiras' },
+                { key: 'showFreightNav' as const, label: 'Menu: Calculadora de Frete' },
+                { key: 'showPlansNav' as const, label: 'Menu: Planos' },
+                { key: 'showMapNav' as const, label: 'Menu: Mapa por Estados' },
+              ].map((item) => {
+                const currentModules = form.launchModules || {
+                  showFreightNav: true,
+                  showMapNav: true,
+                  showPlansNav: true,
+                  showPartnersNav: true,
+                  showCommercialShowcase: false,
+                };
+                const checked = currentModules[item.key];
+                return (
+                  <label
+                    key={item.key}
+                    className="flex items-center gap-2.5 p-3 rounded-2xl border border-slate-200 dark:border-blue-500/25 bg-slate-50 dark:bg-[#060f24] text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          launchModules: {
+                            ...currentModules,
+                            [item.key]: e.target.checked,
+                          },
+                        })
+                      }
+                      className="w-4 h-4 accent-[#1877f2] rounded cursor-pointer"
+                    />
+                    <span>{item.label}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="pt-4 border-t border-slate-200 dark:border-blue-500/20 flex flex-wrap items-center justify-between gap-3">
             <button
               type="button"
@@ -1372,7 +1462,7 @@ export const AdminAppearanceEditor: React.FC = () => {
               onClick={() => void handleSave()}
               className="bg-[#1877f2] hover:bg-[#0f5fc8] text-white px-6 py-3 rounded-2xl text-xs font-bold shadow flex items-center gap-2 cursor-pointer disabled:opacity-60"
             >
-              <Save className="w-4 h-4" /> Salvar Identidade
+              <Save className="w-4 h-4" /> Salvar Identidade &amp; Menus
             </button>
 
             {!confirmReset ? (

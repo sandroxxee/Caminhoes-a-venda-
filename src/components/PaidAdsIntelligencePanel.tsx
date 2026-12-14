@@ -60,6 +60,7 @@ interface PaidAdsIntelligencePanelProps {
     mensagem: string;
   }) => void;
   embedded?: boolean;
+  canOpenVideoStudio?: boolean;
 }
 
 type StudioTab = 'meta' | 'google' | 'video' | 'creative';
@@ -96,6 +97,7 @@ export const PaidAdsIntelligencePanel: React.FC<PaidAdsIntelligencePanelProps> =
   onOpenVideoStudio,
   onRegisterCampaign,
   embedded = false,
+  canOpenVideoStudio = false,
 }) => {
   const [scope, setScope] = useState<PaidAdsScope>(selectedTrucks.length > 0 ? 'veiculos' : 'portal');
   const [objective, setObjective] = useState<PaidAdsObjective>('leads_whatsapp');
@@ -1277,14 +1279,16 @@ export const PaidAdsIntelligencePanel: React.FC<PaidAdsIntelligencePanelProps> =
                 {activePack.tiktokAds.hashtags.join(' ')}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => onOpenVideoStudio(primaryPhoto || undefined)}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-extrabold bg-[#1877f2] hover:bg-[#0f5fc8] text-white transition cursor-pointer"
-            >
-              <Video className="w-4 h-4" />
-              <span>Abrir Estúdio de Vídeo com a Foto Selecionada</span>
-            </button>
+            {canOpenVideoStudio && (
+              <button
+                type="button"
+                onClick={() => onOpenVideoStudio(primaryPhoto || undefined)}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-extrabold bg-[#1877f2] hover:bg-[#0f5fc8] text-white transition cursor-pointer"
+              >
+                <Video className="w-4 h-4" />
+                <span>Abrir Estúdio de Vídeo com a Foto Selecionada</span>
+              </button>
+            )}
           </div>
         </div>
       )}

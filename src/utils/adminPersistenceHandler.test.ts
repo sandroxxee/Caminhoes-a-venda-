@@ -329,3 +329,147 @@ test('admin plans and VIP routes enforce auth, validate input, and persist acros
   });
 });
 
+test('promoting user to revenda auto-provisions unverified store in /api/partners and records server-side audit logs', async () => {
+  // Anonymous & non-admin cannot read /api/admin/audit-logs
+  await withTempServer({ authUser: null }, async ({ baseUrl }) => {
+    const unauthAudit = await fetch(`${baseUrl}/api/admin/audit-logs`);
+    assert.equal(unauthAudit.status, 401);
+  });
+
+  await withTempServer({ authUser: { uid: 'user-vendedor-1', role: 'vendedor' } }, async ({ baseUrl }) => {
+    const forbiddenAudit = await fetch(`${baseUrl}/api/admin/audit-logs`);
+    assert.equal(forbiddenAudit.status, 403);
+  });
+
+  // Admin promotes user to revenda -> partner store rev-<uid> is created unverified and audit trail persists
+  await withTempServer({ authUser: { uid: 'user-admin-1', role: 'admin' } }, async ({ baseUrl, dataDir }) => {
+    const promoResp = await fetch(`${baseUrl}/api/admin/users/user-vendedor-1`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: 'revenda' }),
+    });
+    assert.equal(promoResp.status, 200);
+    const promoBody = (await promoResp.json()) as {
+      ok: boolean;
+      partner?: { id: string; owner_user_id?: string; verificado: boolean; origem?: string };
+    };
+    assert.equal(promoBody.ok, true);
+    assert.equal(promoBody.partner?.id, 'rev-user-vendedor-1');
+    assert.equal(promoBody.partner?.owner_user_id, 'user-vendedor-1');
+    assert.equal(promoBody.partner?.verificado, false);
+    assert.equal(promoBody.partner?.origem, 'cadastrada');
+
+    // Public /api/partners includes the newly provisioned store
+    const partnersResp = await fetch(`${baseUrl}/api/partners`);
+    assert.equal(partnersResp.status, 200);
+    const partnersData = (await partnersResp.json()) as {
+      ok: boolean;
+      partners: Array<{ id: string; verificado: boolean; origem?: string }>;
+    };
+    const found = partnersData.partners.find((p) => p.id === 'rev-user-vendedor-1');
+    assert.ok(found, 'Provisioned revenda store should appear in GET /api/partners');
+    assert.equal(found?.verificado, false);
+    assert.equal(found?.origem, 'cadastrada');
+
+    // Server audit logs contain PROVISIONAMENTO_REVENDA and ALTERACAO_USUARIO with server actor
+    const auditResp = await fetch(`${baseUrl}/api/admin/audit-logs?acao=PROVISIONAMENTO_REVENDA`);
+    assert.equal(auditResp.status, 200);
+    const auditData = (await auditResp.json()) as {
+      ok: boolean;
+      logs: Array<{ acao: string; actor_id: string; recurso: string; source: string }>;
+    };
+    assert.equal(auditData.ok, true);
+    assert.equal(auditData.logs.length, 1);
+    assert.equal(auditData.logs[0].actor_id, 'user-admin-1');
+    assert.equal(auditData.logs[0].recurso, 'partner:rev-user-vendedor-1');
+    assert.equal(auditData.logs[0].source, 'server');
+
+    // Reload from disk and verify both store and audit log survived
+    const reloaded = new AdminPersistenceStore(dataDir);
+    const reloadedPartners = await reloaded.getPartnersWithOverrides(INITIAL_PARTNERS);
+    assert.ok(reloadedPartners.some((p) => p.id === 'rev-user-vendedor-1'));
+    const reloadedAudit = await reloaded.getAuditLogs({ acao: 'ALTERACAO_USUARIO' });
+    assert.ok(reloadedAudit.some((l) => l.recurso === 'user:user-vendedor-1'));
+  });
+});
+
+test('PATCH /api/admin/users/:id/plan enforces admin auth, persists plan tiers, syncs VIP, updates quota, and logs audit', async () => {
+  await withTempServer({ authUser: null }, async ({ baseUrl }) => {
+    const res = await fetch(`${baseUrl}/api/admin/users/user-vendedor-1/plan`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plano_id: 'plano-destaque' }),
+    });
+    assert.equal(res.status, 401);
+  });
+
+  await withTempServer({ authUser: { uid: 'user-vendedor-1', role: 'vendedor' } }, async ({ baseUrl }) => {
+    const res = await fetch(`${baseUrl}/api/admin/users/user-vendedor-1/plan`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plano_id: 'plano-revenda' }),
+    });
+    assert.equal(res.status, 403);
+  });
+
+  await withTempServer({ authUser: { uid: 'user-admin-1', role: 'admin' } }, async ({ baseUrl, dataDir }) => {
+    // Reject invalid plan ID
+    const badRes = await fetch(`${baseUrl}/api/admin/users/user-vendedor-1/plan`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plano_id: 'plano-inexistente' }),
+    });
+    assert.equal(badRes.status, 400);
+
+    // Assign Revenda Pro plan
+    const okRes = await fetch(`${baseUrl}/api/admin/users/user-vendedor-1/plan`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plano_id: 'plano-revenda', plano_status: 'ativo' }),
+    });
+    assert.equal(okRes.status, 200);
+    const okBody = (await okRes.json()) as {
+      ok: boolean;
+      user: UserProfile;
+      vipUserIds: string[];
+    };
+    assert.equal(okBody.ok, true);
+    assert.equal(okBody.user.plano_id, 'plano-revenda');
+    assert.equal(okBody.user.plano_status, 'ativo');
+    assert.ok(okBody.vipUserIds.includes('user-vendedor-1'));
+
+    // Reload from disk and verify authoritative override + listing quota + audit log
+    const reloaded = new AdminPersistenceStore(dataDir);
+    await reloaded.ensureLoaded();
+    const baseUser = INITIAL_USERS.find((u) => u.id === 'user-vendedor-1')!;
+    const effectiveUser = reloaded.applyUserOverrideSync(baseUser);
+    assert.equal(effectiveUser.plano_id, 'plano-revenda');
+    assert.equal(effectiveUser.plano_status, 'ativo');
+    const quotaPro = await reloaded.getListingLimitForUser('user-vendedor-1', 'vendedor');
+    assert.equal(quotaPro.listingLimit, 50);
+    assert.equal(quotaPro.isPaid, true);
+
+    const auditLogs = await reloaded.getAuditLogs({ acao: 'ALTERACAO_PLANO_USUARIO' });
+    assert.ok(auditLogs.some((l) => l.recurso === 'user:user-vendedor-1'));
+
+    // Downgrade back to free plan -> removes from VIP and resets quota to 1
+    const freeRes = await fetch(`${baseUrl}/api/admin/users/user-vendedor-1/plan`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plano_id: 'plano-gratis', plano_status: 'ativo' }),
+    });
+    assert.equal(freeRes.status, 200);
+    const freeBody = (await freeRes.json()) as { ok: boolean; user: UserProfile; vipUserIds: string[] };
+    assert.equal(freeBody.user.plano_id, 'plano-gratis');
+    assert.equal(freeBody.vipUserIds.includes('user-vendedor-1'), false);
+
+    const reloadedFree = new AdminPersistenceStore(dataDir);
+    await reloadedFree.ensureLoaded();
+    const quotaFree = await reloadedFree.getListingLimitForUser('user-vendedor-1', 'vendedor');
+    assert.equal(quotaFree.listingLimit, 1);
+    assert.equal(quotaFree.isPaid, false);
+  });
+});
+
+
+

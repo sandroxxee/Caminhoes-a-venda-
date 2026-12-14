@@ -174,6 +174,15 @@ export interface TruckDatasheetOptions {
     | 'vivo_3d'
     | 'sol_estrada'
     | 'catalogo_hd';
+  stageBackgroundMode?:
+    | 'estudio_padrao'
+    | 'vitrine_social_navy'
+    | 'vitrine_moldura_3d'
+    | 'tela_cheia_ajustada';
+  truckZoom?: number;
+  truckOffsetX?: number;
+  truckOffsetY?: number;
+  autoCenterTruck?: boolean;
 }
 
 export interface TruckDatasheetModel {

@@ -29,7 +29,7 @@ test('getCompactCtaLabel returns single-line concise CTA text', () => {
   assert.equal(getCompactCtaLabel(false, true, 'Ver Estoque'), 'Ver Estoque');
 });
 
-test('resolveDesktopHeaderItems returns 4 concise items for visitors', () => {
+test('resolveDesktopHeaderItems returns 5 concise items including Frete for visitors', () => {
   const items = resolveDesktopHeaderItems({
     activeRoute: '/caminhoes',
     isAuthenticated: false,
@@ -44,7 +44,7 @@ test('resolveDesktopHeaderItems returns 4 concise items for visitors', () => {
 
   assert.deepEqual(
     items.map((item) => item.id),
-    ['home', 'catalog', 'partners', 'login']
+    ['home', 'catalog', 'partners', 'freight', 'login']
   );
   assert.equal(items.find((i) => i.id === 'catalog')?.active, true);
   assert.equal(items.every((i) => i.iconOnly === false), true);
@@ -65,7 +65,7 @@ test('resolveDesktopHeaderItems uses pure icon-only buttons for messages, notifi
 
   assert.deepEqual(
     items.map((item) => item.id),
-    ['home', 'recent', 'messages', 'notifications', 'favorites', 'admin']
+    ['home', 'recent', 'freight', 'messages', 'notifications', 'favorites', 'admin']
   );
   assert.equal(items.find((i) => i.id === 'messages')?.iconOnly, true);
   assert.equal(items.find((i) => i.id === 'notifications')?.iconOnly, true);
@@ -89,6 +89,7 @@ test('resolveMobileDrawerItems keeps all items cleanly labeled with role-appropr
   });
 
   assert.equal(buyerItems.some((i) => i.id === 'mobile-panel'), true);
+  assert.equal(buyerItems.some((i) => i.id === 'mobile-freight'), true);
   assert.equal(buyerItems.find((i) => i.id === 'mobile-notifications')?.active, true);
   assert.equal(buyerItems.some((i) => i.id === 'mobile-login'), false);
 });

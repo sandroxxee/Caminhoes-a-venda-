@@ -29,7 +29,7 @@ export const AdminGuiaVideoPage: React.FC = () => {
               Guia Técnico de Vídeo &amp; Exportação MP4 Social
             </h1>
             <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-              Especificação oficial dos endpoints locais `/api/video/finalize-mp4` e `/api/video/export-facebook` sem consumo de API paga.
+              Especificação oficial dos endpoints locais `/api/video/finalize-mp4`, `/api/video/export-facebook` e `/api/video/assemble-commercial` (Google Flow + FFmpeg) sem custo de renderização em nuvem.
             </p>
           </div>
         </div>

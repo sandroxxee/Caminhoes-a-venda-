@@ -19,6 +19,7 @@ import {
   type BillingCycle,
 } from '../utils/pixCheckout';
 import { resolvePlanosAuthCopy } from '../utils/siteCopy';
+import { CommercialValueShowcase } from '../components/CommercialValueShowcase';
 
 const brlFormatter = new Intl.NumberFormat('pt-BR', {
   style: 'currency',
@@ -26,7 +27,7 @@ const brlFormatter = new Intl.NumberFormat('pt-BR', {
 });
 
 export const PlanosPage: React.FC = () => {
-  const { planos, activatePlanForCurrentUser, navigate, showToast, currentUser, userRole, permissions } = useApp();
+  const { planos, activatePlanForCurrentUser, navigate, prefetch, showToast, currentUser, userRole, permissions } = useApp();
 
   const planosCopy = resolvePlanosAuthCopy({
     isAuthenticated: permissions.isAuthenticated,
@@ -286,6 +287,17 @@ export const PlanosPage: React.FC = () => {
         })}
       </div>
       )}
+
+      <CommercialValueShowcase
+        variant="full"
+        monthlyReferencePrice={
+          planos.find((p) => p.ativo && p.preco > 0 && p.limite_anuncios >= 20)?.preco ??
+          planos.find((p) => p.ativo && p.preco > 0)?.preco ??
+          399.9
+        }
+        onNavigate={navigate}
+        onPrefetch={prefetch}
+      />
 
       {/* Simulated PIX QR Code Checkout Modal */}
       {checkoutPlan && activeCheckoutPricing && (

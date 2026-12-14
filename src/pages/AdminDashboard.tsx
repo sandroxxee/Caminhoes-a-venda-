@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import {
   Shield,
@@ -12,10 +12,17 @@ import {
 } from 'lucide-react';
 import { computePlatformMetrics } from '../utils/adminMetrics';
 import {
+  fetchAdminAuditLogsApi,
+  fetchAdminReportsApi,
+  fetchListingMetricsSummaryApi,
+  type ListingMetricsSummaryApiData,
+} from '../services/adminPersistenceService';
+import {
   ADMIN_GROUPS,
   computeResaleReadinessChecklist,
   getAdminRoutesByGroup,
 } from '../utils/adminNavigation';
+import { AdminNewListingAlertsCard } from '../components/AdminNewListingAlertsCard';
 import {
   Icon3DClock,
   Icon3DCaminhoes,
@@ -50,6 +57,7 @@ export const AdminDashboard: React.FC = () => {
     campaigns,
     valuationLetters,
     adSenseConfig,
+    showToast,
     navigate,
     prefetch,
   } = useApp();
@@ -74,6 +82,32 @@ export const AdminDashboard: React.FC = () => {
     });
   };
 
+  const [serverMetrics, setServerMetrics] = useState<ListingMetricsSummaryApiData | null>(null);
+  const [serverAuditCount, setServerAuditCount] = useState<number | null>(null);
+  const [openReportsCount, setOpenReportsCount] = useState<number>(0);
+
+  useEffect(() => {
+    let active = true;
+    void fetchListingMetricsSummaryApi('30d').then((res) => {
+      if (active && res.ok && res.summary) {
+        setServerMetrics(res.summary);
+      }
+    });
+    void fetchAdminAuditLogsApi({ limit: 200 }).then((res) => {
+      if (active && res.ok && Array.isArray(res.logs)) {
+        setServerAuditCount(res.logs.length);
+      }
+    });
+    void fetchAdminReportsApi('aberta').then((res) => {
+      if (active && res.ok && typeof res.openCount === 'number') {
+        setOpenReportsCount(res.openCount);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const metrics = computePlatformMetrics(trucks, partners);
   const activeAdSlots = adSenseConfig.slots.filter((s) => s.ativo).length;
 
@@ -92,6 +126,11 @@ export const AdminDashboard: React.FC = () => {
     string,
     { desc: string; icon: React.ComponentType<{ className?: string }>; badge?: string }
   > = {
+    '/admin/inteligencia': {
+      desc: `${metrics.pendingCount} pendente(s) • ${openReportsCount} denúncia(s) • qualidade, preços, confiança e 7d`,
+      icon: Icon3DSparklesAI,
+      badge: 'Central Única',
+    },
     '/admin/pendentes': {
       desc: `${metrics.pendingCount} anúncio(s) aguardando aprovação`,
       icon: Icon3DClock,
@@ -100,6 +139,11 @@ export const AdminDashboard: React.FC = () => {
     '/admin/anuncios': {
       desc: `${metrics.totalListings} cadastrados • gerenciar destaques e status`,
       icon: Icon3DCaminhoes,
+    },
+    '/admin/denuncias': {
+      desc: `${openReportsCount} denúncia(s) aberta(s) • pausa automática e anti-golpe`,
+      icon: Icon3DLock,
+      badge: openReportsCount > 0 ? `${openReportsCount} aberta(s)` : undefined,
     },
     '/admin/planos': {
       desc: `${planos.filter((p) => p.ativo).length} planos ativos • editar preços, cotas e ${vipUserIds.length} VIP(s)`,
@@ -122,11 +166,11 @@ export const AdminDashboard: React.FC = () => {
       icon: Icon3DPublicidade,
     },
     '/admin/divulgacao': {
-      desc: `${campaigns.length} campanhas • Meta Ads (FB/IG), YouTube, Google e WhatsApp`,
+      desc: `${campaigns.length} campanhas • 23 canais, Tráfego Pago, XML DMS, Telegram e WhatsApp`,
       icon: Icon3DMegaphone,
     },
     '/admin/pdfs': {
-      desc: '7+ geradores reunidos: Ficha, Catálogo, Carta Bancária, Recibo, Contrato e IA',
+      desc: '11 geradores reunidos: Ficha, Dossiê IA, Catálogo, Carta, Autorização, Recibo, Contrato e WhatsApp',
       icon: Icon3DPdfs,
     },
     '/admin/carta-avaliacao': {
@@ -143,7 +187,9 @@ export const AdminDashboard: React.FC = () => {
       badge: 'Google SEO',
     },
     '/admin/metricas': {
-      desc: `${metrics.totalViews.toLocaleString('pt-BR')} views • ${metrics.totalWhatsappClicks} cliques WhatsApp`,
+      desc: serverMetrics
+        ? `30d servidor: ${serverMetrics.totalDetailViews} views • ${serverMetrics.totalWhatsappClicks} cliques WhatsApp • ${serverMetrics.partnerLeadsCount} leads LGPD`
+        : `${metrics.totalViews.toLocaleString('pt-BR')} views • ${metrics.totalWhatsappClicks} cliques WhatsApp`,
       icon: Icon3DChart,
     },
     '/admin/assistente': {
@@ -151,7 +197,10 @@ export const AdminDashboard: React.FC = () => {
       icon: Icon3DSparklesAI,
     },
     '/admin/seguranca': {
-      desc: `${auditLogs.length} registros de auditoria e acesso`,
+      desc:
+        serverAuditCount !== null
+          ? `${serverAuditCount} evento(s) auditado(s) no servidor`
+          : `${auditLogs.length} registros locais`,
       icon: Icon3DLock,
     },
     '/admin/desenvolvedor': {
@@ -159,7 +208,7 @@ export const AdminDashboard: React.FC = () => {
       icon: Icon3DTerminal,
     },
     '/admin/guia-video': {
-      desc: 'Documentação técnica do renderizador local Canvas/FFmpeg',
+      desc: 'Pipeline local Canvas/FFmpeg (MP4, Facebook e Montador Comercial Google Flow)',
       icon: Icon3DGuiaVideo,
     },
   };
@@ -194,6 +243,15 @@ export const AdminDashboard: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            data-testid="admin-header-inteligencia-btn"
+            onClick={() => navigate('/admin/inteligencia')}
+            onPointerEnter={() => prefetch('/admin/inteligencia')}
+            className="btn-modern-pill bg-emerald-500 hover:bg-emerald-600 text-white px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black flex items-center gap-2 cursor-pointer shadow-lg"
+          >
+            Central de Inteligência <ArrowRight className="w-4 h-4" />
+          </button>
           <button
             type="button"
             data-testid="admin-header-central-pdfs-btn"
@@ -290,6 +348,12 @@ export const AdminDashboard: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Notificações de Novos Anúncios: Conferência, Artes, Descrição, Facebook e Aviso ao Criador */}
+      <AdminNewListingAlertsCard
+        onNavigate={(route) => navigate(route)}
+        onNotifyToast={(msg, type) => showToast(msg, type)}
+      />
 
       {/* Checklist de Entrega / Prontidão para Revenda */}
       <div

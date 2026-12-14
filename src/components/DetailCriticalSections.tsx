@@ -27,6 +27,9 @@ const brlFormatter = new Intl.NumberFormat('pt-BR', {
 });
 
 export function formatDetailPriceBrl(val: number): string {
+  if (!Number.isFinite(val) || val <= 0) {
+    return 'Valor a consultar';
+  }
   return brlFormatter.format(val);
 }
 
@@ -82,12 +85,21 @@ export const DetailTitlePriceCard: React.FC<{
       </h1>
 
       <div className="flex items-center justify-between flex-wrap gap-4 pt-2 border-t border-slate-100 dark:border-slate-700">
-        <div>
-          <span className="text-xs text-slate-400">Tabela FIPE</span>
-          <div className="text-sm font-semibold text-slate-500 line-through">
-            {truck.preco_fipe ? formatDetailPriceBrl(truck.preco_fipe) : 'Sob consulta'}
+        {truck.perfil === 'pecas' && !truck.preco_fipe ? (
+          <div>
+            <span className="text-xs text-slate-400">Categoria</span>
+            <div className="text-sm font-semibold text-slate-600 dark:text-slate-300">
+              {truck.carroceria || 'Peças e Acessórios'}
+            </div>
           </div>
-        </div>
+        ) : (
+          <div>
+            <span className="text-xs text-slate-400">Tabela FIPE</span>
+            <div className="text-sm font-semibold text-slate-500 line-through">
+              {truck.preco_fipe ? formatDetailPriceBrl(truck.preco_fipe) : 'Sob consulta'}
+            </div>
+          </div>
+        )}
         <div>
           <span className="text-xs text-slate-400">Preço</span>
           <div className="text-2xl sm:text-3xl font-black text-[#1877f2]">

@@ -82,6 +82,8 @@ const STATIC_ROUTE_META: Record<string, { label: string; parentPath: string | nu
   '/planos': { label: 'Planos', parentPath: '/' },
   '/admin/planos': { label: 'Planos & Assinaturas', parentPath: '/admin' },
   '/mapa': { label: 'Mapa por Estado', parentPath: '/' },
+  '/frete': { label: 'Calculadora de Frete', parentPath: '/' },
+  '/calculadora-frete': { label: 'Calculadora de Frete', parentPath: '/' },
   '/parcerias/revendas': { label: 'Revendas Parceiras', parentPath: '/' },
   '/admin/revendas': { label: 'Revendas & Lojas', parentPath: '/admin' },
   '/login': { label: 'Entrar', parentPath: '/' },

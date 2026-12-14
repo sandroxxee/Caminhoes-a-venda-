@@ -161,9 +161,9 @@ export const TruckCompareModal: React.FC<TruckCompareModalProps> = ({
                   {columns.map((col) => (
                     <td key={col.truck.id} className="py-2 px-3">
                       <div className="text-sm font-black text-slate-950 dark:text-[#fde047] tabular-nums">
-                        {brlFormatter.format(col.truck.preco)}
+                        {col.truck.preco > 0 ? brlFormatter.format(col.truck.preco) : 'Valor a consultar'}
                       </div>
-                      {col.isLowestPrice && (
+                      {col.isLowestPrice && col.truck.preco > 0 && (
                         <span className="inline-flex items-center gap-1 mt-0.5 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-[#4ade80] border border-emerald-200 dark:border-emerald-400/35">
                           <Award className="w-3 h-3" /> Menor Preço
                         </span>

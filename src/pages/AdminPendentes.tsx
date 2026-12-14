@@ -1,15 +1,56 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { OptimizedImage } from '../components/OptimizedImage';
-import { CheckCircle, XCircle, Truck, CheckCheck, ExternalLink, ListFilter } from 'lucide-react';
+import { RejectListingModal } from '../components/RejectListingModal';
+import type { TruckItem } from '../types';
+import {
+  CheckCircle,
+  XCircle,
+  Truck,
+  CheckCheck,
+  ExternalLink,
+  ListFilter,
+  Clock,
+  ArrowUpDown,
+} from 'lucide-react';
+
+function formatQueueAge(createdAt?: string): string {
+  const ts = Date.parse(String(createdAt || ''));
+  if (!Number.isFinite(ts)) return 'Recente';
+  const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60_000));
+  if (diffMin < 60) return `há ${Math.max(1, diffMin)} min`;
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) return `há ${diffHours}h`;
+  const diffDays = Math.floor(diffHours / 24);
+  return `há ${diffDays} dia${diffDays === 1 ? '' : 's'}`;
+}
 
 export const AdminPendentes: React.FC = () => {
-  const { trucks, approveTruck, bulkUpdateTrucks, rejectTruck, navigate, prefetch } = useApp();
+  const { trucks, users, approveTruck, bulkUpdateTrucks, rejectTruck, navigate, prefetch } = useApp();
   const [confirmApproveAll, setConfirmApproveAll] = useState(false);
+  const [sortOrder, setSortOrder] = useState<'oldest' | 'newest'>('oldest');
+  const [rejectingTruck, setRejectingTruck] = useState<TruckItem | null>(null);
 
-  const pendingTrucks = trucks.filter((t) => t.status_publicacao === 'pendente');
+  const userLabelById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const u of users) {
+      map.set(u.id, u.empresa_nome || u.nome || u.email);
+    }
+    return map;
+  }, [users]);
+
+  const pendingTrucks = useMemo(() => {
+    return trucks
+      .filter((t) => t.status_publicacao === 'pendente')
+      .sort((a, b) => {
+        const ta = Date.parse(a.created_at || '') || 0;
+        const tb = Date.parse(b.created_at || '') || 0;
+        return sortOrder === 'oldest' ? ta - tb : tb - ta;
+      });
+  }, [trucks, sortOrder]);
 
   const formatPrice = (val: number) => {
+    if (!Number.isFinite(val) || val <= 0) return 'Valor a consultar';
     return new Intl.NumberFormat('pt-BR', {
       style: 'currency',
       currency: 'BRL',
@@ -41,6 +82,17 @@ export const AdminPendentes: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {pendingTrucks.length > 1 && (
+            <button
+              type="button"
+              onClick={() => setSortOrder((prev) => (prev === 'oldest' ? 'newest' : 'oldest'))}
+              className="px-3.5 py-2.5 rounded-xl text-xs font-bold border border-slate-200 dark:border-blue-500/30 bg-slate-50 hover:bg-blue-50 dark:bg-[#060f24] dark:hover:bg-blue-950/60 text-slate-800 dark:text-slate-100 inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <ArrowUpDown className="w-3.5 h-3.5" />
+              {sortOrder === 'oldest' ? 'Mais antigos primeiro' : 'Mais recentes primeiro'}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => navigate('/admin/anuncios')}
@@ -118,6 +170,7 @@ export const AdminPendentes: React.FC = () => {
               truck.imagens?.[0]?.image_url ||
               '/src/assets/images/truck_actros_white_1794670547112.jpg';
             const isTopRow = idx < 3;
+            const advertiserLabel = userLabelById.get(truck.user_id) || truck.user_id;
             return (
               <div
                 key={truck.id}
@@ -137,14 +190,19 @@ export const AdminPendentes: React.FC = () => {
                     className="w-full h-full object-cover"
                   />
                   <div className="space-y-1">
-                    <span className="bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 text-[10px] font-bold px-2.5 py-0.5 rounded-full">
-                      Aguardando Aprovação
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 text-[10px] font-bold px-2.5 py-0.5 rounded-full">
+                        Aguardando Aprovação
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                        <Clock className="w-3 h-3" /> Na fila {formatQueueAge(truck.created_at)}
+                      </span>
+                    </div>
                     <h3 className="text-base font-bold text-slate-900 dark:text-white">
                       {truck.titulo}
                     </h3>
                     <div className="text-xs font-black text-[#1877f2] dark:text-[#38bdf8]">
-                      {formatPrice(truck.preco)} • {truck.cidade}/{truck.estado}
+                      {formatPrice(truck.preco)} • {truck.cidade}/{truck.estado} • Anunciante: {advertiserLabel}
                     </div>
                     <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-1">
                       {truck.descricao}
@@ -169,7 +227,8 @@ export const AdminPendentes: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => rejectTruck(truck.id, 'Informações incompletas')}
+                    data-testid={`admin-pendentes-reject-${truck.id}`}
+                    onClick={() => setRejectingTruck(truck)}
                     className="bg-red-600 hover:bg-red-500 text-white px-5 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow cursor-pointer"
                   >
                     <XCircle className="w-4 h-4" /> Reprovar
@@ -179,6 +238,17 @@ export const AdminPendentes: React.FC = () => {
             );
           })}
         </div>
+      )}
+
+      {rejectingTruck && (
+        <RejectListingModal
+          truckTitle={rejectingTruck.titulo}
+          onClose={() => setRejectingTruck(null)}
+          onConfirm={(reason) => {
+            rejectTruck(rejectingTruck.id, reason);
+            setRejectingTruck(null);
+          }}
+        />
       )}
     </div>
   );

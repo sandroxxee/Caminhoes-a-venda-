@@ -21,7 +21,11 @@ import {
   type PaidCampaignConfig,
 } from './multichannelEngine';
 import { encryptSecretToken, decryptSecretToken } from './metaCrypto';
-import { isSafeHttpUrl } from './multichannelQueueHelpers';
+import {
+  isSafeHttpUrl,
+  scopeMultichannelCollectionsForActor,
+  validateTruckDistributionEligibility,
+} from './multichannelQueueHelpers';
 import {
   MAX_XML_BYTES,
   buildTelegramPublicPostUrl,
@@ -74,7 +78,7 @@ interface StoredProviderCredential {
   testResult?: ConnectionTestResult;
 }
 
-interface MultichannelStoreData {
+export interface MultichannelStoreData {
   credentials: Partial<Record<ConnectedAccountProviderId, StoredProviderCredential>>;
   distributions: DistributionTaskItem[];
   paidCampaigns: PaidCampaignConfig[];
@@ -183,6 +187,21 @@ function maskExternalId(raw?: string): string | undefined {
   return `${trimmed.slice(0, 3)}••••${trimmed.slice(-3)}`;
 }
 
+export interface MultichannelRuntimeHandle {
+  readStore: () => Promise<MultichannelStoreData>;
+  writeStore: (store: MultichannelStoreData) => Promise<void>;
+  getConnectedAccounts: () => Promise<ConnectedAccountStatus[]>;
+  executeOfficialTask: (
+    taskId: string,
+    actor: { uid: string; role: string },
+    extra?: { recipientPhone?: string }
+  ) => Promise<{ ok: boolean; statusCode: number; error?: string; externalId?: string }>;
+  cancelUnavailableTruckTasks: (
+    unavailableTruckIds: ReadonlySet<string>,
+    reasonByTruckId?: ReadonlyMap<string, string>
+  ) => Promise<{ cancelledCount: number; cancelledTaskIds: string[] }>;
+}
+
 export function registerMultichannelRoutes(
   app: express.Express,
   options: {
@@ -193,14 +212,60 @@ export function registerMultichannelRoutes(
     verifySessionToken: (
       authHeader: string | undefined
     ) => { uid: string; email: string; role: string } | null;
+    verifyAuth?: (
+      req: express.Request
+    ) => { uid: string; email: string; role: string } | null;
     getCatalog?: () => Promise<TruckItem[]>;
   }
-) {
+): MultichannelRuntimeHandle {
   const storeFilePath = path.resolve(options.dataDir, 'multichannel-store.json');
+  let writeChain: Promise<void> = Promise.resolve();
   const pendingOAuthStates = new Map<
     string,
     { providerId: ConnectedAccountProviderId; uid: string; redirectUri: string; expiresAt: number }
   >();
+
+  function resolveAuth(req: express.Request) {
+    return options.verifyAuth
+      ? options.verifyAuth(req)
+      : options.verifySessionToken(req.headers.authorization || undefined);
+  }
+
+  async function resolveOwnedTruckIdsForActor(actor: {
+    uid: string;
+    role: string;
+  }): Promise<Set<string> | undefined> {
+    if (actor.role === 'admin') return undefined;
+    if (!options.getCatalog) return new Set<string>();
+    try {
+      const catalog = await options.getCatalog();
+      return new Set(
+        catalog.filter((t) => t && t.user_id === actor.uid).map((t) => t.id)
+      );
+    } catch {
+      return new Set<string>();
+    }
+  }
+
+  function scopeStoreForActor(
+    store: MultichannelStoreData,
+    actor: { uid: string; role: string },
+    ownedTruckIds?: ReadonlySet<string>
+  ) {
+    return scopeMultichannelCollectionsForActor(
+      {
+        distributions: store.distributions,
+        logs: store.logs,
+        paidCampaigns: store.paidCampaigns,
+        xmlFeeds: store.xmlFeeds,
+        xmlSyncedCount: Object.keys(store.xmlSyncedTrucks).length,
+        xmlScheduler: store.xmlScheduler,
+        channelEvents: store.channelEvents,
+      },
+      actor,
+      ownedTruckIds
+    );
+  }
 
   function decryptToken(val?: string): string {
     if (!val) return '';
@@ -261,20 +326,24 @@ export function registerMultichannelRoutes(
   }
 
   async function writeStore(store: MultichannelStoreData): Promise<void> {
-    await fs.mkdir(options.dataDir, { recursive: true });
-    const tmpFile = `${storeFilePath}.${process.pid}.${Date.now()}.tmp`;
-    const bounded: MultichannelStoreData = {
-      credentials: store.credentials,
-      distributions: store.distributions.slice(0, 200),
-      paidCampaigns: store.paidCampaigns.slice(0, 100),
-      logs: store.logs.slice(0, 250),
-      xmlFeeds: store.xmlFeeds.slice(0, 50),
-      xmlSyncedTrucks: store.xmlSyncedTrucks,
-      xmlScheduler: store.xmlScheduler,
-      channelEvents: store.channelEvents.slice(0, MAX_ATTRIBUTION_EVENTS),
-    };
-    await fs.writeFile(tmpFile, JSON.stringify(bounded, null, 2), 'utf8');
-    await fs.rename(tmpFile, storeFilePath);
+    const run = writeChain.then(async () => {
+      await fs.mkdir(options.dataDir, { recursive: true });
+      const tmpFile = `${storeFilePath}.${process.pid}.${Date.now()}-${crypto.randomBytes(2).toString('hex')}.tmp`;
+      const bounded: MultichannelStoreData = {
+        credentials: store.credentials,
+        distributions: store.distributions.slice(0, 200),
+        paidCampaigns: store.paidCampaigns.slice(0, 100),
+        logs: store.logs.slice(0, 250),
+        xmlFeeds: store.xmlFeeds.slice(0, 50),
+        xmlSyncedTrucks: store.xmlSyncedTrucks,
+        xmlScheduler: store.xmlScheduler,
+        channelEvents: store.channelEvents.slice(0, MAX_ATTRIBUTION_EVENTS),
+      };
+      await fs.writeFile(tmpFile, JSON.stringify(bounded, null, 2), 'utf8');
+      await fs.rename(tmpFile, storeFilePath);
+    });
+    writeChain = run.catch(() => undefined);
+    return run;
   }
 
   function appendLog(
@@ -626,20 +695,26 @@ export function registerMultichannelRoutes(
   // GET /api/multichannel/state
   // --------------------------------------------------------------------------
   app.get('/api/multichannel/state', options.requireBroadcastUser, async (req, res) => {
+    const auth = resolveAuth(req);
+    if (!auth) {
+      return res.status(401).json({ ok: false, error: 'Sessão não autenticada.' });
+    }
     try {
       const store = await readStore();
+      const ownedTruckIds = await resolveOwnedTruckIdsForActor(auth);
+      const scoped = scopeStoreForActor(store, auth, ownedTruckIds);
       const accounts = buildConnectedAccountsStatus(store);
       const callbackBaseUrl = resolveCallbackBaseUrl(req);
       return res.json({
         ok: true,
         accounts,
-        distributions: store.distributions,
-        paidCampaigns: store.paidCampaigns,
-        logs: store.logs.slice(0, 60),
-        xmlFeeds: store.xmlFeeds,
-        xmlSyncedCount: Object.keys(store.xmlSyncedTrucks).length,
-        xmlScheduler: store.xmlScheduler,
-        attribution: aggregateChannelAttribution(store.channelEvents, '30d'),
+        distributions: scoped.distributions,
+        paidCampaigns: scoped.paidCampaigns,
+        logs: scoped.logs,
+        xmlFeeds: scoped.xmlFeeds,
+        xmlSyncedCount: scoped.xmlSyncedCount,
+        xmlScheduler: scoped.xmlScheduler,
+        attribution: aggregateChannelAttribution(scoped.channelEvents, '30d'),
         callbackBaseUrl,
       });
     } catch (err: any) {
@@ -1515,7 +1590,7 @@ export function registerMultichannelRoutes(
   // POST /api/multichannel/distributions (Fila + Controle de Duplicidade)
   // --------------------------------------------------------------------------
   app.post('/api/multichannel/distributions', options.requireBroadcastUser, async (req, res) => {
-    const auth = options.verifySessionToken(req.headers.authorization || undefined);
+    const auth = resolveAuth(req);
     if (!auth) {
       return res.status(401).json({ ok: false, error: 'Sessão não autenticada.' });
     }
@@ -1541,6 +1616,18 @@ export function registerMultichannelRoutes(
         ok: false,
         error: 'Selecione um veículo e pelo menos um posicionamento de plataforma.',
       });
+    }
+
+    if (options.getCatalog) {
+      const catalog = await options.getCatalog();
+      const targetTruck = catalog.find((t) => t.id === truckId);
+      const eligibility = validateTruckDistributionEligibility(targetTruck, auth);
+      if (!eligibility.ok) {
+        return res.status(eligibility.statusCode).json({
+          ok: false,
+          error: eligibility.error,
+        });
+      }
     }
 
     const store = await readStore();
@@ -1621,13 +1708,15 @@ export function registerMultichannelRoutes(
 
     await writeStore(store);
 
+    const scoped = scopeStoreForActor(store, auth);
+
     if (createdCount === 0 && duplicateCount > 0) {
       return res.status(409).json({
         ok: false,
         createdCount: 0,
         duplicateCount,
-        distributions: store.distributions,
-        logs: store.logs.slice(0, 60),
+        distributions: scoped.distributions,
+        logs: scoped.logs,
         error: `Controle de duplicidade: ${duplicateCount} distribuição(ões) idêntica(s) já estão ativas na fila para este veículo.`,
       });
     }
@@ -1636,8 +1725,8 @@ export function registerMultichannelRoutes(
       ok: true,
       createdCount,
       duplicateCount,
-      distributions: store.distributions,
-      logs: store.logs.slice(0, 60),
+      distributions: scoped.distributions,
+      logs: scoped.logs,
       message:
         duplicateCount > 0
           ? `${createdCount} distribuição(ões) adicionada(s) à fila (${duplicateCount} duplicada(s) ignorada(s)).`
@@ -1652,7 +1741,7 @@ export function registerMultichannelRoutes(
     '/api/multichannel/distributions/:id/action',
     options.requireBroadcastUser,
     async (req, res) => {
-      const auth = options.verifySessionToken(req.headers.authorization || undefined);
+      const auth = resolveAuth(req);
       if (!auth) {
         return res.status(401).json({ ok: false, error: 'Sessão não autenticada.' });
       }
@@ -1677,10 +1766,11 @@ export function registerMultichannelRoutes(
       if (action === 'delete') {
         store.distributions.splice(idx, 1);
         await writeStore(store);
+        const scoped = scopeStoreForActor(store, auth);
         return res.json({
           ok: true,
-          distributions: store.distributions,
-          logs: store.logs.slice(0, 60),
+          distributions: scoped.distributions,
+          logs: scoped.logs,
           message: 'Distribuição removida da fila.',
         });
       }
@@ -1704,10 +1794,11 @@ export function registerMultichannelRoutes(
           message: `Distribuição "${task.truckTitle}" (${task.placementId}) aprovada e pronta para publicar.`,
         });
         await writeStore(store);
+        const scoped = scopeStoreForActor(store, auth);
         return res.json({
           ok: true,
-          distributions: store.distributions,
-          logs: store.logs.slice(0, 60),
+          distributions: scoped.distributions,
+          logs: scoped.logs,
           message: 'Distribuição aprovada: status atualizado para Pronto para publicar.',
         });
       }
@@ -1725,10 +1816,11 @@ export function registerMultichannelRoutes(
           message: `Distribuição "${task.truckTitle}" (${task.placementId}) pausada.`,
         });
         await writeStore(store);
+        const scoped = scopeStoreForActor(store, auth);
         return res.json({
           ok: true,
-          distributions: store.distributions,
-          logs: store.logs.slice(0, 60),
+          distributions: scoped.distributions,
+          logs: scoped.logs,
           message: 'Distribuição pausada.',
         });
       }
@@ -1748,10 +1840,11 @@ export function registerMultichannelRoutes(
           message: `Tarefa "${task.truckTitle}" (${task.placementId}) movida para a Fila Manual Guiada 1-a-1.`,
         });
         await writeStore(store);
+        const scoped = scopeStoreForActor(store, auth);
         return res.json({
           ok: true,
-          distributions: store.distributions,
-          logs: store.logs.slice(0, 60),
+          distributions: scoped.distributions,
+          logs: scoped.logs,
           message: 'Item enviado para a Fila Manual Guiada 1-a-1.',
         });
       }
@@ -1789,10 +1882,11 @@ export function registerMultichannelRoutes(
             : `Publicação manual assistida confirmada pelo operador para "${task.truckTitle}" (${task.placementId}) — Ref: ${providedExternalId}.`,
         });
         await writeStore(store);
+        const scoped = scopeStoreForActor(store, auth);
         return res.json({
           ok: true,
-          distributions: store.distributions,
-          logs: store.logs.slice(0, 60),
+          distributions: scoped.distributions,
+          logs: scoped.logs,
           message: rawPublishedUrl
             ? 'Publicação manual confirmada com link registrado!'
             : `Publicação manual assistida registrada (Ref: ${providedExternalId}).`,
@@ -2954,14 +3048,20 @@ export function registerMultichannelRoutes(
   });
 
   app.get('/api/multichannel/attribution/summary', options.requireBroadcastUser, async (req, res) => {
+    const auth = resolveAuth(req);
+    if (!auth) {
+      return res.status(401).json({ ok: false, error: 'Sessão não autenticada.' });
+    }
     const rawPeriod = typeof req.query.period === 'string' ? req.query.period.trim() : '30d';
     const period: AttributionPeriod =
       rawPeriod === '7d' || rawPeriod === 'all' ? rawPeriod : '30d';
     try {
       const store = await readStore();
+      const ownedTruckIds = await resolveOwnedTruckIdsForActor(auth);
+      const scoped = scopeStoreForActor(store, auth, ownedTruckIds);
       return res.json({
         ok: true,
-        summary: aggregateChannelAttribution(store.channelEvents, period),
+        summary: aggregateChannelAttribution(scoped.channelEvents, period),
       });
     } catch (err: any) {
       return res.status(500).json({
@@ -2970,4 +3070,258 @@ export function registerMultichannelRoutes(
       });
     }
   });
+
+  async function executeOfficialTask(
+    taskId: string,
+    actor: { uid: string; role: string },
+    extra?: { recipientPhone?: string }
+  ): Promise<{ ok: boolean; statusCode: number; error?: string; externalId?: string }> {
+    const store = await readStore();
+    const idx = store.distributions.findIndex((d) => d.id === taskId);
+    if (idx < 0) {
+      return { ok: false, statusCode: 404, error: 'Tarefa de distribuição não encontrada.' };
+    }
+    const task = store.distributions[idx];
+    if (options.getCatalog) {
+      const catalog = await options.getCatalog();
+      const targetTruck = catalog.find((t) => t.id === task.truckId);
+      const elig = validateTruckDistributionEligibility(targetTruck, { uid: actor.uid, role: 'admin' });
+      if (!elig.ok) {
+        task.status = 'pausado';
+        task.errorMessage = `Cancelado automaticamente antes do envio: ${elig.error}`;
+        task.updatedAt = new Date().toISOString();
+        appendLog(store, {
+          actorId: actor.uid,
+          actorRole: actor.role,
+          platformId: task.platformId,
+          action: 'pause_distribution',
+          targetId: task.id,
+          status: 'warning',
+          message: task.errorMessage,
+        });
+        await writeStore(store);
+        return { ok: false, statusCode: elig.statusCode, error: elig.error };
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    task.attempts += 1;
+    task.updatedAt = nowIso;
+    const cred = resolveProviderToken(store, task.platformId);
+    if (!cred) {
+      task.status = 'erro_integracao';
+      task.errorMessage = `Conta oficial de ${task.platformId} não conectada ou token ausente no servidor.`;
+      appendLog(store, {
+        actorId: actor.uid,
+        actorRole: actor.role,
+        platformId: task.platformId,
+        action: 'publish_official_api',
+        targetId: task.id,
+        status: 'error',
+        message: task.errorMessage,
+      });
+      await writeStore(store);
+      return { ok: false, statusCode: 422, error: task.errorMessage };
+    }
+
+    try {
+      let externalId = '';
+      if (task.platformId === 'facebook_organic' && cred.targetId) {
+        const pageId = cred.targetId;
+        const hasImageUrl = Boolean(task.truckImageUrl && task.truckImageUrl.startsWith('http'));
+        const fbUrl = hasImageUrl
+          ? `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(pageId)}/photos`
+          : `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(pageId)}/feed`;
+        const fbBody = hasImageUrl
+          ? { url: task.truckImageUrl, caption: task.description }
+          : { message: task.description, link: task.trackableLink };
+        const resp = await fetch(fbUrl, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${cred.token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(fbBody),
+          signal: AbortSignal.timeout(15_000),
+        });
+        const data = (await resp.json().catch(() => ({}))) as Record<string, any>;
+        if (!resp.ok || (!data.id && !data.post_id)) {
+          throw new Error(data?.error?.message || `Meta Graph API HTTP ${resp.status}`);
+        }
+        externalId = String(data.post_id || data.id);
+      } else if (task.platformId === 'instagram_organic' && cred.targetId) {
+        const igUserId = cred.targetId;
+        const imageUrl = task.truckImageUrl && task.truckImageUrl.startsWith('http') ? task.truckImageUrl : null;
+        if (!imageUrl) {
+          throw new Error('A API do Instagram exige uma URL pública de imagem válida para publicação.');
+        }
+        const containerResp = await fetch(
+          `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(igUserId)}/media`,
+          {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${cred.token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ image_url: imageUrl, caption: task.description }),
+            signal: AbortSignal.timeout(15_000),
+          }
+        );
+        const containerData = (await containerResp.json().catch(() => ({}))) as Record<string, any>;
+        if (!containerResp.ok || !containerData.id) {
+          throw new Error(containerData?.error?.message || `Instagram Media Container HTTP ${containerResp.status}`);
+        }
+        const publishResp = await fetch(
+          `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(igUserId)}/media_publish`,
+          {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${cred.token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ creation_id: String(containerData.id) }),
+            signal: AbortSignal.timeout(15_000),
+          }
+        );
+        const publishData = (await publishResp.json().catch(() => ({}))) as Record<string, any>;
+        if (!publishResp.ok || !publishData.id) {
+          throw new Error(publishData?.error?.message || `Instagram Media Publish HTTP ${publishResp.status}`);
+        }
+        externalId = String(publishData.id);
+      } else if (task.platformId === 'whatsapp' && cred.targetId) {
+        const recipient = String(extra?.recipientPhone || process.env.WHATSAPP_TEST_RECIPIENT || '').replace(/\D/g, '');
+        if (recipient.length < 10 || recipient.length > 15) {
+          throw new Error('Destinatário WhatsApp Cloud inválido ou ausente.');
+        }
+        const waResp = await fetch(
+          `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(cred.targetId)}/messages`,
+          {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${cred.token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              messaging_product: 'whatsapp',
+              recipient_type: 'individual',
+              to: recipient,
+              type: 'text',
+              text: { preview_url: true, body: task.description },
+            }),
+            signal: AbortSignal.timeout(10_000),
+          }
+        );
+        const waData = (await waResp.json().catch(() => ({}))) as Record<string, any>;
+        if (!waResp.ok || !Array.isArray(waData.messages) || !waData.messages[0]?.id) {
+          throw new Error(waData?.error?.message || `WhatsApp Cloud API HTTP ${waResp.status}`);
+        }
+        externalId = String(waData.messages[0].id);
+      } else if (
+        task.platformId === 'social_extra' &&
+        task.placementId === 'telegram_broadcast' &&
+        cred.targetId &&
+        isValidTelegramBotToken(cred.token)
+      ) {
+        const chatId = cred.targetId;
+        const photoUrl = task.truckImageUrl && isSafeHttpUrl(task.truckImageUrl) ? task.truckImageUrl : '';
+        const tgEndpoint = photoUrl
+          ? `https://api.telegram.org/bot${cred.token}/sendPhoto`
+          : `https://api.telegram.org/bot${cred.token}/sendMessage`;
+        const tgPayload = photoUrl
+          ? { chat_id: chatId, photo: photoUrl, caption: task.description.slice(0, 1024) }
+          : { chat_id: chatId, text: task.description.slice(0, 4096), disable_web_page_preview: false };
+        const tgResp = await fetch(tgEndpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(tgPayload),
+          signal: AbortSignal.timeout(12_000),
+        });
+        const tgData = (await tgResp.json().catch(() => ({}))) as Record<string, any>;
+        if (!tgResp.ok || !tgData?.ok || !tgData?.result?.message_id) {
+          throw new Error(tgData?.description || `Telegram Bot API HTTP ${tgResp.status}`);
+        }
+        const msgId = String(tgData.result.message_id);
+        externalId = `TG-${chatId.replace(/^@/, '')}-${msgId}`;
+        const tgPublicUrl = buildTelegramPublicPostUrl(chatId, msgId);
+        if (tgPublicUrl) task.publishedUrl = tgPublicUrl;
+      } else {
+        throw new Error(`Publicação automática via API para "${task.platformId}" exige envio assistido manual.`);
+      }
+
+      task.status = 'publicado';
+      task.executionMode = 'api_oficial';
+      task.externalId = externalId;
+      task.errorMessage = undefined;
+      task.publishedAt = nowIso;
+      appendLog(store, {
+        actorId: actor.uid,
+        actorRole: actor.role,
+        platformId: task.platformId,
+        action: 'publish_official_api',
+        targetId: task.id,
+        status: 'ok',
+        externalId,
+        message: `Publicação automática agendada confirmada (${task.platformId}) — ID: ${externalId}.`,
+      });
+      await writeStore(store);
+      return { ok: true, statusCode: 200, externalId };
+    } catch (apiErr: any) {
+      task.status = 'erro_integracao';
+      task.errorMessage = apiErr?.message || 'Falha na API oficial durante execução agendada.';
+      appendLog(store, {
+        actorId: actor.uid,
+        actorRole: actor.role,
+        platformId: task.platformId,
+        action: 'publish_official_api',
+        targetId: task.id,
+        status: 'error',
+        message: `Falha automática (${task.platformId}): ${task.errorMessage}`,
+      });
+      await writeStore(store);
+      return { ok: false, statusCode: 502, error: task.errorMessage };
+    }
+  }
+
+  async function cancelUnavailableTruckTasks(
+    unavailableTruckIds: ReadonlySet<string>,
+    reasonByTruckId?: ReadonlyMap<string, string>
+  ): Promise<{ cancelledCount: number; cancelledTaskIds: string[] }> {
+    if (unavailableTruckIds.size === 0) {
+      return { cancelledCount: 0, cancelledTaskIds: [] };
+    }
+    const store = await readStore();
+    const nowIso = new Date().toISOString();
+    const cancelledTaskIds: string[] = [];
+
+    for (const task of store.distributions) {
+      if (!unavailableTruckIds.has(task.truckId)) continue;
+      if (
+        task.status === 'preparando' ||
+        task.status === 'aguardando_aprovacao' ||
+        task.status === 'pronto_para_publicar' ||
+        task.status === 'erro_integracao'
+      ) {
+        const reason =
+          reasonByTruckId?.get(task.truckId) ||
+          'Veículo vendido, suspenso ou indisponível no catálogo.';
+        task.status = 'pausado';
+        task.errorMessage = `Cancelada automaticamente: ${reason}`;
+        task.updatedAt = nowIso;
+        cancelledTaskIds.push(task.id);
+        appendLog(store, {
+          actorId: 'system-automation',
+          actorRole: 'system',
+          platformId: task.platformId,
+          action: 'pause_distribution',
+          targetId: task.id,
+          status: 'warning',
+          message: `Publicação cancelada para "${task.truckTitle}": ${reason}`,
+        });
+      }
+    }
+
+    if (cancelledTaskIds.length > 0) {
+      await writeStore(store);
+    }
+    return { cancelledCount: cancelledTaskIds.length, cancelledTaskIds };
+  }
+
+  return {
+    readStore,
+    writeStore,
+    getConnectedAccounts: async () => {
+      const store = await readStore();
+      return buildConnectedAccountsStatus(store);
+    },
+    executeOfficialTask,
+    cancelUnavailableTruckTasks,
+  };
 }

@@ -108,15 +108,17 @@ export async function loginAccountApi(email: string, senha: string): Promise<Aut
   }
 }
 
-export async function logoutAccountApi(authToken: string | null): Promise<void> {
+export async function logoutAccountApi(authToken: string | null): Promise<boolean> {
   try {
-    await fetch('/api/auth/logout', {
+    const resp = await fetch('/api/auth/logout', {
       method: 'POST',
       credentials: 'same-origin',
       ...(authToken ? { headers: { Authorization: `Bearer ${authToken}` } } : {}),
     });
+    return resp.ok;
   } catch {
     // Client logout must still clear local state when the server is unreachable.
+    return false;
   }
 }
 

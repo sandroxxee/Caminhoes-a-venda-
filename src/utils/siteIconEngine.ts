@@ -207,7 +207,7 @@ export function resolveRouteIconKey(route?: string | null): SiteIconKey {
     return 'caminhoes';
   }
   if (path === '/anunciar') return 'anunciar';
-  if (path === '/mapa') return 'mapa';
+  if (path === '/mapa' || path === '/frete' || path === '/calculadora-frete') return 'mapa';
   if (path === '/planos' || path === '/admin/planos') return 'planos';
   if (path.startsWith('/parcerias/revendas') || path === '/admin/revendas') return 'revendas';
   if (path === '/painel/favoritos') return 'favoritos';
@@ -252,6 +252,7 @@ const HEADER_TO_SITE_ICON_MAP: Record<HeaderIconKey, SiteIconKey> = {
   publish: 'anunciar',
   plans: 'planos',
   map: 'mapa',
+  freight: 'mapa',
 };
 
 const MOBILE_NAV_TO_SITE_ICON_MAP: Record<MobileNavIconKey, SiteIconKey> = {

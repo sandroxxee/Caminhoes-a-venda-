@@ -12,7 +12,8 @@ export type HeaderIconKey =
   | 'panel'
   | 'publish'
   | 'plans'
-  | 'map';
+  | 'map'
+  | 'freight';
 
 export type BadgeTone = 'amber' | 'emerald' | 'red';
 
@@ -88,6 +89,7 @@ export function resolveActiveNavFlags(activeRoute: string) {
   const isRegister = cleanRoute === '/cadastro';
   const isPlans = cleanRoute === '/planos';
   const isMap = cleanRoute === '/mapa';
+  const isFreight = cleanRoute === '/frete' || cleanRoute === '/calculadora-frete';
   const isPanel =
     cleanRoute.startsWith('/painel') &&
     !isFavorites &&
@@ -109,6 +111,7 @@ export function resolveActiveNavFlags(activeRoute: string) {
     isRegister,
     isPlans,
     isMap,
+    isFreight,
     isPanel,
     isAdmin,
   };
@@ -151,6 +154,17 @@ export function resolveDesktopHeaderItems(input: HeaderNavInput): HeaderNavItem[
         testId: 'nav-revendas',
       },
       {
+        id: 'freight',
+        label: 'Frete',
+        tooltip: 'Calculadora de frete, rota e pedágio em tempo real',
+        path: '/frete',
+        prefetchPath: '/frete',
+        iconKey: 'freight',
+        iconOnly: false,
+        active: flags.isFreight,
+        testId: 'nav-frete',
+      },
+      {
         id: 'login',
         label: 'Entrar',
         tooltip: 'Acessar sua conta',
@@ -184,6 +198,17 @@ export function resolveDesktopHeaderItems(input: HeaderNavInput): HeaderNavItem[
       iconOnly: false,
       active: flags.isRecentListings || flags.isCatalog,
       testId: 'nav-ultimos-anuncios',
+    },
+    {
+      id: 'freight',
+      label: 'Frete',
+      tooltip: 'Calculadora de frete, rota e pedágio em tempo real',
+      path: '/frete',
+      prefetchPath: '/frete',
+      iconKey: 'freight',
+      iconOnly: false,
+      active: flags.isFreight,
+      testId: 'nav-frete',
     },
     {
       id: 'messages',
@@ -382,6 +407,15 @@ export function resolveMobileDrawerItems(input: HeaderNavInput): HeaderNavItem[]
       iconKey: 'plans',
       iconOnly: false,
       active: flags.isPlans,
+    },
+    {
+      id: 'mobile-freight',
+      label: 'Calculadora de Frete',
+      tooltip: 'Calcular rota, pedágio em tempo real e consumo',
+      path: '/frete',
+      iconKey: 'freight',
+      iconOnly: false,
+      active: flags.isFreight,
     },
     {
       id: 'mobile-map',

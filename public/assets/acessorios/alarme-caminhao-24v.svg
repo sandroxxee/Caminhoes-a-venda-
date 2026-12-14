@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600" role="img" aria-label="Alarme Automotivo 24V para Caminhão">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#dfe4ea"/>
+      <stop offset="58%" stop-color="#eef1f5"/>
+      <stop offset="100%" stop-color="#d4dae2"/>
+    </linearGradient>
+    <radialGradient id="floorShadow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0f172a" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#0f172a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="moduleBody" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#273244"/>
+      <stop offset="50%" stop-color="#171e2b"/>
+      <stop offset="100%" stop-color="#0d121b"/>
+    </linearGradient>
+    <linearGradient id="sirenBody" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#334155"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="fobBody" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#090d16"/>
+    </linearGradient>
+    <linearGradient id="chromeTrim" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#94a3b8"/>
+      <stop offset="50%" stop-color="#f8fafc"/>
+      <stop offset="100%" stop-color="#64748b"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="800" height="600" fill="url(#bgGrad)"/>
+  <line x1="0" y1="365" x2="800" y2="365" stroke="#cbd5e1" stroke-width="1.5"/>
+
+  <!-- Soft contact shadows -->
+  <ellipse cx="290" cy="435" rx="170" ry="26" fill="url(#floorShadow)"/>
+  <ellipse cx="565" cy="445" rx="125" ry="22" fill="url(#floorShadow)"/>
+  <ellipse cx="425" cy="478" rx="90" ry="14" fill="url(#floorShadow)"/>
+
+  <!-- Wiring harness curves behind central module -->
+  <g fill="none" stroke-linecap="round" stroke-width="4.5">
+    <path d="M 155 310 C 100 325, 92 385, 138 408 C 175 426, 215 398, 226 420" stroke="#ef4444"/>
+    <path d="M 155 322 C 95 342, 85 400, 146 422 C 190 438, 224 405, 240 426" stroke="#1e293b"/>
+    <path d="M 155 334 C 108 356, 108 410, 162 432 C 202 446, 232 414, 252 430" stroke="#eab308"/>
+    <path d="M 155 346 C 122 368, 126 422, 180 438" stroke="#2563eb"/>
+  </g>
+  <!-- Harness connector plug -->
+  <rect x="148" y="298" width="22" height="58" rx="4" fill="#f8fafc" stroke="#94a3b8" stroke-width="2"/>
+
+  <!-- Central 24V Alarm ECU Module -->
+  <g transform="translate(168, 200)">
+    <rect x="0" y="18" width="246" height="196" rx="16" fill="url(#moduleBody)" stroke="#334155" stroke-width="2"/>
+    <!-- Mounting ears -->
+    <rect x="-14" y="96" width="16" height="44" rx="5" fill="#1e293b" stroke="#475569" stroke-width="1.5"/>
+    <circle cx="-6" cy="118" r="4" fill="#cbd5e1"/>
+    <rect x="244" y="96" width="16" height="44" rx="5" fill="#1e293b" stroke="#475569" stroke-width="1.5"/>
+    <circle cx="252" cy="118" r="4" fill="#cbd5e1"/>
+
+    <!-- Top bevel detail -->
+    <rect x="18" y="34" width="210" height="164" rx="10" fill="none" stroke="#334155" stroke-width="1.2"/>
+    <rect x="34" y="54" width="178" height="44" rx="8" fill="#0f172a" stroke="#1e293b" stroke-width="1.5"/>
+
+    <!-- Shield icon & status LEDs -->
+    <path d="M 64 64 L 78 69 L 78 80 C 78 88, 71 93, 64 95 C 57 93, 50 88, 50 80 L 50 69 Z" fill="#1877f2" stroke="#60a5fa" stroke-width="1.5"/>
+    <path d="M 59 79 L 63 83 L 71 74" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="92" y="74" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="800" fill="#f8fafc" letter-spacing="1">ALARM ECU</text>
+    <text x="92" y="90" font-family="ui-monospace, monospace" font-size="11" font-weight="700" fill="#38bdf8">24V HEAVY DUTY</text>
+
+    <!-- Cooling ribs -->
+    <g fill="#0b1120" stroke="#334155" stroke-width="0.8">
+      <rect x="34" y="114" width="178" height="8" rx="4"/>
+      <rect x="34" y="130" width="178" height="8" rx="4"/>
+      <rect x="34" y="146" width="178" height="8" rx="4"/>
+    </g>
+
+    <!-- Status LED indicators -->
+    <circle cx="48" cy="176" r="4.5" fill="#22c55e"/>
+    <circle cx="66" cy="176" r="4.5" fill="#ef4444"/>
+    <circle cx="84" cy="176" r="4.5" fill="#38bdf8"/>
+    <text x="102" y="180" font-family="ui-monospace, monospace" font-size="10" fill="#94a3b8">BLOQUEIO · ULTRASSOM</text>
+  </g>
+
+  <!-- Heavy-Duty Siren Horn (Right) -->
+  <g transform="translate(478, 224)">
+    <!-- Mounting bracket -->
+    <path d="M 68 170 L 68 206 L 138 206 L 138 170" fill="none" stroke="#475569" stroke-width="10" stroke-linejoin="round"/>
+    <rect x="52" y="200" width="102" height="14" rx="4" fill="#334155"/>
+    <!-- Rear housing -->
+    <ellipse cx="136" cy="108" rx="54" ry="54" fill="url(#sirenBody)" stroke="#475569" stroke-width="2"/>
+    <!-- Horn cone -->
+    <path d="M 136 56 L 44 36 L 44 180 L 136 160 Z" fill="url(#sirenBody)" stroke="#475569" stroke-width="2"/>
+    <!-- Mouth opening -->
+    <ellipse cx="44" cy="108" rx="28" ry="72" fill="#090d16" stroke="#64748b" stroke-width="3"/>
+    <ellipse cx="48" cy="108" rx="16" ry="44" fill="#1e293b"/>
+    <ellipse cx="52" cy="108" rx="8" ry="20" fill="#0f172a" stroke="#38bdf8" stroke-width="1.5"/>
+    <!-- Acoustic waves -->
+    <path d="M 6 76 C -8 94, -8 122, 6 140" fill="none" stroke="#1877f2" stroke-width="3.5" stroke-linecap="round" opacity="0.7"/>
+    <path d="M -12 62 C -30 88, -30 128, -12 154" fill="none" stroke="#1877f2" stroke-width="3" stroke-linecap="round" opacity="0.4"/>
+  </g>
+
+  <!-- Remote Key Fob (Foreground Center) -->
+  <g transform="translate(362, 344) rotate(-8)">
+    <!-- Keyring -->
+    <circle cx="48" cy="-10" r="14" fill="none" stroke="url(#chromeTrim)" stroke-width="4.5"/>
+    <!-- Fob shell -->
+    <rect x="6" y="0" width="84" height="132" rx="26" fill="url(#fobBody)" stroke="url(#chromeTrim)" stroke-width="3.5"/>
+    <!-- LED indicator -->
+    <circle cx="48" cy="20" r="3" fill="#38bdf8"/>
+    <!-- Buttons -->
+    <rect x="20" y="34" width="56" height="24" rx="10" fill="#1e293b" stroke="#475569" stroke-width="1.5"/>
+    <!-- Lock icon -->
+    <rect x="42" y="45" width="12" height="9" rx="2" fill="#f8fafc"/>
+    <path d="M 44 45 V 41 A 4 4 0 0 1 52 41 V 45" fill="none" stroke="#f8fafc" stroke-width="1.8"/>
+
+    <rect x="20" y="65" width="56" height="24" rx="10" fill="#1e293b" stroke="#475569" stroke-width="1.5"/>
+    <!-- Unlock icon -->
+    <rect x="42" y="76" width="12" height="9" rx="2" fill="#38bdf8"/>
+    <path d="M 44 76 V 72 A 4 4 0 0 1 51 71" fill="none" stroke="#38bdf8" stroke-width="1.8"/>
+
+    <rect x="20" y="96" width="56" height="22" rx="10" fill="#7f1d1d" stroke="#ef4444" stroke-width="1.2"/>
+    <text x="48" y="111" text-anchor="middle" font-family="system-ui, sans-serif" font-size="9" font-weight="800" fill="#fecaca">SOS</text>
+  </g>
+</svg>

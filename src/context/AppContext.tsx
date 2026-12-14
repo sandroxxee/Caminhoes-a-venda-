@@ -21,7 +21,17 @@ import {
   GlobalBannerConfig,
   AdSenseSettings,
   BankValuationLetter,
+  PlatformNotificationItem,
+  UserAlertPreferences,
 } from '../types';
+import {
+  dispatchBrowserPlatformNotification,
+  fetchMyServerNotificationsApi,
+  fetchUserAlertPreferencesApi,
+  markAllServerNotificationsReadApi,
+  markServerNotificationReadApi,
+  saveUserAlertPreferencesApi,
+} from '../services/platformNotificationsService';
 import { INITIAL_TRUCKS, INITIAL_USERS, INITIAL_PARTNERS, INITIAL_PLANOS } from '../data/mockData';
 import { createAuditEntry } from '../utils/adminMetrics';
 import {
@@ -71,9 +81,12 @@ import {
   fetchPlansAndVipApi,
   fetchPublicPartnersApi,
   persistAdminPlanUpdateApi,
+  persistAdminUserPlanApi,
   persistAdminUserUpdateApi,
+  persistAdminUserVerificationApi,
   persistPartnerVerificationApi,
   persistUserVipStatusApi,
+  postListingMetricEventApi,
 } from '../services/adminPersistenceService';
 import {
   mergeWithDefaultSiteSettings,
@@ -293,7 +306,7 @@ interface AppContextType {
   accessMode: AccessMode;
   permissions: RolePermissions;
   switchRole: (role: AccessMode) => Promise<void> | void;
-  logout: () => void;
+  logout: () => Promise<void>;
   registerAccount: (
     payload: RegistrationPayloadInput
   ) => Promise<{ ok: boolean; error?: string; supabaseSynced?: boolean; supabaseMessage?: string }>;
@@ -328,6 +341,16 @@ interface AppContextType {
   users: UserProfile[];
   toggleUserActive: (userId: string) => void;
   updateUserRole: (userId: string, role: UserRole) => void;
+  updateUserPlan: (
+    userId: string,
+    plano_id: string,
+    plano_status?: 'ativo' | 'inativo'
+  ) => Promise<{ ok: boolean; error?: string }>;
+  updateUserVerification: (
+    userId: string,
+    cadastro_conferido: boolean
+  ) => Promise<{ ok: boolean; error?: string }>;
+  applyVerifiedUserProfile: (updatedUser: UserProfile) => void;
   trucks: TruckItem[];
   partners: PartnerStore[];
   togglePartnerVerified: (partnerId: string) => void;
@@ -351,6 +374,14 @@ interface AppContextType {
   savedSearches: { id: string; termo: string; filtros: any; created_at?: string }[];
   saveSearch: (termo: string, filtros: any) => void;
   removeSavedSearch: (id: string) => void;
+  serverNotifications: PlatformNotificationItem[];
+  userAlertPreferences: UserAlertPreferences | null;
+  refreshServerNotifications: () => Promise<void>;
+  markServerNotificationRead: (id: string) => Promise<void>;
+  markAllServerNotificationsRead: () => Promise<void>;
+  updateUserAlertPreferences: (
+    patch: Partial<Omit<UserAlertPreferences, 'user_id' | 'updated_at'>>
+  ) => Promise<{ ok: boolean; preferences?: UserAlertPreferences; error?: string }>;
   chatMessages: ChatMessage[];
   activeChatTruckId: string | null;
   setActiveChatTruckId: (truckId: string | null) => void;
@@ -360,7 +391,16 @@ interface AppContextType {
   deleteChatMessage: (messageId: string) => boolean;
   deleteChatMessages: (messageIds: string[]) => number;
   clearConversation: (truckId: string) => number;
-  addTruck: (truck: Omit<TruckItem, 'id' | 'created_at' | 'updated_at' | 'views' | 'visualizacoes' | 'cliques_whatsapp'>) => void;
+  addTruck: (
+    truck: Omit<TruckItem, 'id' | 'created_at' | 'updated_at' | 'views' | 'visualizacoes' | 'cliques_whatsapp'>
+  ) => Promise<{
+    ok: boolean;
+    error?: string;
+    code?: string;
+    duplicateOfId?: string;
+    duplicateOfTitle?: string;
+    listing?: TruckItem;
+  }>;
   updateTruck: (id: string, updates: Partial<TruckItem>) => void;
   bulkUpdateTrucks: (ids: string[], updates: Partial<TruckItem>, actionLabel?: string) => void;
   applyXmlSyncBatch: (batch: {
@@ -466,7 +506,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const savedPrefs = safeStorageRead<{ includeDemo?: boolean }>(storage, SUPABASE_CATALOG_PREFS_KEY, {});
     const demoSeedVersion = storage?.getItem('cv_demo_seed_version_v1') || '';
     let localWithLatestDemo = storedLocal;
-    if (demoSeedVersion !== '3') {
+    if (demoSeedVersion !== '4') {
       const showcaseById = new Map(
         INITIAL_TRUCKS.filter((t) => TEST_SHOWCASE_TRUCK_IDS.has(t.id)).map((t) => [t.id, t])
       );
@@ -479,7 +519,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       localWithLatestDemo =
         missingSeedTrucks.length > 0 ? [...updatedLocal, ...missingSeedTrucks] : updatedLocal;
       try {
-        storage?.setItem('cv_demo_seed_version_v1', '3');
+        storage?.setItem('cv_demo_seed_version_v1', '4');
       } catch {
         // Ignore storage quota errors
       }
@@ -754,7 +794,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setPartners((prev) => {
           const merged = prev.map((p) => {
             const remote = remoteById.get(p.id);
-            return remote ? { ...p, verificado: remote.verificado } : p;
+            return remote
+              ? {
+                  ...p,
+                  ...remote,
+                  verificado: remote.verificado,
+                  origem: remote.origem || p.origem || 'demo',
+                }
+              : p;
           });
           for (const remote of remotePartners) {
             if (!merged.some((p) => p.id === remote.id)) {
@@ -1151,15 +1198,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const canGoBack = Boolean(backDestination);
   const canGoForward = Boolean(forwardDestination);
 
-  const logout = useCallback(() => {
+  const logoutInFlightRef = useRef(false);
+
+  const logout = useCallback(async () => {
+    if (logoutInFlightRef.current) return;
+    logoutInFlightRef.current = true;
     const prevName = currentUserRef.current?.nome;
-    void logoutAccountApi(authTokenRef.current);
-    authTokenRef.current = null;
-    setServerAuthToken(null);
-    setCurrentUser(null);
-    setUserRole('comprador');
-    recordAudit('LOGOUT', `Sessão encerrada (${prevName || 'usuário'})`);
-    showToast('Você saiu da sua conta. Navegando como visitante.', 'info');
+    const tokenToRevoke = authTokenRef.current;
+    let serverConfirmed = false;
+    try {
+      serverConfirmed = await logoutAccountApi(tokenToRevoke);
+    } finally {
+      authTokenRef.current = null;
+      setServerAuthToken(null);
+      setCurrentUser(null);
+      setUserRole('comprador');
+      logoutInFlightRef.current = false;
+    }
+    recordAudit(
+      'LOGOUT',
+      `Sessão encerrada (${prevName || 'usuário'})${serverConfirmed ? '' : ' [revogação no servidor não confirmada]'}`
+    );
+    showToast(
+      serverConfirmed || !tokenToRevoke
+        ? 'Você saiu da sua conta. Navegando como visitante.'
+        : 'Sessão encerrada neste navegador, mas não foi possível confirmar a revogação no servidor.',
+      serverConfirmed || !tokenToRevoke ? 'info' : 'warning'
+    );
     const path = window.location.pathname;
     if (
       path.startsWith('/painel') ||
@@ -1175,7 +1240,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (mode: AccessMode) => {
       if (!import.meta.env.DEV) return;
       if (mode === 'visitante') {
-        logout();
+        await logout();
         return;
       }
       authTokenRef.current = null;
@@ -1518,11 +1583,150 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (res.user) {
           setUsers((prev) => prev.map((u) => (u.id === userId ? res.user! : u)));
         }
+        if (res.partner) {
+          const provisioned = res.partner;
+          setPartners((prev) => {
+            const exists = prev.some((p) => p.id === provisioned.id);
+            return exists
+              ? prev.map((p) => (p.id === provisioned.id ? provisioned : p))
+              : [provisioned, ...prev];
+          });
+        }
         recordAudit('PERMISSAO_USUARIO', `Cargo de ${target.nome || userId} atualizado para ${role}`);
-        showToast(`Permissão atualizada para ${role} no servidor.`, 'success');
+        showToast(
+          res.partner
+            ? `Permissão atualizada para ${role} e loja "${res.partner.nome}" provisionada no servidor.`
+            : `Permissão atualizada para ${role} no servidor.`,
+          'success'
+        );
       });
     },
     [recordAudit, showToast]
+  );
+
+  const updateUserPlan = useCallback(
+    async (
+      userId: string,
+      plano_id: string,
+      plano_status: 'ativo' | 'inativo' = 'ativo'
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const target = usersRef.current.find((u) => u.id === userId);
+      const previousPlanId = target?.plano_id;
+      const previousPlanStatus = target?.plano_status;
+      const normalizedStatus: 'ativo' | 'inativo' =
+        plano_id === 'plano-gratis' ? 'ativo' : plano_status;
+
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.id === userId
+            ? {
+                ...u,
+                plano_id,
+                plano_status: normalizedStatus,
+                updated_at: new Date().toISOString(),
+              }
+            : u
+        )
+      );
+
+      const normalizedPlanId =
+        plano_id === 'plano-revenda' || plano_id === 'plano-destaque'
+          ? plano_id
+          : 'plano-gratis';
+      const res = await persistAdminUserPlanApi(userId, {
+        plano_id: normalizedPlanId,
+        plano_status: normalizedStatus,
+      });
+      if (!res.ok) {
+        setUsers((prev) =>
+          prev.map((u) =>
+            u.id === userId
+              ? { ...u, plano_id: previousPlanId, plano_status: previousPlanStatus }
+              : u
+          )
+        );
+        showToast(res.error || 'Não foi possível atualizar o plano do usuário no servidor.', 'error');
+        return { ok: false, error: res.error };
+      }
+
+      if (res.user) {
+        const updatedUser = res.user;
+        setUsers((prev) => prev.map((u) => (u.id === userId ? updatedUser : u)));
+        setCurrentUser((prev) => (prev && prev.id === userId ? { ...prev, ...updatedUser } : prev));
+      }
+      if (Array.isArray(res.vipUserIds)) {
+        setVipUserIds(res.vipUserIds);
+        storageWriterRef.current?.enqueue('cv_vip_user_ids_v1', res.vipUserIds);
+      }
+
+      const planName = planos.find((p) => p.id === plano_id)?.nome || plano_id;
+      recordAudit(
+        'ALTERACAO_PLANO_USUARIO',
+        `Plano de ${target?.nome || userId} alterado para ${planName} (${normalizedStatus})`
+      );
+      showToast(`Plano de ${target?.nome || 'usuário'} atualizado para ${planName}.`, 'success');
+      void fetchLiveSupabaseListings({ refresh: true }).then((cat) => {
+        if (Array.isArray(cat.listings) && cat.listings.length > 0) {
+          setTrucks(cat.listings);
+        }
+      });
+      return { ok: true };
+    },
+    [planos, recordAudit, showToast]
+  );
+
+  const applyVerifiedUserProfile = useCallback((updatedUser: UserProfile) => {
+    setCurrentUser((prev) => (prev && prev.id === updatedUser.id ? { ...prev, ...updatedUser } : prev));
+    setUsers((prev) =>
+      prev.some((u) => u.id === updatedUser.id)
+        ? prev.map((u) => (u.id === updatedUser.id ? { ...u, ...updatedUser } : u))
+        : [...prev, updatedUser]
+    );
+    setTrucks((prev) =>
+      prev.map((t) =>
+        t.user_id === updatedUser.id
+          ? { ...t, verificado: Boolean(updatedUser.cadastro_conferido) }
+          : t
+      )
+    );
+  }, []);
+
+  const updateUserVerification = useCallback(
+    async (
+      userId: string,
+      cadastro_conferido: boolean
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const target = usersRef.current.find((u) => u.id === userId);
+      const res = await persistAdminUserVerificationApi(userId, cadastro_conferido);
+      if (!res.ok) {
+        showToast(res.error || 'Não foi possível atualizar a verificação deste usuário.', 'error');
+        return { ok: false, error: res.error };
+      }
+      if (res.user) {
+        applyVerifiedUserProfile(res.user);
+      } else {
+        setUsers((prev) =>
+          prev.map((u) => (u.id === userId ? { ...u, cadastro_conferido } : u))
+        );
+        setTrucks((prev) =>
+          prev.map((t) => (t.user_id === userId ? { ...t, verificado: cadastro_conferido } : t))
+        );
+      }
+      recordAudit(
+        'ADMIN_CADASTRO_CONFERIDO',
+        cadastro_conferido
+          ? `Cadastro Conferido ativado para ${target?.nome || userId}`
+          : `Cadastro Conferido revogado para ${target?.nome || userId}`
+      );
+      showToast(
+        cadastro_conferido
+          ? `Cadastro Conferido ativado para ${target?.nome || 'usuário'}.`
+          : `Cadastro Conferido revogado para ${target?.nome || 'usuário'}.`,
+        'success'
+      );
+      return { ok: true };
+    },
+    [applyVerifiedUserProfile, recordAudit, showToast]
   );
 
   const togglePartnerVerified = useCallback(
@@ -1806,6 +2010,106 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [priceAlerts]
   );
 
+  const [serverNotifications, setServerNotifications] = useState<PlatformNotificationItem[]>([]);
+  const [userAlertPreferences, setUserAlertPreferences] = useState<UserAlertPreferences | null>(null);
+  const seenServerNotifIdsRef = useRef<Set<string>>(new Set());
+  const initialNotifLoadDoneRef = useRef<boolean>(false);
+  const alertPrefsRef = useRef<UserAlertPreferences | null>(null);
+  alertPrefsRef.current = userAlertPreferences;
+
+  const mapSavedSearchesForServer = useCallback(
+    (list: Array<{ id: string; termo: string; filtros: any }>) =>
+      list.slice(0, 25).map((item) => {
+        const f = item.filtros || {};
+        return {
+          termo: typeof f.searchTerm === 'string' && f.searchTerm.trim() ? f.searchTerm.trim() : item.termo,
+          categoria: f.selectedCategory && f.selectedCategory !== 'todos' ? String(f.selectedCategory) : undefined,
+          marca: f.selectedBrand && f.selectedBrand !== 'todos' ? String(f.selectedBrand) : undefined,
+          estado: f.selectedState && f.selectedState !== 'todos' ? String(f.selectedState) : undefined,
+          maxPrice: Number(f.maxPrice) > 0 ? Number(f.maxPrice) : undefined,
+          minYear: Number(f.minYear) > 0 ? Number(f.minYear) : undefined,
+          abaixoFipeOnly: Boolean(f.abaixoFipeOnly),
+        };
+      }),
+    []
+  );
+
+  const refreshServerNotifications = useCallback(async () => {
+    if (!currentUserRef.current) {
+      setServerNotifications([]);
+      return;
+    }
+    const res = await fetchMyServerNotificationsApi();
+    if (!res.ok || !Array.isArray(res.notifications)) return;
+    const incoming = res.notifications;
+
+    if (initialNotifLoadDoneRef.current) {
+      for (const n of incoming) {
+        if (!n.read && !seenServerNotifIdsRef.current.has(n.id)) {
+          seenServerNotifIdsRef.current.add(n.id);
+          if (alertPrefsRef.current?.push_enabled) {
+            void dispatchBrowserPlatformNotification(n, navigate);
+          }
+        }
+      }
+    } else {
+      for (const n of incoming) seenServerNotifIdsRef.current.add(n.id);
+      initialNotifLoadDoneRef.current = true;
+    }
+
+    setServerNotifications(incoming);
+  }, [navigate]);
+
+  useEffect(() => {
+    seenServerNotifIdsRef.current.clear();
+    initialNotifLoadDoneRef.current = false;
+    if (!currentUser) {
+      setServerNotifications([]);
+      setUserAlertPreferences(null);
+      return;
+    }
+
+    let cancelled = false;
+    void fetchUserAlertPreferencesApi().then((res) => {
+      if (!cancelled && res.ok && res.preferences) {
+        setUserAlertPreferences(res.preferences);
+      }
+    });
+    void refreshServerNotifications();
+
+    const timer = setInterval(() => {
+      if (!cancelled && typeof document !== 'undefined' && !document.hidden) {
+        void refreshServerNotifications();
+      }
+    }, 25_000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [currentUser?.id, refreshServerNotifications]);
+
+  const markServerNotificationRead = useCallback(async (id: string) => {
+    setServerNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+    await markServerNotificationReadApi(id);
+  }, []);
+
+  const markAllServerNotificationsRead = useCallback(async () => {
+    setServerNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    await markAllServerNotificationsReadApi();
+  }, []);
+
+  const updateUserAlertPreferences = useCallback(
+    async (patch: Partial<Omit<UserAlertPreferences, 'user_id' | 'updated_at'>>) => {
+      const res = await saveUserAlertPreferencesApi(patch);
+      if (res.ok && res.preferences) {
+        setUserAlertPreferences(res.preferences);
+      }
+      return res;
+    },
+    []
+  );
+
   const saveSearch = useCallback(
     (termo: string, filtros: any) => {
       const newSearch = {
@@ -1814,18 +2118,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         filtros,
         created_at: new Date().toISOString(),
       };
-      setSavedSearches((prev) => pruneBoundedList([newSearch, ...prev], STORAGE_LIMITS.savedSearches));
-      showToast('Busca salva com sucesso! Você receberá alertas.', 'success');
+      setSavedSearches((prev) => {
+        const next = pruneBoundedList([newSearch, ...prev], STORAGE_LIMITS.savedSearches);
+        if (currentUserRef.current) {
+          void saveUserAlertPreferencesApi({
+            saved_searches: mapSavedSearchesForServer(next),
+          }).then((res) => {
+            if (res.ok && res.preferences) setUserAlertPreferences(res.preferences);
+          });
+        }
+        return next;
+      });
+      showToast('Busca salva! Você será avisado quando entrarem veículos parecidos.', 'success');
     },
-    [showToast]
+    [showToast, mapSavedSearchesForServer]
   );
 
   const removeSavedSearch = useCallback(
     (id: string) => {
-      setSavedSearches((prev) => prev.filter((item) => item.id !== id));
+      setSavedSearches((prev) => {
+        const next = prev.filter((item) => item.id !== id);
+        if (currentUserRef.current) {
+          void saveUserAlertPreferencesApi({
+            saved_searches: mapSavedSearchesForServer(next),
+          }).then((res) => {
+            if (res.ok && res.preferences) setUserAlertPreferences(res.preferences);
+          });
+        }
+        return next;
+      });
       showToast('Busca salva removida.', 'info');
     },
-    [showToast]
+    [showToast, mapSavedSearchesForServer]
   );
 
   const sendChatMessage = useCallback(
@@ -2053,9 +2377,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const addTruck = useCallback(
-    (
+    async (
       truckData: Omit<TruckItem, 'id' | 'created_at' | 'updated_at' | 'views' | 'visualizacoes' | 'cliques_whatsapp'>
-    ) => {
+    ): Promise<{
+      ok: boolean;
+      error?: string;
+      code?: string;
+      duplicateOfId?: string;
+      duplicateOfTitle?: string;
+      listing?: TruckItem;
+    }> => {
       const user = currentUserRef.current;
       const newId = `truck-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const now = new Date().toISOString();
@@ -2086,42 +2417,55 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
       setTrucks((prev) => [newTruck, ...prev]);
 
-      void runListingMutationWithDevRetry(() =>
+      const res = await runListingMutationWithDevRetry(() =>
         createListingApi({ ...payloadWithStore, id: newId })
-      ).then((res) => {
-        if (res.ok && res.listing) {
-          const persisted = res.listing;
-          setTrucks((prev) => {
-            const replaced = prev.map((t) => (t.id === newId ? persisted : t));
-            return replaced.some((t) => t.id === persisted.id)
-              ? replaced
-              : [persisted, ...replaced];
-          });
-          const storageTag = res.storage === 'supabase' ? 'Supabase' : 'banco local do servidor';
-          recordAudit('NOVO_ANUNCIO', `Anúncio criado: ${persisted.titulo} [${storageTag}]`);
+      );
+
+      if (res.ok && res.listing) {
+        const persisted = res.listing;
+        setTrucks((prev) => {
+          const replaced = prev.map((t) => (t.id === newId ? persisted : t));
+          return replaced.some((t) => t.id === persisted.id)
+            ? replaced
+            : [persisted, ...replaced];
+        });
+        const storageTag = res.storage === 'supabase' ? 'Supabase' : 'banco local do servidor';
+        recordAudit('NOVO_ANUNCIO', `Anúncio criado: ${persisted.titulo} [${storageTag}]`);
+        if (persisted.status_publicacao === 'reprovado') {
+          showToast(
+            `Anúncio salvo, mas reprovado automaticamente na checagem de qualidade. Ajuste os itens no seu painel.`,
+            'warning'
+          );
+        } else {
           showToast(
             persisted.status_publicacao === 'aprovado'
               ? `Anúncio publicado e salvo no ${storageTag}!`
               : `Anúncio salvo no ${storageTag} e enviado para moderação!`,
             'success'
           );
-          return;
         }
-
-        setTrucks((prev) => prev.filter((t) => t.id !== newId));
-        showToast(
-          res.error || 'Não foi possível salvar o anúncio no servidor.',
-          'error'
+        navigate(
+          user?.role === 'admin'
+            ? '/admin/anuncios'
+            : user?.role === 'revenda' || persisted.status_publicacao === 'reprovado'
+              ? '/painel/anuncios'
+              : '/painel'
         );
-      });
+        return { ok: true, listing: persisted };
+      }
 
-      navigate(
-        user?.role === 'admin'
-          ? '/admin/anuncios'
-          : user?.role === 'revenda'
-            ? '/painel/anuncios'
-            : '/painel'
+      setTrucks((prev) => prev.filter((t) => t.id !== newId));
+      showToast(
+        res.error || 'Não foi possível salvar o anúncio no servidor.',
+        'error'
       );
+      return {
+        ok: false,
+        error: res.error,
+        code: res.code,
+        duplicateOfId: res.duplicateOfId,
+        duplicateOfTitle: res.duplicateOfTitle,
+      };
     },
     [navigate, recordAudit, runListingMutationWithDevRetry, showToast]
   );
@@ -2431,12 +2775,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         prev.map((t) => (t.id === id ? { ...t, views: t.views + 1, visualizacoes: t.visualizacoes + 1 } : t))
       );
     });
+    void postListingMetricEventApi(id, 'detail_view');
   }, []);
 
   const trackWhatsApp = useCallback((id: string) => {
     startTransition(() => {
       setTrucks((prev) => prev.map((t) => (t.id === id ? { ...t, cliques_whatsapp: t.cliques_whatsapp + 1 } : t)));
     });
+    void postListingMetricEventApi(id, 'whatsapp_click');
     const matchedTruck = trucksRef.current.find((t) => t.id === id);
     void import('../services/multichannelService').then((m) =>
       m.recordAttributedChannelAction('whatsapp_click', matchedTruck || { id })
@@ -2893,6 +3239,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       users,
       toggleUserActive,
       updateUserRole,
+      updateUserPlan,
+      updateUserVerification,
+      applyVerifiedUserProfile,
       trucks,
       partners,
       togglePartnerVerified,
@@ -2913,6 +3262,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       savedSearches,
       saveSearch,
       removeSavedSearch,
+      serverNotifications,
+      userAlertPreferences,
+      refreshServerNotifications,
+      markServerNotificationRead,
+      markAllServerNotificationsRead,
+      updateUserAlertPreferences,
       chatMessages,
       activeChatTruckId,
       setActiveChatTruckId,
@@ -2991,6 +3346,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       users,
       toggleUserActive,
       updateUserRole,
+      updateUserPlan,
+      updateUserVerification,
+      applyVerifiedUserProfile,
       trucks,
       partners,
       togglePartnerVerified,
@@ -3011,6 +3369,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       savedSearches,
       saveSearch,
       removeSavedSearch,
+      serverNotifications,
+      userAlertPreferences,
+      refreshServerNotifications,
+      markServerNotificationRead,
+      markAllServerNotificationsRead,
+      updateUserAlertPreferences,
       chatMessages,
       activeChatTruckId,
       setActiveChatTruckId,

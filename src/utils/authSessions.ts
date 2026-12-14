@@ -3,6 +3,11 @@ export interface ActiveSessionRecord {
   expiresAt: number;
 }
 
+export interface SessionSlotReservation {
+  commit: (sessionId: string, userId: string, expiresAt: number, now?: number) => boolean;
+  release: () => void;
+}
+
 /**
  * Process-local session registry. Logout revokes a session immediately on this
  * process; deployments with multiple replicas need a shared store for global
@@ -10,6 +15,7 @@ export interface ActiveSessionRecord {
  */
 export class ActiveSessionRegistry {
   private readonly sessions = new Map<string, ActiveSessionRecord>();
+  private pendingReservations = 0;
 
   constructor(private readonly maxSessions = 50_000) {
     if (!Number.isInteger(maxSessions) || maxSessions < 1) {
@@ -17,16 +23,49 @@ export class ActiveSessionRegistry {
     }
   }
 
+  private hasCapacityOrReclaim(now: number): boolean {
+    if (this.sessions.size + this.pendingReservations < this.maxSessions) {
+      return true;
+    }
+    for (const [id, session] of this.sessions) {
+      if (session.expiresAt <= now) this.sessions.delete(id);
+    }
+    return this.sessions.size + this.pendingReservations < this.maxSessions;
+  }
+
+  reserveSlot(now = Date.now()): SessionSlotReservation | null {
+    if (!this.hasCapacityOrReclaim(now)) {
+      return null;
+    }
+    this.pendingReservations += 1;
+    let settled = false;
+
+    return {
+      commit: (sessionId: string, userId: string, expiresAt: number, commitNow = Date.now()) => {
+        if (!sessionId || !userId || !Number.isFinite(expiresAt) || expiresAt <= commitNow) {
+          throw new Error('A session requires an id, user id, and future expiry');
+        }
+        if (settled) return false;
+        settled = true;
+        this.pendingReservations = Math.max(0, this.pendingReservations - 1);
+        this.sessions.set(sessionId, { userId, expiresAt });
+        return true;
+      },
+      release: () => {
+        if (settled) return;
+        settled = true;
+        this.pendingReservations = Math.max(0, this.pendingReservations - 1);
+      },
+    };
+  }
+
   register(sessionId: string, userId: string, expiresAt: number, now = Date.now()): boolean {
     if (!sessionId || !userId || !Number.isFinite(expiresAt) || expiresAt <= now) {
       throw new Error('A session requires an id, user id, and future expiry');
     }
 
-    if (this.sessions.size >= this.maxSessions) {
-      for (const [id, session] of this.sessions) {
-        if (session.expiresAt <= now) this.sessions.delete(id);
-      }
-      if (this.sessions.size >= this.maxSessions) return false;
+    if (!this.hasCapacityOrReclaim(now)) {
+      return false;
     }
 
     this.sessions.set(sessionId, { userId, expiresAt });

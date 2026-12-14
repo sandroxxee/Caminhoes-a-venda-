@@ -1,7 +1,14 @@
 import type { AccessMode, PartnerStore, UserProfile, UserRole } from '../types';
 
+export type PlanTier = 'visitante' | 'gratis' | 'destaque' | 'revenda' | 'admin';
+
 export interface RolePermissions {
   mode: AccessMode;
+  planTier: PlanTier;
+  planId: string;
+  planLabel: string;
+  hasPaidPlan: boolean;
+  listingLimit: number;
   isAuthenticated: boolean;
   label: string;
   shortLabel: string;
@@ -15,6 +22,8 @@ export interface RolePermissions {
   canPublishListings: boolean;
   canManageOwnListings: boolean;
   canManageAdsPanel: boolean;
+  canUseAiImageLab: boolean;
+  canUseBulkTools: boolean;
   canUseVideoStudio: boolean;
   canIssueSalesDocuments: boolean;
   canDownloadPdfReports: boolean;
@@ -26,6 +35,61 @@ export interface RolePermissions {
   // Primary CTA in header
   headerCtaLabel: string;
   headerCtaRoute: string;
+}
+
+/**
+ * Resolves the effective plan tier for a user.
+ * ONLY 'admin' gets unrestricted access. All other users rely on their active plan.
+ */
+export function resolveUserPlanTier(
+  currentUser: UserProfile | null,
+  userRole: UserRole
+): {
+  tier: PlanTier;
+  planId: string;
+  planLabel: string;
+  listingLimit: number;
+} {
+  if (!currentUser) {
+    return {
+      tier: 'visitante',
+      planId: 'visitante',
+      planLabel: 'Visitante',
+      listingLimit: 0,
+    };
+  }
+  if (userRole === 'admin' || currentUser.role === 'admin') {
+    return {
+      tier: 'admin',
+      planId: 'admin',
+      planLabel: 'Administrador (Acesso Total)',
+      listingLimit: 9999,
+    };
+  }
+  const activeStatus = currentUser.plano_status !== 'inativo';
+  const rawPlanId = activeStatus ? String(currentUser.plano_id || '').trim().toLowerCase() : '';
+  if (rawPlanId === 'plano-revenda' || rawPlanId === 'revenda') {
+    return {
+      tier: 'revenda',
+      planId: 'plano-revenda',
+      planLabel: 'Plano Revenda Pro',
+      listingLimit: 50,
+    };
+  }
+  if (rawPlanId === 'plano-destaque' || rawPlanId === 'destaque' || rawPlanId === 'vip') {
+    return {
+      tier: 'destaque',
+      planId: 'plano-destaque',
+      planLabel: 'Destaque VIP Ouro',
+      listingLimit: 5,
+    };
+  }
+  return {
+    tier: 'gratis',
+    planId: 'plano-gratis',
+    planLabel: 'Anúncio Padrão (Grátis)',
+    listingLimit: 1,
+  };
 }
 
 /**
@@ -82,10 +146,16 @@ export function getAccessMode(currentUser: UserProfile | null, userRole: UserRol
 
 export function getRolePermissions(currentUser: UserProfile | null, userRole: UserRole): RolePermissions {
   const mode = getAccessMode(currentUser, userRole);
+  const resolved = resolveUserPlanTier(currentUser, userRole);
 
   if (mode === 'visitante') {
     return {
       mode: 'visitante',
+      planTier: 'visitante',
+      planId: 'visitante',
+      planLabel: 'Visitante',
+      hasPaidPlan: false,
+      listingLimit: 0,
       isAuthenticated: false,
       label: 'Visitante (Deslogado)',
       shortLabel: 'Visitante',
@@ -98,6 +168,8 @@ export function getRolePermissions(currentUser: UserProfile | null, userRole: Us
       canPublishListings: false,
       canManageOwnListings: false,
       canManageAdsPanel: false,
+      canUseAiImageLab: false,
+      canUseBulkTools: false,
       canUseVideoStudio: false,
       canIssueSalesDocuments: false,
       canDownloadPdfReports: false,
@@ -114,11 +186,16 @@ export function getRolePermissions(currentUser: UserProfile | null, userRole: Us
   if (mode === 'admin') {
     return {
       mode: 'admin',
+      planTier: 'admin',
+      planId: 'admin',
+      planLabel: 'Administrador (Acesso Total)',
+      hasPaidPlan: true,
+      listingLimit: 9999,
       isAuthenticated: true,
       label: 'Administrador',
       shortLabel: 'Admin',
       panelTitle: 'Painel do Administrador',
-      panelSubtitle: 'Acesso total ao portal: gestão de anúncios, documentos PDF, integração Supabase e moderação administrativa.',
+      panelSubtitle: 'Acesso total ao portal: gestão de anúncios, planos, documentos PDF, IA, marketing e moderação.',
       badgeClass: 'bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-500/15 dark:text-[#fde047] dark:border-amber-400/45',
       canAccessPanel: true,
       canUseFavorites: true,
@@ -126,6 +203,8 @@ export function getRolePermissions(currentUser: UserProfile | null, userRole: Us
       canPublishListings: true,
       canManageOwnListings: true,
       canManageAdsPanel: canAccessAdsManagementPanel(currentUser, userRole),
+      canUseAiImageLab: true,
+      canUseBulkTools: true,
       canUseVideoStudio: true,
       canIssueSalesDocuments: true,
       canDownloadPdfReports: true,
@@ -139,27 +218,45 @@ export function getRolePermissions(currentUser: UserProfile | null, userRole: Us
     };
   }
 
-  // Unified authenticated user account (no comprador / vendedor / revenda separation)
+  const isDestaqueOrHigher = resolved.tier === 'destaque' || resolved.tier === 'revenda';
+  const isRevendaPlan = resolved.tier === 'revenda';
+
   return {
     mode,
+    planTier: resolved.tier,
+    planId: resolved.planId,
+    planLabel: resolved.planLabel,
+    hasPaidPlan: isDestaqueOrHigher,
+    listingLimit: resolved.listingLimit,
     isAuthenticated: true,
-    label: 'Minha Conta',
-    shortLabel: 'Conta',
+    label: resolved.planLabel,
+    shortLabel: isRevendaPlan ? 'Revenda Pro' : isDestaqueOrHigher ? 'VIP Ouro' : 'Grátis',
     panelTitle: 'Meu Painel',
-    panelSubtitle: 'Gerencie seus anúncios, favoritos, mensagens, documentos e dados da loja em uma única conta.',
-    badgeClass: 'bg-blue-50 text-[#1d4ed8] border-blue-200 dark:bg-blue-500/15 dark:text-[#38bdf8] dark:border-blue-400/40',
+    panelSubtitle: isRevendaPlan
+      ? 'Plano Revenda Pro ativo: até 50 anúncios, Laboratório IA, Divulgação Multicanal, PDFs comerciais e Vitrine exclusiva.'
+      : isDestaqueOrHigher
+        ? 'Plano Destaque VIP ativo: até 5 anúncios em destaque, Laboratório IA e Documentos comerciais em PDF.'
+        : 'Conta gratuita ativa (até 1 anúncio). Assine um plano para liberar Laboratório IA, PDFs comerciais, mais anúncios e Divulgação.',
+    badgeClass: isRevendaPlan
+      ? 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-400/40'
+      : isDestaqueOrHigher
+        ? 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-400/40'
+        : 'bg-blue-50 text-[#1d4ed8] border-blue-200 dark:bg-blue-500/15 dark:text-[#38bdf8] dark:border-blue-400/40',
     canAccessPanel: true,
     canUseFavorites: true,
     canUseChat: true,
     canPublishListings: true,
     canManageOwnListings: true,
     canManageAdsPanel: canAccessAdsManagementPanel(currentUser, userRole),
-    canUseVideoStudio: true,
-    canIssueSalesDocuments: true,
-    canDownloadPdfReports: true,
-    canUseMarketingTools: true,
+    canUseAiImageLab: isDestaqueOrHigher,
+    canUseBulkTools: isDestaqueOrHigher,
+    // Video studio is restricted to Admin only for public launch
+    canUseVideoStudio: false,
+    canIssueSalesDocuments: isDestaqueOrHigher,
+    canDownloadPdfReports: isDestaqueOrHigher,
+    canUseMarketingTools: isRevendaPlan,
     canSimulateFinancing: true,
-    canManageCompanyStorefront: true,
+    canManageCompanyStorefront: isRevendaPlan,
     canAccessAdmin: false,
     canUseSupabaseAdminTools: false,
     headerCtaLabel: 'Anunciar',
@@ -171,10 +268,11 @@ export type RouteAccessResult =
   | { allowed: true }
   | {
       allowed: false;
-      reason: 'unauthenticated' | 'forbidden_role';
+      reason: 'unauthenticated' | 'forbidden_role' | 'plan_required';
       title: string;
       description: string;
       requiredRolesLabel: string;
+      requiredPlanId?: 'plano-destaque' | 'plano-revenda';
       redirectTo?: string;
       redirectReason?: 'unauthenticated' | 'revenda_required';
     };
@@ -186,6 +284,25 @@ export function checkRouteAccess(
 ): RouteAccessResult {
   const cleanPath = pathname.split('?')[0];
   const perms = getRolePermissions(currentUser, userRole);
+
+  // Commercial video & video generators are hidden from public launch (Admin-only)
+  if (
+    cleanPath === '/video-comercial' ||
+    cleanPath === '/comercial' ||
+    cleanPath === '/animar-video'
+  ) {
+    if (!perms.canAccessAdmin) {
+      return {
+        allowed: false,
+        reason: perms.isAuthenticated ? 'forbidden_role' : 'unauthenticated',
+        title: 'Recurso Indisponível para Acesso Público',
+        description:
+          'O estúdio de vídeo comercial está restrito à administração interna do portal.',
+        requiredRolesLabel: 'Administrador',
+      };
+    }
+    return { allowed: true };
+  }
 
   if (cleanPath === '/painel/anuncios') {
     if (!perms.isAuthenticated || !canAccessAdsManagementPanel(currentUser, userRole)) {
@@ -225,12 +342,10 @@ export function checkRouteAccess(
     return { allowed: true };
   }
 
+  // Paid tool: AI Image Lab & Art Studio (Destaque VIP Ouro or Revenda Pro, or Admin)
   if (
-    cleanPath === '/anunciar' ||
-    cleanPath === '/animar-video' ||
     cleanPath === '/estudio-artes' ||
     cleanPath === '/artes-reels' ||
-    cleanPath === '/painel/divulgacao' ||
     cleanPath === '/painel/artes' ||
     cleanPath === '/painel/estudio-ia' ||
     cleanPath === '/laboratorio-ia'
@@ -239,8 +354,57 @@ export function checkRouteAccess(
       return {
         allowed: false,
         reason: 'unauthenticated',
+        title: 'Entre na sua Conta para Acessar o Laboratório IA',
+        description: 'Faça login e ative um plano Destaque VIP Ouro ou Revenda Pro para tratar fotos e criar artes profissionais.',
+        requiredRolesLabel: 'Plano Destaque VIP ou Revenda Pro',
+      };
+    }
+    if (!perms.canUseAiImageLab) {
+      return {
+        allowed: false,
+        reason: 'plan_required',
+        title: 'Recurso Exclusivo para Assinantes',
+        description:
+          'O Laboratório Visual IA (Realce Profissional, Foto Limpa e Artes de Feirão) é liberado nos planos Destaque VIP Ouro e Revenda Pro.',
+        requiredRolesLabel: 'Destaque VIP Ouro ou Revenda Pro',
+        requiredPlanId: 'plano-destaque',
+      };
+    }
+    return { allowed: true };
+  }
+
+  // Paid tool: Multichannel & Marketing Center (Revenda Pro or Admin)
+  if (cleanPath === '/painel/divulgacao') {
+    if (!perms.isAuthenticated) {
+      return {
+        allowed: false,
+        reason: 'unauthenticated',
+        title: 'Entre na sua Conta para Acessar a Central de Divulgação',
+        description: 'A Central de Divulgação Multicanal e Tráfego é liberada no Plano Revenda Pro.',
+        requiredRolesLabel: 'Plano Revenda Pro',
+      };
+    }
+    if (!perms.canUseMarketingTools) {
+      return {
+        allowed: false,
+        reason: 'plan_required',
+        title: 'Central de Divulgação Exclusiva do Plano Revenda Pro',
+        description:
+          'Ative o Plano Revenda Pro para desbloquear distribuição multicanal, tráfego pago, feeds XML e campanhas do seu estoque.',
+        requiredRolesLabel: 'Plano Revenda Pro',
+        requiredPlanId: 'plano-revenda',
+      };
+    }
+    return { allowed: true };
+  }
+
+  if (cleanPath === '/anunciar') {
+    if (!perms.isAuthenticated) {
+      return {
+        allowed: false,
+        reason: 'unauthenticated',
         title: 'Entre ou Crie sua Conta para Anunciar',
-        description: 'Para publicar caminhões, criar artes, vídeos ou gerenciar anúncios, entre na sua conta ou cadastre-se gratuitamente.',
+        description: 'Crie sua conta gratuita para publicar seu primeiro caminhão ou assine um plano para gerenciar todo o seu pátio.',
         requiredRolesLabel: 'Conta Logada',
       };
     }

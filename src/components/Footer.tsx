@@ -33,16 +33,16 @@ export const Footer: React.FC<FooterProps> = memo(({ cookiesAccepted, onAcceptCo
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-8 pb-8 border-b border-slate-200 dark:border-blue-900/50 lg:divide-x lg:divide-slate-200 dark:lg:divide-blue-500/20">
           {/* Brand Column */}
           <div className="lg:col-span-4 flex items-center gap-3 lg:pr-4 min-w-0">
-            <BrandTruckGraphic className="w-20 h-15 shrink-0" />
+            <BrandTruckGraphic className="w-20 h-15 shrink-0" logoUrl={siteSettings.brandLogoUrl} />
             <div>
               <div className="font-display italic font-black tracking-tight leading-[0.94] text-xl sm:text-2xl text-slate-900 dark:text-white">
-                CAMINHÕES
+                {(siteSettings.brandNameTop || 'CAMINHÕES').trim()}
               </div>
               <div className="font-display italic font-black tracking-tight leading-[0.94] text-xl sm:text-2xl text-[#1d4ed8] dark:text-[#38bdf8]">
-                À VENDA
+                {(siteSettings.brandNameHighlight || 'À VENDA').trim()}
               </div>
               <div className="text-xs text-slate-600 dark:text-slate-300 font-medium mt-1">
-                Portal de Anúncios de Veículos Pesados
+                {siteSettings.brandSubtitle || 'Portal de Anúncios de Veículos Pesados'}
               </div>
             </div>
           </div>
@@ -53,6 +53,12 @@ export const Footer: React.FC<FooterProps> = memo(({ cookiesAccepted, onAcceptCo
             <ul className="space-y-1.5 text-[13px] text-slate-700 dark:text-slate-200 font-semibold">
               <li><button type="button" onClick={() => navigate('/')} className="btn-modern-link hover:text-[#1877f2] dark:hover:text-[#38bdf8] cursor-pointer">Início</button></li>
               <li><button type="button" onPointerEnter={() => prefetch('/caminhoes')} onClick={() => navigate('/caminhoes')} className="btn-modern-link hover:text-[#1877f2] dark:hover:text-[#38bdf8] cursor-pointer">Catálogo</button></li>
+              {siteSettings.launchModules?.showFreightNav !== false && (
+                <li><button type="button" onPointerEnter={() => prefetch('/frete')} onClick={() => navigate('/frete')} className="btn-modern-link hover:text-[#1877f2] dark:hover:text-[#38bdf8] cursor-pointer">Calculadora de Frete</button></li>
+              )}
+              {siteSettings.launchModules?.showPlansNav !== false && (
+                <li><button type="button" onPointerEnter={() => prefetch('/planos')} onClick={() => navigate('/planos')} className="btn-modern-link hover:text-[#1877f2] dark:hover:text-[#38bdf8] cursor-pointer">Planos</button></li>
+              )}
               {permissions.canPublishListings && (
                 <li><button type="button" onPointerEnter={() => prefetch('/anunciar')} onClick={() => navigate('/anunciar')} className="btn-modern-link hover:text-[#1877f2] dark:hover:text-[#38bdf8] cursor-pointer">Publicar Anúncio</button></li>
               )}
@@ -80,7 +86,9 @@ export const Footer: React.FC<FooterProps> = memo(({ cookiesAccepted, onAcceptCo
               <li><button type="button" onPointerEnter={() => prefetch('/caminhoes')} onClick={() => navigate('/caminhoes?categoria=carretas')} className="btn-modern-link hover:text-[#1877f2] dark:hover:text-[#38bdf8] cursor-pointer">Carretas</button></li>
               <li><button type="button" onPointerEnter={() => prefetch('/caminhoes')} onClick={() => navigate('/caminhoes?categoria=implementos')} className="btn-modern-link hover:text-[#1877f2] dark:hover:text-[#38bdf8] cursor-pointer">Implementos</button></li>
               <li><button type="button" onPointerEnter={() => prefetch('/caminhoes')} onClick={() => navigate('/caminhoes?categoria=maquinas')} className="btn-modern-link hover:text-[#1877f2] dark:hover:text-[#38bdf8] cursor-pointer">Máquinas e Agrícola</button></li>
-              <li><button type="button" onPointerEnter={() => prefetch('/parcerias/revendas')} onClick={() => navigate('/parcerias/revendas')} className="btn-modern-link hover:text-[#1877f2] dark:hover:text-[#38bdf8] cursor-pointer">Revendas Parceiras</button></li>
+              {siteSettings.launchModules?.showPartnersNav !== false && (
+                <li><button type="button" onPointerEnter={() => prefetch('/parcerias/revendas')} onClick={() => navigate('/parcerias/revendas')} className="btn-modern-link hover:text-[#1877f2] dark:hover:text-[#38bdf8] cursor-pointer">Revendas Parceiras</button></li>
+              )}
             </ul>
           </div>
 
@@ -111,14 +119,16 @@ export const Footer: React.FC<FooterProps> = memo(({ cookiesAccepted, onAcceptCo
                   <span>WhatsApp Suporte</span>
                 </a>
               )}
-              <button
-                type="button"
-                onClick={() => navigate('/mapa')}
-                className="btn-ui btn-ui-secondary btn-ui-sm w-full"
-              >
-                <MapPin className="w-3.5 h-3.5" />
-                <span>Mapa por Estados</span>
-              </button>
+              {siteSettings.launchModules?.showMapNav !== false && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/mapa')}
+                  className="btn-ui btn-ui-secondary btn-ui-sm w-full"
+                >
+                  <MapPin className="w-3.5 h-3.5" />
+                  <span>Mapa por Estados</span>
+                </button>
+              )}
               <button
                 type="button"
                 data-testid="footer-auth-action-btn"

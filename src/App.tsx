@@ -9,7 +9,7 @@ import { Footer } from './components/Footer';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { ToastContainer } from './components/ToastContainer';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { Megaphone, X, Lock, ShieldAlert, LogIn, UserPlus, ArrowLeft } from 'lucide-react';
+import { Megaphone, X, Lock, ShieldAlert, LogIn, UserPlus, ArrowLeft, Crown } from 'lucide-react';
 import { routeLoaders, scheduleIdleRoutePrefetch } from './utils/routePrefetch';
 import { checkRouteAccess } from './utils/accessControl';
 import { RouteLoadingSkeleton } from './components/PageSkeleton';
@@ -34,6 +34,12 @@ const DetailPage = lazy(() => routeLoaders.detail().then((m) => ({ default: m.De
 const PublishPage = lazy(() => routeLoaders.publish().then((m) => ({ default: m.PublishPage })));
 const PlanosPage = lazy(() => routeLoaders.planos().then((m) => ({ default: m.PlanosPage })));
 const MapPage = lazy(() => routeLoaders.map().then((m) => ({ default: m.MapPage })));
+const FreightCalculatorPage = lazy(() =>
+  routeLoaders.frete().then((m) => ({ default: m.FreightCalculatorPage }))
+);
+const CommercialVideoPage = lazy(() =>
+  routeLoaders['commercial-video']().then((m) => ({ default: m.CommercialVideoPage }))
+);
 const PartnerDirectoryPage = lazy(() =>
   routeLoaders.partners().then((m) => ({ default: m.PartnerDirectoryPage }))
 );
@@ -53,6 +59,9 @@ const PanelFavoritosPage = lazy(() =>
   routeLoaders['panel-favoritos']().then((m) => ({ default: m.PanelFavoritosPage }))
 );
 const AdminDashboard = lazy(() => routeLoaders.admin().then((m) => ({ default: m.AdminDashboard })));
+const AdminIntelligencePage = lazy(() =>
+  routeLoaders['admin-inteligencia']().then((m) => ({ default: m.AdminIntelligencePage }))
+);
 const AdminPendentes = lazy(() => routeLoaders['admin-pendentes']().then((m) => ({ default: m.AdminPendentes })));
 const AdminAssistente = lazy(() => routeLoaders['admin-assistente']().then((m) => ({ default: m.AdminAssistente })));
 const AdminDesenvolvedor = lazy(() =>
@@ -76,6 +85,9 @@ const AdminPropostaRevendas = lazy(() =>
 );
 const AdminPlanosPage = lazy(() =>
   routeLoaders['admin-planos']().then((m) => ({ default: m.AdminPlanosPage }))
+);
+const AdminDenunciasPage = lazy(() =>
+  import('./pages/AdminDenunciasPage').then((m) => ({ default: m.AdminDenunciasPage }))
 );
 const AdminSeoPage = lazy(() =>
   routeLoaders['admin-seo']().then((m) => ({ default: m.AdminSeoPage }))
@@ -126,6 +138,13 @@ const RouterContent: React.FC = () => {
   const [cookiesAccepted, setCookiesAccepted] = useState(
     () => localStorage.getItem('cv_cookie_consent') === 'true'
   );
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+
+  useEffect(() => {
+    const onMapsQuotaExceeded = () => setMapsQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onMapsQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onMapsQuotaExceeded);
+  }, []);
 
   useEffect(() => {
     setBannerDismissed(false);
@@ -305,13 +324,17 @@ const RouterContent: React.FC = () => {
             <div className="w-14 h-14 mx-auto rounded-2xl bg-blue-50 dark:bg-blue-600/20 border border-blue-200 dark:border-blue-400/35 flex items-center justify-center">
               {routeAccess.reason === 'unauthenticated' ? (
                 <Lock className="w-7 h-7 text-[#1d4ed8] dark:text-[#38bdf8]" />
+              ) : routeAccess.reason === 'plan_required' ? (
+                <Crown className="w-7 h-7 text-amber-600 dark:text-[#fde047]" />
               ) : (
                 <ShieldAlert className="w-7 h-7 text-amber-600 dark:text-[#fde047]" />
               )}
             </div>
             <div className="space-y-2">
               <span className="inline-block text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-md bg-blue-50 dark:bg-blue-950/80 border border-blue-200 dark:border-blue-500/30 text-[#1d4ed8] dark:text-[#38bdf8]">
-                Perfil necessário: {routeAccess.requiredRolesLabel}
+                {routeAccess.reason === 'plan_required'
+                  ? `Plano necessário: ${routeAccess.requiredRolesLabel}`
+                  : `Perfil necessário: ${routeAccess.requiredRolesLabel}`}
               </span>
               <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">{routeAccess.title}</h1>
               <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
@@ -344,6 +367,24 @@ const RouterContent: React.FC = () => {
                     className="px-5 py-3 rounded-xl bg-[#25d366] hover:bg-[#1fb858] text-white text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer shadow-lg"
                   >
                     <UserPlus className="w-4 h-4" /> Criar Conta Grátis
+                  </button>
+                </>
+              ) : routeAccess.reason === 'plan_required' ? (
+                <>
+                  <button
+                    type="button"
+                    data-testid="route-guard-upgrade-btn"
+                    onClick={() => navigate('/planos')}
+                    className="px-5 py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black inline-flex items-center gap-2 cursor-pointer shadow-lg"
+                  >
+                    <Crown className="w-4 h-4" /> Ver Planos Disponíveis
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/painel')}
+                    className="px-5 py-3 rounded-xl bg-[#1877f2] hover:bg-[#1465d1] text-white text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer shadow-lg"
+                  >
+                    <ArrowLeft className="w-4 h-4" /> Voltar ao Meu Painel
                   </button>
                 </>
               ) : (
@@ -388,6 +429,12 @@ const RouterContent: React.FC = () => {
     if (currentPath === '/anunciar') return <PublishPage />;
     if (currentPath === '/planos') return <PlanosPage />;
     if (currentPath === '/mapa') return <MapPage />;
+    if (currentPath === '/frete' || currentPath === '/calculadora-frete') {
+      return <FreightCalculatorPage />;
+    }
+    if (currentPath === '/video-comercial' || currentPath === '/comercial') {
+      return <CommercialVideoPage />;
+    }
     if (currentPath === '/parcerias/revendas' || currentPath === '/admin/revendas') return <PartnerDirectoryPage />;
     if (currentPath === '/login') return <LoginPage />;
     if (currentPath === '/cadastro') return <RegisterPage />;
@@ -407,8 +454,10 @@ const RouterContent: React.FC = () => {
     if (currentPath === '/painel/mensagens') return <PanelMensagensPage />;
     if (currentPath === '/painel/favoritos') return <PanelFavoritosPage />;
     if (currentPath === '/admin') return <AdminDashboard />;
+    if (currentPath === '/admin/inteligencia') return <AdminIntelligencePage />;
     if (currentPath === '/admin/pendentes') return <AdminPendentes />;
     if (currentPath === '/admin/anuncios') return <AdminAnunciosPage />;
+    if (currentPath === '/admin/denuncias') return <AdminDenunciasPage />;
     if (currentPath === '/admin/usuarios') return <AdminUsuariosPage />;
     if (currentPath === '/admin/metricas') return <AdminMetricasPage />;
     if (currentPath === '/admin/aparencia') return <AdminAparenciaPage />;
@@ -449,6 +498,25 @@ const RouterContent: React.FC = () => {
 
   return (
     <div className="flex flex-col min-h-screen w-full min-w-0 overflow-x-clip bg-white text-slate-900 dark:bg-[#040a18] dark:text-white transition-colors duration-150">
+      {mapsQuotaExceeded && (
+        <div
+          role="alert"
+          className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm"
+        >
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
       <Header />
       {globalBanner.ativo && !bannerDismissed && (
         <div

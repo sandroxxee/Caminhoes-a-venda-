@@ -11,6 +11,21 @@ import { ACTIVE_CACHES } from './utils/swCacheStrategy';
 registerSupabaseTestInConsole();
 initWebFontLoader();
 
+// Tier 1 Google Maps Platform Demo Key quota listeners (maps JS API & tile loading level)
+if (typeof window !== 'undefined') {
+  (window as Window & { gm_authFailure?: () => void }).gm_authFailure = () => {
+    window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+  };
+  const origConsoleError = console.error;
+  console.error = (...args: unknown[]) => {
+    origConsoleError.apply(console, args);
+    const msg = args.map((arg) => String(arg)).join(' ');
+    if (msg.includes('OverQuotaMapError') || msg.includes('QuotaExceededError')) {
+      window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+    }
+  };
+}
+
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   void initSafeServiceWorkerRegistration({
     isProd: import.meta.env.PROD,

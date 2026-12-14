@@ -221,8 +221,12 @@ export const TruckCard: React.FC<TruckCardProps> = memo(({
 
         {/* High-contrast Price + Optional Compare Toggle */}
         <div className="pt-1.5 flex items-end justify-between gap-2">
-          <div className="text-[22px] font-black text-slate-950 dark:text-[#fde047] tracking-tight tabular-nums text-crisp">
-            R$ {formatNumber(truck.preco)}
+          <div
+            className={`${
+              truck.preco > 0 ? 'text-[22px]' : 'text-[18px] sm:text-[19px]'
+            } font-black text-slate-950 dark:text-[#fde047] tracking-tight tabular-nums text-crisp`}
+          >
+            {truck.preco > 0 ? `R$ ${formatNumber(truck.preco)}` : 'Valor a consultar'}
           </div>
 
           {onToggleCompare && (

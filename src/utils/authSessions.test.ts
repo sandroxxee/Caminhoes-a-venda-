@@ -65,3 +65,40 @@ test('revokes all active sessions for a specific user without affecting other us
   assert.equal(sessions.isActive('s3', 'user-2', 2_000), true);
   assert.equal(sessions.revokeUserSessions('user-1'), 0);
 });
+
+test('reserveSlot enforces atomic capacity across pending registrations and commits cleanly', () => {
+  const sessions = new ActiveSessionRegistry(2);
+  sessions.register('existing', 'user-1', 10_000, 1_000);
+
+  const slot = sessions.reserveSlot(1_000);
+  assert.ok(slot);
+
+  // Capacity is now 1 active + 1 pending = 2 (full)
+  assert.equal(sessions.reserveSlot(1_000), null);
+  assert.equal(sessions.register('overflow', 'user-3', 10_000, 1_000), false);
+
+  assert.equal(slot.commit('reserved-sid', 'user-2', 10_000, 1_000), true);
+  assert.equal(sessions.isActive('reserved-sid', 'user-2', 2_000), true);
+  // Idempotent release after commit does not free capacity
+  slot.release();
+  assert.equal(sessions.reserveSlot(2_000), null);
+});
+
+test('reserveSlot release frees capacity idempotently and blocks subsequent commit', () => {
+  const sessions = new ActiveSessionRegistry(1);
+  const slot = sessions.reserveSlot(1_000);
+  assert.ok(slot);
+  assert.equal(sessions.reserveSlot(1_000), null);
+
+  slot.release();
+  slot.release();
+
+  assert.equal(slot.commit('late-sid', 'user-1', 10_000, 1_000), false);
+  assert.equal(sessions.isActive('late-sid', 'user-1', 2_000), false);
+
+  const nextSlot = sessions.reserveSlot(2_000);
+  assert.ok(nextSlot);
+  assert.equal(nextSlot.commit('fresh-sid', 'user-2', 10_000, 2_000), true);
+  assert.equal(sessions.isActive('fresh-sid', 'user-2', 3_000), true);
+});
+

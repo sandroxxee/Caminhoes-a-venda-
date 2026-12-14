@@ -31,12 +31,21 @@ export const PartnerDirectoryPage: React.FC = () => {
 
   const stockCountByPartner = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const t of trucks) {
-      if (t.status_publicacao !== 'aprovado' || t.vendido || !t.revenda_id) continue;
-      counts.set(t.revenda_id, (counts.get(t.revenda_id) || 0) + 1);
+    const activeApproved = trucks.filter((t) => t.status_publicacao === 'aprovado' && !t.vendido);
+    for (const rev of partners) {
+      let total = 0;
+      for (const t of activeApproved) {
+        if (
+          t.revenda_id === rev.id ||
+          (rev.owner_user_id && t.user_id === rev.owner_user_id)
+        ) {
+          total += 1;
+        }
+      }
+      counts.set(rev.id, total);
     }
     return counts;
-  }, [trucks]);
+  }, [trucks, partners]);
 
   const filteredPartners = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -194,13 +203,22 @@ export const PartnerDirectoryPage: React.FC = () => {
                   </div>
 
                   <div className="pt-8 p-6 space-y-3">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <h2 className="text-base font-extrabold text-slate-900 dark:text-white">{rev.nome}</h2>
                       {rev.verificado && (
                         <ShieldCheck
                           aria-label="Cadastro da loja conferido"
                           className="w-4 h-4 text-blue-600 dark:text-[#38bdf8] shrink-0"
                         />
+                      )}
+                      {rev.origem === 'cadastrada' ? (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">
+                          Cadastrada
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                          Demonstração
+                        </span>
                       )}
                     </div>
 
@@ -212,12 +230,18 @@ export const PartnerDirectoryPage: React.FC = () => {
                     </p>
 
                     <div className="flex items-center justify-between gap-2 text-xs pt-1">
-                      <div className="flex items-center gap-1 font-bold text-amber-600 dark:text-[#facc15]">
-                        <Star className="w-4 h-4 fill-amber-400 text-amber-500 dark:fill-[#facc15] dark:text-[#facc15]" />
-                        <span>
-                          {rev.nota} ({rev.avaliacoes_count} avaliações)
+                      {rev.avaliacoes_count > 0 ? (
+                        <div className="flex items-center gap-1 font-bold text-amber-600 dark:text-[#facc15]">
+                          <Star className="w-4 h-4 fill-amber-400 text-amber-500 dark:fill-[#facc15] dark:text-[#facc15]" />
+                          <span>
+                            {rev.nota} ({rev.avaliacoes_count} avaliações)
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                          Sem avaliações verificadas
                         </span>
-                      </div>
+                      )}
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-[#4ade80] bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 px-2 py-0.5 rounded-full">
                         <Truck className="w-3 h-3" /> {stockCount} anunciado(s)
                       </span>

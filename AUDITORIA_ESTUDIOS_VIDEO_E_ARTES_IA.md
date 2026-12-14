@@ -1,6 +1,16 @@
 # Auditoria Técnica Completa: Estúdio de Vídeo IA (`16:9` / `9:16`) & Estúdio de Artes, Status & Reels IA
 
-> **Objetivo deste documento**: Registrar toda a arquitetura, algoritmos, dimensões, fórmulas matemáticas, contratos de dados, fluxos de estado, codecs de vídeo e integrações de IA dos dois estúdios criativos do portal **Caminhões à Venda** antes de sua remoção do repositório, servindo como especificação de referência para pesquisa e construção de uma nova versão futura mais enxuta e superior.
+> **Status Atual no Repositório (Verificado em 13/12/2026)**
+> Este documento preserva a referência técnica detalhada dos motores de vídeo/artes originais. Na arquitetura atual em operação no repositório, a criação visual e audiovisual foi consolidada em **3 pilares ativos**:
+> 1. **Laboratório IA de Fotos & Artes Editoriais (`/painel/estudio-ia` — `PanelAiImageLabPage.tsx`)**: unifica os aliases `/laboratorio-ia`, `/painel/artes`, `/estudio-artes`, `/artes-reels` e `/animar-video` em 3 modos (`enhance` com `AiEnhancePanel` + `colorBalanceAnalyzer` + cache IndexedDB, `clean-ai` com `StudioCleanPhotoPanel` e `editorial` com `aiEditorialRenderer` + `AiLabChatPanel` + motor `src/creative/`). Complementado pela **Prévia de Qualidade de Capa** (`CoverPhotoQualityPreview.tsx`) em `/painel/anuncios`.
+> 2. **Estúdio de Vídeo Comercial + Produção Google Flow + Montador FFmpeg (`/video-comercial` e `/comercial` — `CommercialVideoPage.tsx` + `GoogleFlowProductionPanel.tsx`)**: conta agora com **2 roteiros completos** — **Roteiro 01** (*Do Pátio ao Fechamento*, institucional) e **Roteiro 02** (*Pátio que Gira · Sem Atravessador*, foco em revendas e divulgação multicanal), cada um com 6 cenas, MP4s oficiais pré-renderizados (`16:9` e `9:16` Reels), narração `gemini-3.8-flash-lite-tts`, kit de divulgação em 5 canais (WhatsApp, Reels/TikTok, Meta Ads, YouTube, Stories), 6 pacotes Google Flow com imagens ingredientes reais + refinamento via `POST /api/gemini/flow-scene-prompt` (`gemini-3.5-flash-lite`), upload de clipes reais + locução própria e montagem master local via **FFmpeg** (`POST /api/video/assemble-commercial`, MP4 H.264/AAC `+faststart`).
+> 3. **Endpoints Locais de Vídeo FFmpeg (`/admin/guia-video` — `AdminGuiaVideoPage.tsx`)**: `POST /api/video/finalize-mp4`, `POST /api/video/export-facebook` (`4:5` e `1:1`) e `POST /api/video/assemble-commercial`.
+>
+> **Pendências verificadas neste módulo em 13/12/2026:**
+> - `CommercialVideoPage.tsx:772` chama `navigate('/entrar')` ao solicitar login na aba Google Flow, mas a rota real em `src/App.tsx` é `/login`.
+> - As 5 novas imagens `.jpg` do Roteiro 02 (`src/assets/images/roteiro2_*.jpg`) ainda não têm contrapartes `.webp` otimizadas, fazendo `src/utils/staticWebpAudit.test.ts` falhar (`40 !== 35`).
+>
+> **Nota histórica original**: As seções abaixo mantêm o registro técnico dos algoritmos Canvas 2D, Web Audio, WebM EBML e motores criativos `src/creative/` que serviram de base para a evolução atual.
 
 ---
 

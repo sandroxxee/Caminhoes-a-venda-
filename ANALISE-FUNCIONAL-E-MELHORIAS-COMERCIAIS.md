@@ -166,3 +166,21 @@ Desde a auditoria estática acima, os seguintes avanços foram implementados no 
 - **Desempenho e Central de Divulgação**: build migrado para `oxc`, `requestTimeout` ampliado para `180 s`, cache SWR do catálogo preservado na carga inicial, sincronização entre abas no chat interno e motor multicanal alinhado para 23 posicionamentos.
 - **Pendências mantidas em aberto (sem simulação de produção)**: implantação e testes reais no Supabase/PostgreSQL com RLS para migrar stores locais (`data/*.json`), integração real com parceiros externos (bancos/correspondentes, seguradoras, bureaus de consulta veicular e vistoriadoras) e integração de cobrança/PIX real — mantida deliberadamente em modo demonstrativo durante o desenvolvimento.
 
+---
+
+## Atualização de auditoria (13/12/2026 — Delta 04/12 → 13/12/2026)
+
+### O que evoluiu até 13/12/2026
+- **Catálogo e isolamento no servidor**: `GET/POST/PATCH/DELETE /api/listings` e `/api/listings/sync` agora validam sessão, propriedade (`user_id`) e vinculam `revenda_id` automaticamente para contas `revenda`, ocultando anúncios `pendente`/`reprovado` de visitantes públicos; `DetailModalOrPage.tsx` exibe estado `"Anúncio não encontrado"` limpo para IDs inexistentes.
+- **Proteção do PIX demonstrativo e planos**: botão `[DEV] Simular Pagamento` em `PlanosPage.tsx` passou a exigir `import.meta.env.DEV` (bloqueado em produção); gestão de planos, VIPs, usuários e verificação de revendas ganhou persistência server-side em `adminPersistenceHandler.ts`.
+- **Expansão operacional do produto**: Calculadora de Frete e Pedágio Real (`/frete`), Central de 11 PDFs + Preenchimento Remoto via WhatsApp (`/preencher-documento/:token`), Dossiê Visual IA (`/api/inspection-reports`), SEO/Sitemap dinâmico (`/admin/seo`), Laboratório IA unificado (`/painel/estudio-ia`), Feeds XML DMS + Telegram e **Roteiro Comercial 02 (`revendas-estoque-gira`)** com MP4s 16:9/9:16 e kit de 5 canais em `/video-comercial`.
+
+### Defeitos e itens ainda incompletos detectados em 13/12/2026
+1. **Teste oficial falhando (`npm test`: 640/641)**: `src/utils/staticWebpAudit.test.ts` falha (`40 !== 35`) porque as 5 novas imagens `.jpg` do Roteiro 02 (`src/assets/images/roteiro2_*.jpg`) ainda não têm versões `.webp` otimizadas geradas.
+2. **Rota quebrada no Estúdio de Vídeo**: `CommercialVideoPage.tsx:772` usa `navigate('/entrar')` ao pedir login na aba Google Flow, mas a rota real é `/login` (acaba redirecionando para a Home).
+3. **Isolamento multi-revenda e elegibilidade ausentes em `multichannelServerHandler.ts`**: `GET /api/multichannel/state` e `GET /api/multichannel/attribution/summary` expõem fila, campanhas pagas, logs, XML feeds e eventos UTM globais a qualquer `vendedor`/`revenda`, e `POST /api/multichannel/distributions` não valida ownership do `truckId` nem bloqueia anúncios `pendente`, `reprovado`, `vendido` ou `reservado`.
+4. **Provisionamento de loja ao cadastrar revenda incompleto**: `POST /api/auth/register` cria o perfil `revenda`, mas `GET /api/partners` ainda lista apenas os 3 parceiros estáticos de `INITIAL_PARTNERS` + overrides de verificação (nova revenda cadastrada não aparece no diretório).
+5. **Moderação com motivo hardcoded e auditoria local**: `AdminPendentes.tsx:173` e `AdminToolsPages.tsx:615` reprovam com texto fixo sem campo de justificativa real; `AdminSegurancaPage` exibe `auditLogs` apenas do `localStorage` com o selo `"API Server-Side Protegida"`.
+6. **Relacionados sem filtro de status**: `DetailModalOrPage.tsx:151` monta `relatedTrucks` sem filtrar `status_publicacao === 'aprovado' && !t.vendido`.
+
+

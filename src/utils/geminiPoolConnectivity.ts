@@ -212,6 +212,33 @@ export const GEMINI_POOL_ENDPOINTS: readonly GeminiPoolEndpointSpec[] = [
     renderRelevant: false,
     description: 'Criação de ícones vetoriais SVG/PNG sem API paga de imagem',
   },
+  {
+    id: 'sticker-3d-prompt',
+    method: 'POST',
+    path: '/api/gemini/sticker-3d-prompt',
+    model: 'gemini-4-hydrogen',
+    poolBinding: 'primary-key',
+    renderRelevant: false,
+    description: 'Geração de textos e prompts para cartaz 3D',
+  },
+  {
+    id: 'commercial-voiceover',
+    method: 'POST',
+    path: '/api/gemini/commercial-voiceover',
+    model: 'gemini-3.8-flash-lite-tts',
+    poolBinding: 'primary-key',
+    renderRelevant: false,
+    description: 'Locução comercial em português brasileiro via Gemini 3.8 TTS',
+  },
+  {
+    id: 'flow-scene-prompt',
+    method: 'POST',
+    path: '/api/gemini/flow-scene-prompt',
+    model: 'gemini-3.5-flash-lite',
+    poolBinding: 'primary-key',
+    renderRelevant: false,
+    description: 'Adaptação econômica de prompts cinematográficos para Google Flow via Gemini 3.5 Flash Lite',
+  },
 ] as const;
 
 export type GeminiKeyConnectivityState =

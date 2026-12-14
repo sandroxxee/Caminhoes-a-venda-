@@ -216,7 +216,10 @@ test('buildBccMailtoLink produces encoded mailto URI with valid emails', () => {
 });
 
 test('/painel/divulgacao permissions and route prefetch mapping work properly', () => {
-  const mkUser = (role: UserProfile['role']): UserProfile => ({
+  const mkUser = (
+    role: UserProfile['role'],
+    overrides: Partial<UserProfile> = {}
+  ): UserProfile => ({
     id: `u-${role}`,
     nome: 'Usuário Teste',
     email: `${role}@teste.com`,
@@ -225,12 +228,28 @@ test('/painel/divulgacao permissions and route prefetch mapping work properly', 
     ativo: true,
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
+    ...overrides,
   });
 
   assert.equal(checkRouteAccess('/painel/divulgacao', null, 'comprador').allowed, false);
-  assert.equal(checkRouteAccess('/painel/divulgacao', mkUser('comprador'), 'comprador').allowed, true);
-  assert.equal(checkRouteAccess('/painel/divulgacao', mkUser('vendedor'), 'vendedor').allowed, true);
-  assert.equal(checkRouteAccess('/painel/divulgacao', mkUser('revenda'), 'revenda').allowed, true);
+  assert.equal(checkRouteAccess('/painel/divulgacao', mkUser('comprador'), 'comprador').allowed, false);
+  assert.equal(checkRouteAccess('/painel/divulgacao', mkUser('vendedor'), 'vendedor').allowed, false);
+  assert.equal(
+    checkRouteAccess(
+      '/painel/divulgacao',
+      mkUser('vendedor', { plano_id: 'plano-destaque', plano_status: 'ativo' }),
+      'vendedor'
+    ).allowed,
+    false
+  );
+  assert.equal(
+    checkRouteAccess(
+      '/painel/divulgacao',
+      mkUser('revenda', { plano_id: 'plano-revenda', plano_status: 'ativo' }),
+      'revenda'
+    ).allowed,
+    true
+  );
   assert.equal(checkRouteAccess('/painel/divulgacao', mkUser('admin'), 'admin').allowed, true);
   assert.equal(resolveRoutePrefetchKey('/painel/divulgacao'), 'admin-divulgacao');
 });

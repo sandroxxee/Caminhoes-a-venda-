@@ -168,4 +168,55 @@ describe('listingsStore validators & merger', () => {
     assert.equal(revendaSpoof.truck.revenda_id, 'rev-1');
     assert.equal(revendaSpoof.truck.tracao, '6x2');
   });
+
+  it('requires actionable rejection reason on admin moderation and supports owner resubmit_for_review', () => {
+    const created = validateCreateListingPayload(
+      { titulo: 'Mercedes-Benz Actros 2651 2022', preco: 690000 },
+      { uid: 'seller-7', role: 'vendedor' }
+    );
+    assert.equal(created.ok, true);
+    if (!created.ok) return;
+
+    // Empty or too-short reason must be rejected by server validation
+    const shortReject = validateUpdateListingPayload(
+      { status_publicacao: 'reprovado', motivo_reprovacao: 'nao' },
+      created.truck,
+      { uid: 'admin-9', role: 'admin' }
+    );
+    assert.equal(shortReject.ok, false);
+
+    // Valid reason persists motivo_reprovacao and server-derived moderated_by / moderated_at
+    const validReject = validateUpdateListingPayload(
+      {
+        status_publicacao: 'reprovado',
+        motivo_reprovacao: 'Envie fotos nítidas da cabine e confirme o ano do modelo.',
+      },
+      created.truck,
+      { uid: 'admin-9', role: 'admin' }
+    );
+    assert.equal(validReject.ok, true);
+    if (!validReject.ok) return;
+    assert.equal(validReject.updated.status_publicacao, 'reprovado');
+    assert.equal(validReject.updated.moderated_by, 'admin-9');
+    assert.ok(validReject.updated.moderated_at);
+    assert.equal(
+      validReject.updated.motivo_reprovacao,
+      'Envie fotos nítidas da cabine e confirme o ano do modelo.'
+    );
+
+    // Owner cannot self-approve, but can resubmit_for_review back to pendente
+    const ownerResubmit = validateUpdateListingPayload(
+      {
+        titulo: 'Mercedes-Benz Actros 2651 2022/2023 Revisado',
+        status_publicacao: 'aprovado',
+        resubmit_for_review: true,
+      },
+      validReject.updated,
+      { uid: 'seller-7', role: 'vendedor' }
+    );
+    assert.equal(ownerResubmit.ok, true);
+    if (!ownerResubmit.ok) return;
+    assert.equal(ownerResubmit.updated.status_publicacao, 'pendente');
+    assert.equal(ownerResubmit.updated.motivo_reprovacao, undefined);
+  });
 });

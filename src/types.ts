@@ -24,6 +24,17 @@ export interface UserProfile {
   google_avatar_url?: string;
   google_linked_at?: string;
   ativo: boolean;
+  plano_id?: string;
+  plano_status?: 'ativo' | 'inativo';
+  plano_expira_em?: string;
+  cadastro_conferido?: boolean;
+  cadastro_conferido_em?: string;
+  cadastro_perfil?: 'particular' | 'proprietario' | 'revenda' | 'transportadora' | 'intermediario';
+  cadastro_documento_tipo?: 'CPF' | 'CNPJ';
+  cadastro_documento_mascarado?: string;
+  cadastro_tipo_veiculo?: string;
+  cadastro_autorizacao_anunciar?: boolean;
+  cadastro_origem_fotos?: 'fotos_proprias' | 'autorizadas_proprietario' | 'banco_revenda';
   supabase_synced?: boolean;
   created_at: string;
   updated_at: string;
@@ -42,6 +53,33 @@ export type CategoriaVeiculo =
 
 export type StatusPublicacao = 'rascunho' | 'pendente' | 'aprovado' | 'reprovado' | 'arquivado';
 export type StatusNegociacao = 'disponivel' | 'reservado' | 'vendido' | 'em_negociacao';
+
+export type ListingReportReason =
+  | 'anuncio_duplicado'
+  | 'suspeita_golpe'
+  | 'veiculo_vendido'
+  | 'fotos_falsas'
+  | 'informacoes_incorretas'
+  | 'contato_invalido'
+  | 'outros';
+
+export type ListingReportStatus = 'aberta' | 'em_analise' | 'resolvida' | 'descartada';
+
+export interface ListingReportItem {
+  id: string;
+  listing_id: string;
+  listing_titulo: string;
+  listing_owner_id?: string;
+  motivo: ListingReportReason;
+  observacao?: string;
+  reporter_hash: string;
+  reporter_user_id?: string;
+  status: ListingReportStatus;
+  admin_nota?: string;
+  resolved_by?: string;
+  resolved_at?: string;
+  created_at: string;
+}
 
 export interface TruckItem {
   id: string;
@@ -75,15 +113,98 @@ export interface TruckItem {
   destaque: boolean;
   verificado: boolean;
   abaixo_fipe: boolean;
+  repasse?: boolean;
   views: number;
   visualizacoes: number;
   cliques_whatsapp: number;
   revenda_id?: string;
   motivo_reprovacao?: string;
+  motivos_reprovacao?: string[];
+  moderated_by?: string;
+  moderated_at?: string;
+  republished_at?: string;
+  republish_count?: number;
+  possivel_duplicado?: boolean;
+  duplicado_referencia_id?: string;
+  duplicado_motivo?: string;
+  pausado_denuncias?: boolean;
+  denuncias_count?: number;
+  alerta_preco_irreal?: boolean;
+  cover_quality_level?: 'excelente' | 'boa' | 'atencao' | 'critica';
+  cover_quality_score?: number;
+  quality_score?: number;
+  quality_band?: 'excelente' | 'boa' | 'melhorias' | 'insuficiente';
+  quality_suggestions?: string[];
+  suspenso?: boolean;
+  suspenso_motivo?: string;
+  confirmado_em?: string;
+  aviso_confirmacao_enviado_em?: string;
+  prioridade_reduzida?: boolean;
   created_at: string;
   updated_at: string;
   published_at?: string;
   imagens: TruckImage[];
+}
+
+export type PlatformNotificationType =
+  | 'novo_anuncio_admin'
+  | 'correcao_anuncio'
+  | 'modelo_parecido'
+  | 'repasse_oportunidade'
+  | 'confirmar_disponibilidade';
+
+export interface PlatformNotificationItem {
+  id: string;
+  recipient_user_id: string;
+  recipient_role?: UserRole;
+  type: PlatformNotificationType;
+  title: string;
+  message: string;
+  listing_id?: string;
+  listing_titulo?: string;
+  action_label?: string;
+  action_route?: string;
+  metadata?: {
+    owner_user_id?: string;
+    owner_name?: string;
+    preco?: number;
+    preco_fipe?: number;
+    abaixo_fipe?: boolean;
+    repasse?: boolean;
+    quality_issues?: string[];
+    checklist?: {
+      verificar_dados: boolean;
+      revisar_descricao: boolean;
+      criar_artes: boolean;
+      compartilhar_facebook: boolean;
+    };
+    email_dispatch?: {
+      status: 'sent' | 'partial' | 'prepared_no_provider' | 'failed';
+      eligibleCount: number;
+      sentCount: number;
+      failedCount: number;
+      provider: 'resend' | 'none';
+    };
+  };
+  read: boolean;
+  created_at: string;
+}
+
+export interface UserAlertPreferences {
+  user_id: string;
+  push_enabled: boolean;
+  receber_email_repasse: boolean;
+  modelos_interesse: string[];
+  saved_searches?: Array<{
+    termo?: string;
+    categoria?: string;
+    marca?: string;
+    estado?: string;
+    maxPrice?: number;
+    minYear?: number;
+    abaixoFipeOnly?: boolean;
+  }>;
+  updated_at: string;
 }
 
 export interface TruckImage {
@@ -109,6 +230,7 @@ export interface PartnerStore {
   nota: number;
   avaliacoes_count: number;
   tipo: 'revenda' | 'parceiro' | 'concessionaria';
+  origem?: 'demo' | 'cadastrada';
   created_at: string;
 }
 
@@ -150,6 +272,18 @@ export interface AuditLog {
   detalhes: string;
   ip?: string;
   created_at: string;
+}
+
+export interface ServerAuditEntry {
+  id: string;
+  created_at: string;
+  actor_id: string;
+  actor_email: string;
+  actor_role: UserRole | string;
+  acao: string;
+  recurso: string;
+  detalhes: string;
+  source: 'server';
 }
 
 export interface SavedSearch {

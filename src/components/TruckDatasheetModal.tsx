@@ -139,6 +139,13 @@ export const TruckDatasheetModal: React.FC<TruckDatasheetModalProps> = ({
   const [photoFilterPreset, setPhotoFilterPreset] = useState<
     'natural' | 'vibrant' | 'warm_sunset' | 'high_contrast'
   >('vibrant');
+  const [stageBackgroundMode, setStageBackgroundMode] = useState<
+    'estudio_padrao' | 'vitrine_social_navy' | 'vitrine_moldura_3d' | 'tela_cheia_ajustada'
+  >('estudio_padrao');
+  const [autoCenterTruck, setAutoCenterTruck] = useState(true);
+  const [truckZoom, setTruckZoom] = useState(1.0);
+  const [truckOffsetX, setTruckOffsetX] = useState(0);
+  const [truckOffsetY, setTruckOffsetY] = useState(0);
   const [showManualStickerFields, setShowManualStickerFields] = useState(false);
 
   // Free Gemini AI Prompt & Sticker Assistant state
@@ -235,6 +242,11 @@ export const TruckDatasheetModal: React.FC<TruckDatasheetModalProps> = ({
       stickerPriceBottomTag: stickerPriceBottomTag.trim() || undefined,
       stickerCtaText: stickerCtaText.trim() || undefined,
       photoFilterPreset,
+      stageBackgroundMode,
+      autoCenterTruck,
+      truckZoom,
+      truckOffsetX,
+      truckOffsetY,
       sellerName: sellerName.trim() || undefined,
       sellerPhone: sellerPhone.trim() || undefined,
       customHeaderTitle: customHeaderTitle.trim() || undefined,
@@ -276,6 +288,11 @@ export const TruckDatasheetModal: React.FC<TruckDatasheetModalProps> = ({
       stickerPriceBottomTag,
       stickerCtaText,
       photoFilterPreset,
+      stageBackgroundMode,
+      autoCenterTruck,
+      truckZoom,
+      truckOffsetX,
+      truckOffsetY,
       sellerName,
       sellerPhone,
       customHeaderTitle,
@@ -1204,10 +1221,129 @@ export const TruckDatasheetModal: React.FC<TruckDatasheetModalProps> = ({
                     </div>
                   )}
 
+                  {/* Standardized Social Media Background & Stage Recreation Mode */}
+                  <div className="rounded-xl bg-white/90 dark:bg-[#060f24] border border-sky-400/50 dark:border-sky-500/40 p-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-extrabold text-slate-900 dark:text-white">
+                        Padrão de Fundo &amp; Centralização (Redes Sociais):
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAutoCenterTruck(true);
+                          setTruckZoom(1.0);
+                          setTruckOffsetX(0);
+                          setTruckOffsetY(0);
+                        }}
+                        className="px-2 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 text-sky-700 dark:text-sky-300 text-[10px] font-extrabold cursor-pointer"
+                      >
+                        Centralizar Caminhão
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {(
+                        [
+                          {
+                            id: 'estudio_padrao',
+                            label: 'Céu & Asfalto Padronizado',
+                            sub: 'Centralizado · Sem cortar',
+                          },
+                          {
+                            id: 'vitrine_social_navy',
+                            label: 'Estúdio Navy & Ouro',
+                            sub: 'Padrão Feed Escuro',
+                          },
+                          {
+                            id: 'vitrine_moldura_3d',
+                            label: 'Vitrine Moldura 3D',
+                            sub: 'Quadro Central 3D',
+                          },
+                          {
+                            id: 'tela_cheia_ajustada',
+                            label: 'Foto Tela Cheia',
+                            sub: 'Zoom completo',
+                          },
+                        ] as const
+                      ).map((mode) => {
+                        const active = stageBackgroundMode === mode.id;
+                        return (
+                          <button
+                            key={mode.id}
+                            type="button"
+                            onClick={() => setStageBackgroundMode(mode.id)}
+                            className={`px-2.5 py-1.5 rounded-lg border text-left transition cursor-pointer ${
+                              active
+                                ? 'bg-[#0b1f47] border-[#38bdf8] text-white'
+                                : 'bg-slate-50 dark:bg-[#040a18] border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-sky-400'
+                            }`}
+                          >
+                            <div className="text-[11px] font-bold leading-tight truncate">
+                              {mode.label}
+                            </div>
+                            <div
+                              className={`text-[9.5px] truncate ${
+                                active ? 'text-sky-300' : 'text-slate-400'
+                              }`}
+                            >
+                              {mode.sub}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Smart Truck Position & Zoom Fine-Tuning Controls */}
+                    <div className="grid grid-cols-3 gap-2 pt-1">
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-0.5">
+                          Tamanho ({Math.round(truckZoom * 100)}%)
+                        </label>
+                        <input
+                          type="range"
+                          min={0.7}
+                          max={1.35}
+                          step={0.03}
+                          value={truckZoom}
+                          onChange={(e) => setTruckZoom(Number(e.target.value))}
+                          className="w-full accent-[#1877f2] cursor-pointer"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-0.5">
+                          Esquerda / Direita ({truckOffsetX > 0 ? `+${truckOffsetX}` : truckOffsetX}%)
+                        </label>
+                        <input
+                          type="range"
+                          min={-30}
+                          max={30}
+                          step={2}
+                          value={truckOffsetX}
+                          onChange={(e) => setTruckOffsetX(Number(e.target.value))}
+                          className="w-full accent-[#1877f2] cursor-pointer"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-0.5">
+                          Subir / Descer ({truckOffsetY > 0 ? `+${truckOffsetY}` : truckOffsetY}%)
+                        </label>
+                        <input
+                          type="range"
+                          min={-25}
+                          max={25}
+                          step={2}
+                          value={truckOffsetY}
+                          onChange={(e) => setTruckOffsetY(Number(e.target.value))}
+                          className="w-full accent-[#1877f2] cursor-pointer"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
                   {/* Photo Filter / Lighting Enhancement Selector */}
                   <div className="space-y-1">
                     <span className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                      Realce da Foto de Fundo:
+                      Realce da Foto do Caminhão:
                     </span>
                     <div className="grid grid-cols-4 gap-1.5">
                       {(

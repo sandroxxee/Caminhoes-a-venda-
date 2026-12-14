@@ -1,6 +1,6 @@
 {
   "name": "Caminhões à Venda",
-  "description": "Plataforma profissional brasileira de veículos pesados, caminhões, carretas, implementos, máquinas e peças com Estúdio de Reels em 3D Real, Física Elástica Inercial, Optical Flow, Voo de Drone e Recorte no Navegador (Transformers.js / WebGPU).",
+  "description": "Plataforma brasileira de anúncios de caminhões, carretas, implementos, máquinas e peças com Calculadora de Frete e Pedágio Real (Google Maps), Laboratório IA de Fotos e Artes, Estúdio Comercial (Google Flow + FFmpeg), Central Multicanal e Tráfego Pago (23 canais) e 11 Geradores de PDF, Laudos e Contratos.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

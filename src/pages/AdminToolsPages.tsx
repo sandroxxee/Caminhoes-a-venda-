@@ -24,15 +24,23 @@ import {
   Crown,
   Filter,
   X,
+  Flag,
+  AlertTriangle,
 } from 'lucide-react';
 import { computePlatformMetrics, getTopPerformingTrucks } from '../utils/adminMetrics';
 import { generateTruckListingPdf, generateCatalogListingsPdf } from '../utils/pdfDocuments';
 import { OptimizedImage } from '../components/OptimizedImage';
 import { EditTruckModal } from '../components/EditTruckModal';
+import { RejectListingModal } from '../components/RejectListingModal';
 import { AdminAppearanceEditor } from '../components/AdminAppearanceEditor';
 import { AdminWhiteLabelKitCard } from '../components/AdminWhiteLabelKitCard';
+import {
+  fetchAdminAuditLogsApi,
+  fetchListingMetricsSummaryApi,
+  type ListingMetricsSummaryApiData,
+} from '../services/adminPersistenceService';
 import { getEffectiveNegotiationStatus } from '../utils/truckEdit';
-import { TruckItem, UserRole, CategoriaVeiculo } from '../types';
+import { TruckItem, UserRole, CategoriaVeiculo, ServerAuditEntry } from '../types';
 import {
   DynamicSiteIcon,
   Icon3DCaminhoes,
@@ -103,6 +111,7 @@ export const AdminAnunciosPage: React.FC = () => {
   const [visibleCount, setVisibleCount] = useState(ADMIN_ANUNCIOS_PAGE_SIZE);
   const [exportingPdf, setExportingPdf] = useState<string | null>(null);
   const [editingTruck, setEditingTruck] = useState<TruckItem | null>(null);
+  const [rejectingTruck, setRejectingTruck] = useState<TruckItem | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [syncingDb, setSyncingDb] = useState(false);
 
@@ -430,6 +439,13 @@ export const AdminAnunciosPage: React.FC = () => {
           </button>
           <button
             type="button"
+            onClick={() => navigate('/admin/denuncias')}
+            className="w-full sm:w-auto bg-red-600 hover:bg-red-700 text-white px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+          >
+            <Flag className="w-3.5 h-3.5" /> Denúncias
+          </button>
+          <button
+            type="button"
             onClick={() => navigate('/admin/divulgacao')}
             className="w-full sm:w-auto bg-[#16a34a] hover:bg-[#15803d] text-white px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap"
           >
@@ -469,9 +485,37 @@ export const AdminAnunciosPage: React.FC = () => {
                       <DynamicSiteIcon iconKey={resolveCategoryIconKey(truck.perfil)} preset="compact" className="w-3.5 h-3.5 object-contain inline-block" />
                       <span>{getCategoryDisplayLabel(truck.perfil)}</span>
                     </span>
-                    <span className={truck.status_publicacao === 'aprovado' ? 'text-emerald-600 dark:text-emerald-400' : truck.status_publicacao === 'pendente' ? 'text-amber-600 dark:text-amber-400' : 'text-red-600 dark:text-red-400'}>
-                      {truck.status_publicacao.toUpperCase()}
-                    </span>
+                    {truck.status_publicacao !== 'aprovado' && (
+                      <span
+                        className={
+                          truck.pausado_denuncias
+                            ? 'px-2 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-black'
+                            : truck.status_publicacao === 'pendente'
+                              ? 'px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 text-[10px] font-black'
+                              : 'px-2 py-0.5 rounded-full bg-red-100 dark:bg-red-500/20 text-red-700 dark:text-red-300 text-[10px] font-black'
+                        }
+                      >
+                        {truck.pausado_denuncias
+                          ? 'PAUSADO POR DENÚNCIA'
+                          : truck.status_publicacao.toUpperCase()}
+                      </span>
+                    )}
+                    {truck.possivel_duplicado && (
+                      <span
+                        title={truck.duplicado_motivo || 'Possível anúncio duplicado'}
+                        className="px-2 py-0.5 rounded-full bg-orange-100 dark:bg-orange-500/20 text-orange-800 dark:text-orange-300 text-[10px] font-black inline-flex items-center gap-1"
+                      >
+                        <AlertTriangle className="w-3 h-3" /> POSSÍVEL DUPLICADO
+                      </span>
+                    )}
+                    {truck.alerta_preco_irreal && (
+                      <span
+                        title="Preço mais de 40% abaixo da FIPE informada — verificação reforçada recomendada"
+                        className="px-2 py-0.5 rounded-full bg-rose-100 dark:bg-rose-500/20 text-rose-800 dark:text-rose-300 text-[10px] font-black inline-flex items-center gap-1"
+                      >
+                        <AlertTriangle className="w-3 h-3" /> PREÇO MUITO ABAIXO DA FIPE
+                      </span>
+                    )}
                     {getEffectiveNegotiationStatus(truck) === 'reservado' && (
                       <span
                         data-testid={`admin-badge-reservado-${truck.id}`}
@@ -550,7 +594,7 @@ export const AdminAnunciosPage: React.FC = () => {
                       : 'bg-slate-50 dark:bg-[#060f24] text-amber-700 dark:text-amber-400 border-amber-300 dark:border-amber-500/40 hover:bg-amber-50 dark:hover:bg-amber-500/15'
                   }`}
                 >
-                  <BookmarkCheck className="w-3.5 h-3.5" /> {truck.reservado ? 'Disponível' : 'Reservado'}
+                  <BookmarkCheck className="w-3.5 h-3.5" /> {truck.reservado ? 'Cancelar reserva' : 'Reservado'}
                 </button>
 
                 <button
@@ -563,7 +607,7 @@ export const AdminAnunciosPage: React.FC = () => {
                       : 'bg-slate-50 dark:bg-[#060f24] text-red-700 dark:text-red-400 border-red-300 dark:border-red-500/40 hover:bg-red-50 dark:hover:bg-red-500/15'
                   }`}
                 >
-                  <CheckCircle className="w-3.5 h-3.5" /> {truck.vendido ? 'Disponível' : 'Marcar Vendido'}
+                  <CheckCircle className="w-3.5 h-3.5" /> {truck.vendido ? 'Reabrir anúncio' : 'Marcar Vendido'}
                 </button>
 
                 <button
@@ -587,18 +631,6 @@ export const AdminAnunciosPage: React.FC = () => {
                   <Star className="w-3.5 h-3.5" /> {truck.destaque ? 'Em Destaque' : 'Destacar'}
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => updateTruck(truck.id, { verificado: !truck.verificado })}
-                  className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition cursor-pointer ${
-                    truck.verificado
-                      ? 'bg-[#1877f2] text-white border-blue-400'
-                      : 'bg-slate-50 dark:bg-[#060f24] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-blue-500/25'
-                  }`}
-                >
-                  <ShieldCheck className="w-3.5 h-3.5" /> {truck.verificado ? 'Cadastro Conferido' : 'Conferir Cadastro'}
-                </button>
-
                 {truck.status_publicacao !== 'aprovado' && (
                   <button
                     type="button"
@@ -612,7 +644,8 @@ export const AdminAnunciosPage: React.FC = () => {
                 {truck.status_publicacao !== 'reprovado' && (
                   <button
                     type="button"
-                    onClick={() => rejectTruck(truck.id, 'Reprovado pela administração')}
+                    data-testid={`admin-anuncios-reject-${truck.id}`}
+                    onClick={() => setRejectingTruck(truck)}
                     className="px-3 py-2 rounded-xl text-xs font-bold bg-slate-700 hover:bg-slate-600 text-white flex items-center gap-1 cursor-pointer"
                   >
                     <XCircle className="w-3.5 h-3.5" /> Reprovar
@@ -678,6 +711,17 @@ export const AdminAnunciosPage: React.FC = () => {
           onClose={() => setEditingTruck(null)}
         />
       )}
+
+      {rejectingTruck && (
+        <RejectListingModal
+          truckTitle={rejectingTruck.titulo}
+          onClose={() => setRejectingTruck(null)}
+          onConfirm={(reason) => {
+            rejectTruck(rejectingTruck.id, reason);
+            setRejectingTruck(null);
+          }}
+        />
+      )}
     </div>
   );
 };
@@ -686,7 +730,16 @@ export const AdminAnunciosPage: React.FC = () => {
    2. /admin/usuarios — User & Role Management
    -------------------------------------------------------------------------- */
 export const AdminUsuariosPage: React.FC = () => {
-  const { users, toggleUserActive, updateUserRole, vipUserIds, toggleUserVip } = useApp();
+  const {
+    users,
+    planos,
+    toggleUserActive,
+    updateUserRole,
+    updateUserPlan,
+    updateUserVerification,
+    vipUserIds,
+    toggleUserVip,
+  } = useApp();
   const [search, setSearch] = useState('');
 
   const filteredUsers = useMemo(() => {
@@ -735,6 +788,23 @@ export const AdminUsuariosPage: React.FC = () => {
           <div className="divide-y divide-slate-200 dark:divide-blue-900/50">
             {filteredUsers.map((u) => {
               const isVip = vipUserIds.includes(u.id);
+              const effectivePlanId =
+                u.role === 'admin'
+                  ? 'admin'
+                  : u.plano_id && u.plano_status !== 'inativo'
+                  ? u.plano_id
+                  : isVip
+                  ? 'plano-destaque'
+                  : 'plano-gratis';
+              const effectivePlanLabel =
+                u.role === 'admin'
+                  ? 'Acesso Total (Admin)'
+                  : planos.find((p) => p.id === effectivePlanId)?.nome ||
+                    (effectivePlanId === 'plano-revenda'
+                      ? 'Revenda Pro'
+                      : effectivePlanId === 'plano-destaque'
+                      ? 'Destaque VIP Ouro'
+                      : 'Anúncio Padrão (Grátis)');
               return (
                 <div key={u.id} className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="space-y-1">
@@ -743,9 +813,34 @@ export const AdminUsuariosPage: React.FC = () => {
                       <span className={`text-[11px] font-bold ${u.ativo ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
                         {u.ativo ? '· Ativo' : '· Bloqueado'}
                       </span>
+                      <span
+                        data-testid={`admin-user-plan-badge-${u.id}`}
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                          u.role === 'admin'
+                            ? 'bg-red-500/15 border-red-400/35 text-red-700 dark:text-red-300'
+                            : effectivePlanId === 'plano-revenda'
+                            ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-700 dark:text-emerald-300'
+                            : effectivePlanId === 'plano-destaque'
+                            ? 'bg-amber-500/15 border-amber-400/35 text-amber-700 dark:text-amber-300'
+                            : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {effectivePlanLabel}
+                      </span>
                       {isVip && (
                         <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-700 dark:text-amber-300 text-[10px] font-black inline-flex items-center gap-1">
                           <Crown className="w-3 h-3" /> VIP
+                        </span>
+                      )}
+                      {u.cadastro_conferido && (
+                        <span
+                          data-testid={`admin-user-verified-badge-${u.id}`}
+                          className="px-2 py-0.5 rounded-full bg-blue-500/15 border border-blue-400/40 text-[#1877f2] dark:text-[#38bdf8] text-[10px] font-black inline-flex items-center gap-1"
+                        >
+                          <ShieldCheck className="w-3 h-3" /> Cadastro Conferido
+                          {u.cadastro_documento_tipo && u.cadastro_documento_mascarado
+                            ? ` (${u.cadastro_documento_tipo} ${u.cadastro_documento_mascarado})`
+                            : ''}
                         </span>
                       )}
                     </div>
@@ -755,6 +850,38 @@ export const AdminUsuariosPage: React.FC = () => {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2.5">
+                    {u.role !== 'admin' && (
+                      <select
+                        data-testid={`admin-user-plan-select-${u.id}`}
+                        value={effectivePlanId}
+                        onChange={(e) => {
+                          void updateUserPlan(u.id, e.target.value, 'ativo');
+                        }}
+                        aria-label={`Plano ativo de ${u.nome}`}
+                        className="bg-slate-50 dark:bg-[#060f24] border border-amber-300 dark:border-amber-500/40 rounded-xl px-3 py-2 text-xs font-extrabold text-slate-900 dark:text-white cursor-pointer"
+                      >
+                        <option value="plano-gratis">Plano: Grátis (1 anúncio)</option>
+                        <option value="plano-destaque">Plano: Destaque VIP Ouro</option>
+                        <option value="plano-revenda">Plano: Revenda Pro</option>
+                      </select>
+                    )}
+
+                    <button
+                      type="button"
+                      data-testid={`admin-user-verify-btn-${u.id}`}
+                      onClick={() => {
+                        void updateUserVerification(u.id, !u.cadastro_conferido);
+                      }}
+                      className={`px-3 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition border ${
+                        u.cadastro_conferido
+                          ? 'bg-blue-500/15 hover:bg-blue-500/25 text-[#1877f2] dark:text-[#38bdf8] border-blue-400/40'
+                          : 'bg-slate-50 dark:bg-[#060f24] hover:border-blue-400 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-blue-500/25'
+                      }`}
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>{u.cadastro_conferido ? 'Revogar Conferido' : 'Confirmar Cadastro'}</span>
+                    </button>
+
                     <button
                       type="button"
                       data-testid={`admin-user-vip-btn-${u.id}`}
@@ -805,78 +932,248 @@ export const AdminUsuariosPage: React.FC = () => {
 };
 
 /* --------------------------------------------------------------------------
-   3. /admin/metricas — Real Platform Metrics
+   3. /admin/metricas — Server-Side Deduplicated Metrics & Funnel Definitions
    -------------------------------------------------------------------------- */
+const METRICS_PERIOD_LABELS: Record<'7d' | '30d' | 'all', string> = {
+  '7d': 'Últimos 7 dias',
+  '30d': 'Últimos 30 dias',
+  all: 'Todo o período',
+};
+
 export const AdminMetricasPage: React.FC = () => {
   const { trucks, partners, navigate } = useApp();
-  const metrics = computePlatformMetrics(trucks, partners);
-  const topTrucks = getTopPerformingTrucks(trucks, 5);
+  const catalogMetrics = computePlatformMetrics(trucks, partners);
+  const topCatalogTrucks = getTopPerformingTrucks(trucks, 5);
+
+  const [period, setPeriod] = useState<'7d' | '30d' | 'all'>('30d');
+  const [serverSummary, setServerSummary] = useState<ListingMetricsSummaryApiData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const loadMetrics = async (selectedPeriod: '7d' | '30d' | 'all') => {
+    setLoading(true);
+    setErrorMsg(null);
+    const res = await fetchListingMetricsSummaryApi(selectedPeriod);
+    if (!res.ok || !res.summary) {
+      setErrorMsg(res.error || 'Não foi possível carregar métricas consolidadas do servidor.');
+    } else {
+      setServerSummary(res.summary);
+    }
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    void loadMetrics(period);
+  }, [period]);
 
   const formatPrice = (val: number) =>
     new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 }).format(val);
 
+  const topTrucksFromServer = useMemo(() => {
+    if (!serverSummary || serverSummary.byTruck.length === 0) return [];
+    const truckMap = new Map(trucks.map((t) => [t.id, t]));
+    return serverSummary.byTruck
+      .slice(0, 5)
+      .map((entry) => ({
+        entry,
+        truck: truckMap.get(entry.truck_id),
+      }))
+      .filter((item): item is { entry: ListingMetricsSummaryApiData['byTruck'][number]; truck: TruckItem } =>
+        Boolean(item.truck)
+      );
+  }, [serverSummary, trucks]);
+
+  const detailViewsValue = serverSummary ? serverSummary.totalDetailViews : 0;
+  const whatsappClicksValue = serverSummary ? serverSummary.totalWhatsappClicks : 0;
+  const clickRateValue = serverSummary ? serverSummary.whatsappClickRate : 0;
+  const partnerLeadsValue = serverSummary ? serverSummary.partnerLeadsCount : 0;
+  const reportedSoldValue = serverSummary
+    ? serverSummary.reportedSoldCount
+    : trucks.filter((t) => t.vendido).length;
+
   return (
-    <div className="site-container py-8 space-y-8">
+    <div className="site-container py-8 space-y-6">
       <AdminBackHeader
-        title="Métricas Reais da Plataforma"
-        subtitle="Indicadores calculados em tempo real a partir dos anúncios cadastrados, visualizações e cliques no WhatsApp"
+        title="Métricas & Funil Transparente"
+        subtitle="Eventos deduplicados no servidor separados por etapa: visualização, clique WhatsApp, lead LGPD e venda reportada"
         icon={<Icon3DChart className="w-14 h-14" />}
       />
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-5">
-        <div className="bg-white dark:bg-[#0b162f] p-6 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm space-y-1.5">
-          <span className="text-[13px] text-slate-600 dark:text-slate-200 font-bold">Visualizações Totais</span>
-          <div className="text-3xl font-black text-slate-900 dark:text-white tabular-nums">{metrics.totalViews.toLocaleString('pt-BR')}</div>
-          <span className="text-xs text-emerald-600 dark:text-[#4ade80] font-semibold">Acessos às páginas de detalhes</span>
+      <div className="bg-white dark:bg-[#0b162f] p-4 rounded-3xl border border-slate-200 dark:border-blue-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {(['7d', '30d', 'all'] as const).map((p) => (
+            <button
+              key={p}
+              type="button"
+              data-testid={`admin-metrics-period-${p}`}
+              onClick={() => setPeriod(p)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-extrabold cursor-pointer transition ${
+                period === p
+                  ? 'bg-[#1877f2] text-white shadow-sm'
+                  : 'bg-slate-100 dark:bg-[#060f24] text-slate-700 dark:text-slate-300 hover:bg-blue-50 dark:hover:bg-blue-950/60'
+              }`}
+            >
+              {METRICS_PERIOD_LABELS[p]}
+            </button>
+          ))}
         </div>
 
-        <div className="bg-white dark:bg-[#0b162f] p-6 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm space-y-1.5">
-          <span className="text-[13px] text-slate-600 dark:text-slate-200 font-bold">Cliques no WhatsApp</span>
-          <div className="text-3xl font-black text-emerald-600 dark:text-[#25d366] tabular-nums">{metrics.totalWhatsappClicks}</div>
-          <span className="text-xs text-slate-600 dark:text-slate-300 font-medium">Cliques no botão de contato</span>
-        </div>
-
-        <div className="bg-white dark:bg-[#0b162f] p-6 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm space-y-1.5">
-          <span className="text-[13px] text-slate-600 dark:text-slate-200 font-bold">Taxa de Cliques</span>
-          <div className="text-3xl font-black text-[#1877f2] dark:text-[#38bdf8] tabular-nums">{metrics.whatsappConversionRate}%</div>
-          <span className="text-xs text-slate-600 dark:text-slate-300 font-medium">Views → WhatsApp</span>
-        </div>
-
-        <div className="bg-white dark:bg-[#0b162f] p-6 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm space-y-1.5">
-          <span className="text-[13px] text-slate-600 dark:text-slate-200 font-bold">Estoque Anunciado</span>
-          <div className="text-2xl font-black text-amber-600 dark:text-[#facc15] tabular-nums">{formatPrice(metrics.inventoryValue)}</div>
-          <span className="text-xs text-slate-600 dark:text-slate-300 font-medium">{metrics.publishedCount} veículos anunciados ativos</span>
+        <div className="flex items-center gap-3 text-xs">
+          <span className="text-slate-600 dark:text-slate-300 font-medium">
+            Origem: <strong className="font-mono text-slate-900 dark:text-white">data/listing-metrics.json</strong>
+          </span>
+          <button
+            type="button"
+            onClick={() => void loadMetrics(period)}
+            disabled={loading}
+            className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#060f24] dark:hover:bg-blue-950/60 text-slate-800 dark:text-slate-200 font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Atualizar
+          </button>
         </div>
       </div>
 
+      {errorMsg && (
+        <div className="bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-500/40 rounded-2xl p-4 text-xs text-red-700 dark:text-red-300 font-semibold flex items-center justify-between gap-3">
+          <span>{errorMsg}</span>
+          <button
+            type="button"
+            onClick={() => void loadMetrics(period)}
+            className="px-3 py-1.5 rounded-lg bg-red-600 text-white font-bold cursor-pointer"
+          >
+            Tentar novamente
+          </button>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <div className="bg-white dark:bg-[#0b162f] p-6 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm space-y-1.5">
+          <span className="text-[13px] text-slate-600 dark:text-slate-200 font-bold">
+            Visualizações de Detalhe ({METRICS_PERIOD_LABELS[period]})
+          </span>
+          <div className="text-3xl font-black text-slate-900 dark:text-white tabular-nums">
+            {loading && !serverSummary ? '...' : detailViewsValue.toLocaleString('pt-BR')}
+          </div>
+          <span className="text-xs text-slate-600 dark:text-slate-300 font-medium block">
+            Deduplicadas por 30 min · Catálogo acumulado: {catalogMetrics.totalViews.toLocaleString('pt-BR')}
+          </span>
+        </div>
+
+        <div className="bg-white dark:bg-[#0b162f] p-6 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm space-y-1.5">
+          <span className="text-[13px] text-slate-600 dark:text-slate-200 font-bold">
+            Cliques no WhatsApp
+          </span>
+          <div className="text-3xl font-black text-emerald-600 dark:text-[#25d366] tabular-nums">
+            {loading && !serverSummary ? '...' : whatsappClicksValue.toLocaleString('pt-BR')}
+          </div>
+          <span className="text-xs text-slate-600 dark:text-slate-300 font-medium block">
+            Taxa clique/view: {clickRateValue}% (clique ≠ conversa ou lead confirmado)
+          </span>
+        </div>
+
+        <div className="bg-white dark:bg-[#0b162f] p-6 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm space-y-1.5">
+          <span className="text-[13px] text-slate-600 dark:text-slate-200 font-bold">
+            Leads de Parceiros (LGPD)
+          </span>
+          <div className="text-3xl font-black text-[#1877f2] dark:text-[#38bdf8] tabular-nums">
+            {loading && !serverSummary ? '...' : partnerLeadsValue.toLocaleString('pt-BR')}
+          </div>
+          <span className="text-xs text-slate-600 dark:text-slate-300 font-medium block">
+            Solicitações registradas com consentimento explícito no período
+          </span>
+        </div>
+
+        <div className="bg-white dark:bg-[#0b162f] p-6 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm space-y-1.5">
+          <span className="text-[13px] text-slate-600 dark:text-slate-200 font-bold">
+            Vendas Reportadas
+          </span>
+          <div className="text-3xl font-black text-amber-600 dark:text-[#facc15] tabular-nums">
+            {reportedSoldValue.toLocaleString('pt-BR')}
+          </div>
+          <span className="text-xs text-slate-600 dark:text-slate-300 font-medium block">
+            Informadas pelo anunciante (não liquidação comprovada) · {catalogMetrics.publishedCount} ativo(s) ({formatPrice(catalogMetrics.inventoryValue)})
+          </span>
+        </div>
+      </div>
+
+      <div className="bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-900/50 rounded-2xl p-4 text-xs text-slate-600 dark:text-slate-300 space-y-1">
+        <p className="font-bold text-slate-800 dark:text-slate-100">
+          Definições transparentes e limites atuais
+        </p>
+        <p>
+          • <strong>Visualização de Detalhe</strong> e <strong>Clique no WhatsApp</strong> são gravados no servidor com deduplicação por janela (30 min e 5 min por sessão/IP) para evitar inflação por recarregamento.
+          {' '}• <strong>Leads de Parceiros</strong> contabilizam apenas envios com aceite LGPD em <span className="font-mono">/api/partner-leads</span>.
+          {' '}• <strong>Vendas Reportadas</strong> refletem veículos marcados como vendidos no painel e não comprovam pagamento ou faturamento.
+        </p>
+      </div>
+
       <div className="bg-white dark:bg-[#0b162f] p-6 rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm space-y-4">
-        <h2 className="text-base font-black text-slate-900 dark:text-white">Top 5 Anúncios por Engajamento</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-black text-slate-900 dark:text-white">
+            {topTrucksFromServer.length > 0
+              ? `Top Anúncios no Servidor (${METRICS_PERIOD_LABELS[period]})`
+              : 'Top 5 Anúncios por Contadores do Catálogo (sem eventos recentes no período)'}
+          </h2>
+          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+            Escopo: {serverSummary?.scope === 'owner' ? 'Estoque próprio' : 'Portal completo'}
+          </span>
+        </div>
         <div className="divide-y divide-slate-200 dark:divide-blue-900/50">
-          {topTrucks.map((t, index) => (
-            <div key={t.id} className="py-3 flex items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <span className="w-7 h-7 rounded-lg bg-blue-100 text-[#1877f2] dark:bg-blue-950 dark:text-[#38bdf8] font-black text-xs flex items-center justify-center tabular-nums">
-                  #{index + 1}
-                </span>
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/caminhoes/${t.id}`)}
-                    className="text-sm font-bold text-slate-900 dark:text-white hover:text-[#1877f2] dark:hover:text-[#38bdf8] cursor-pointer text-left"
-                  >
-                    {t.titulo}
-                  </button>
-                  <div className="text-xs text-slate-600 dark:text-slate-300">
-                    {t.cidade}/{t.estado} · {formatPrice(t.preco)}
+          {topTrucksFromServer.length > 0
+            ? topTrucksFromServer.map(({ entry, truck }, index) => (
+                <div key={truck.id} className="py-3 flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <span className="w-7 h-7 rounded-lg bg-blue-100 text-[#1877f2] dark:bg-blue-950 dark:text-[#38bdf8] font-black text-xs flex items-center justify-center tabular-nums">
+                      #{index + 1}
+                    </span>
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/caminhoes/${truck.id}`)}
+                        className="text-sm font-bold text-slate-900 dark:text-white hover:text-[#1877f2] dark:hover:text-[#38bdf8] cursor-pointer text-left"
+                      >
+                        {truck.titulo}
+                      </button>
+                      <div className="text-xs text-slate-600 dark:text-slate-300">
+                        {truck.cidade}/{truck.estado} · {formatPrice(truck.preco)}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-right text-xs tabular-nums">
+                    <div className="font-bold text-slate-900 dark:text-white">
+                      {entry.detail_views.toLocaleString('pt-BR')} visualizações (servidor)
+                    </div>
+                    <div className="text-emerald-600 dark:text-[#25d366] font-bold">
+                      {entry.whatsapp_clicks} cliques WhatsApp
+                    </div>
                   </div>
                 </div>
-              </div>
-              <div className="text-right text-xs tabular-nums">
-                <div className="font-bold text-slate-900 dark:text-white">{t.views.toLocaleString('pt-BR')} views</div>
-                <div className="text-emerald-600 dark:text-[#25d366] font-bold">{t.cliques_whatsapp} cliques WhatsApp</div>
-              </div>
-            </div>
-          ))}
+              ))
+            : topCatalogTrucks.map((t, index) => (
+                <div key={t.id} className="py-3 flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <span className="w-7 h-7 rounded-lg bg-blue-100 text-[#1877f2] dark:bg-blue-950 dark:text-[#38bdf8] font-black text-xs flex items-center justify-center tabular-nums">
+                      #{index + 1}
+                    </span>
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/caminhoes/${t.id}`)}
+                        className="text-sm font-bold text-slate-900 dark:text-white hover:text-[#1877f2] dark:hover:text-[#38bdf8] cursor-pointer text-left"
+                      >
+                        {t.titulo}
+                      </button>
+                      <div className="text-xs text-slate-600 dark:text-slate-300">
+                        {t.cidade}/{t.estado} · {formatPrice(t.preco)}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-right text-xs tabular-nums">
+                    <div className="font-bold text-slate-900 dark:text-white">{t.views.toLocaleString('pt-BR')} views (catálogo)</div>
+                    <div className="text-emerald-600 dark:text-[#25d366] font-bold">{t.cliques_whatsapp} cliques WhatsApp</div>
+                  </div>
+                </div>
+              ))}
         </div>
       </div>
     </div>
@@ -903,37 +1200,162 @@ export const AdminAparenciaPage: React.FC = () => {
 };
 
 /* --------------------------------------------------------------------------
-   5. /admin/seguranca — Audit Logs & Security Controls
+   5. /admin/seguranca — Server-Side Authoritative Audit Logs
    -------------------------------------------------------------------------- */
+const AUDIT_ACTION_OPTIONS = [
+  'TODAS',
+  'APROVACAO_ANUNCIO',
+  'REPROVACAO_ANUNCIO',
+  'EXCLUSAO_ANUNCIO',
+  'ALTERACAO_USUARIO',
+  'PROVISIONAMENTO_REVENDA',
+  'VERIFICACAO_REVENDA',
+  'EDICAO_PLANO',
+  'ALTERACAO_PLANO_USUARIO',
+  'ALTERACAO_VIP',
+] as const;
+
 export const AdminSegurancaPage: React.FC = () => {
-  const { auditLogs } = useApp();
+  const [logs, setLogs] = useState<ServerAuditEntry[]>([]);
+  const [storagePath, setStoragePath] = useState<string>('data/admin-state.json');
+  const [actionFilter, setActionFilter] = useState<string>('TODAS');
+  const [query, setQuery] = useState<string>('');
+  const deferredQuery = useDeferredValue(query);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const loadAuditLogs = async (opts?: { acao?: string; q?: string }) => {
+    setLoading(true);
+    setErrorMsg(null);
+    const res = await fetchAdminAuditLogsApi({
+      acao: opts?.acao ?? actionFilter,
+      q: opts?.q ?? deferredQuery,
+      limit: 200,
+    });
+    if (!res.ok || !res.logs) {
+      setErrorMsg(res.error || 'Não foi possível carregar os logs de auditoria do servidor.');
+    } else {
+      setLogs(res.logs);
+      if (res.storagePath) setStoragePath(res.storagePath);
+    }
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    void loadAuditLogs({ acao: actionFilter, q: deferredQuery });
+  }, [actionFilter, deferredQuery]);
 
   return (
     <div className="site-container py-8 space-y-6">
       <AdminBackHeader
-        title="Segurança & Logs de Auditoria"
-        subtitle="Histórico de ações administrativas, aprovações, permissões e edições do sistema"
+        title="Segurança & Trilha de Auditoria Server-Side"
+        subtitle="Histórico autoritativo gravado no servidor pela sessão autenticada para moderação, usuários, revendas, planos e VIP"
         icon={<Icon3DLock className="w-14 h-14" />}
       />
 
-      <div className="bg-white dark:bg-[#0b162f] rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm overflow-hidden">
-        <div className="p-5 border-b border-slate-200 dark:border-blue-900/50 flex items-center justify-between">
-          <h2 className="text-sm font-black text-slate-900 dark:text-white">Eventos Recentes ({auditLogs.length})</h2>
-          <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">API Server-Side Protegida</span>
+      <div className="bg-white dark:bg-[#0b162f] p-4 rounded-3xl border border-slate-200 dark:border-blue-500/25 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+        <div className="relative md:col-span-6">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            aria-label="Buscar nos logs de auditoria"
+            data-testid="admin-audit-search-input"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Filtrar por e-mail, ID do recurso ou detalhe..."
+            className="w-full bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl pl-9 pr-3 py-2 text-xs text-slate-900 dark:text-white"
+          />
         </div>
-        <div className="divide-y divide-slate-200 dark:divide-blue-900/50 max-h-[520px] overflow-y-auto">
-          {auditLogs.map(log => (
-            <div key={log.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-              <div className="space-y-0.5">
-                <span className="font-mono font-bold text-[#1877f2] dark:text-[#38bdf8]">{log.acao}</span>
-                <p className="text-slate-700 dark:text-slate-300">{log.detalhes}</p>
-              </div>
-              <div className="text-slate-500 dark:text-slate-400 tabular-nums shrink-0 text-[11px]">
-                {new Date(log.created_at).toLocaleString('pt-BR')} · {log.user_id}
-              </div>
-            </div>
+
+        <select
+          aria-label="Filtrar por tipo de ação"
+          data-testid="admin-audit-action-select"
+          value={actionFilter}
+          onChange={(e) => setActionFilter(e.target.value)}
+          className="md:col-span-4 bg-slate-50 dark:bg-[#060f24] border border-slate-200 dark:border-blue-500/30 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white cursor-pointer"
+        >
+          {AUDIT_ACTION_OPTIONS.map((opt) => (
+            <option key={opt} value={opt}>
+              {opt === 'TODAS' ? 'Todas as ações administrativas' : opt}
+            </option>
           ))}
+        </select>
+
+        <button
+          type="button"
+          onClick={() => void loadAuditLogs()}
+          disabled={loading}
+          className="md:col-span-2 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#060f24] dark:hover:bg-blue-950/60 text-slate-800 dark:text-slate-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Atualizar
+        </button>
+      </div>
+
+      {errorMsg && (
+        <div className="bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-500/40 rounded-2xl p-4 text-xs text-red-700 dark:text-red-300 font-semibold flex items-center justify-between gap-3">
+          <span>{errorMsg}</span>
+          <button
+            type="button"
+            onClick={() => void loadAuditLogs()}
+            className="px-3 py-1.5 rounded-lg bg-red-600 text-white font-bold cursor-pointer"
+          >
+            Tentar novamente
+          </button>
         </div>
+      )}
+
+      <div className="bg-white dark:bg-[#0b162f] rounded-3xl border border-slate-200 dark:border-blue-500/25 shadow-sm overflow-hidden">
+        <div className="p-5 border-b border-slate-200 dark:border-blue-900/50 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-black text-slate-900 dark:text-white">
+            Eventos Auditados no Servidor ({logs.length})
+          </h2>
+          <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 font-mono">
+            Persistência local do servidor · {storagePath}
+          </span>
+        </div>
+
+        {loading && logs.length === 0 ? (
+          <div className="p-10 text-center text-xs text-slate-500 dark:text-slate-400 font-semibold">
+            Carregando trilha de auditoria do servidor...
+          </div>
+        ) : logs.length === 0 ? (
+          <div className="p-10 text-center space-y-1.5">
+            <p className="text-sm font-bold text-slate-900 dark:text-white">
+              Nenhum evento registrado para este filtro
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Ações de moderação, alterações de usuários, revendas, planos e selos VIP serão gravadas automaticamente aqui pelo servidor.
+            </p>
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-200 dark:divide-blue-900/50 max-h-[540px] overflow-y-auto">
+            {logs.map((log) => (
+              <div
+                key={log.id}
+                data-testid={`admin-audit-row-${log.id}`}
+                className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+              >
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono font-bold text-[#1877f2] dark:text-[#38bdf8]">
+                      {log.acao}
+                    </span>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                      {log.recurso}
+                    </span>
+                  </div>
+                  <p className="text-slate-700 dark:text-slate-300">{log.detalhes}</p>
+                </div>
+                <div className="text-slate-500 dark:text-slate-400 tabular-nums shrink-0 text-[11px] sm:text-right">
+                  <div>{new Date(log.created_at).toLocaleString('pt-BR')}</div>
+                  <div className="font-mono">
+                    {log.actor_email || log.actor_id} ({log.actor_role})
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -1,10 +1,10 @@
-import type { ChatMessage, TruckItem, UserProfile } from '../types';
+import type { ChatMessage, PlatformNotificationItem, TruckItem, UserProfile } from '../types';
 import type { PriceDropAlert } from './priceAlerts';
 import { formatBRL } from './massBroadcast';
 import { getMissingTruckSpecs } from './truckEdit';
 import { buildTruckListingPath } from './smartShare';
 
-export type UserNotificationCategory = 'mensagem' | 'preco' | 'anuncio';
+export type UserNotificationCategory = 'mensagem' | 'preco' | 'anuncio' | 'oportunidade' | 'admin';
 
 export interface UserNotificationItem {
   id: string;
@@ -16,6 +16,7 @@ export interface UserNotificationItem {
   actionLabel: string;
   actionRoute: string;
   priceAlertId?: string;
+  serverNotificationId?: string;
 }
 
 export interface BuildUserNotificationsInput {
@@ -24,6 +25,7 @@ export interface BuildUserNotificationsInput {
   priceAlerts: PriceDropAlert[];
   trucks: TruckItem[];
   users?: UserProfile[];
+  serverNotifications?: PlatformNotificationItem[];
   locallyReadIds?: ReadonlySet<string>;
 }
 
@@ -33,6 +35,7 @@ export function buildUserNotifications({
   priceAlerts,
   trucks,
   users = [],
+  serverNotifications = [],
   locallyReadIds = new Set<string>(),
 }: BuildUserNotificationsInput): UserNotificationItem[] {
   if (!currentUser) return [];
@@ -40,6 +43,28 @@ export function buildUserNotifications({
   const items: UserNotificationItem[] = [];
   const truckById = new Map(trucks.map((t) => [t.id, t]));
   const userById = new Map(users.map((u) => [u.id, u]));
+
+  // 0. Server-persisted notifications (similar model matches, repasse alerts, admin workflow, owner correction alerts)
+  for (const sn of serverNotifications) {
+    const id = `srv:${sn.id}`;
+    const category: UserNotificationCategory =
+      sn.type === 'novo_anuncio_admin'
+        ? 'admin'
+        : sn.type === 'modelo_parecido' || sn.type === 'repasse_oportunidade'
+          ? 'oportunidade'
+          : 'anuncio';
+    items.push({
+      id,
+      category,
+      title: sn.title,
+      description: sn.message,
+      createdAt: sn.created_at,
+      read: sn.read || locallyReadIds.has(id),
+      actionLabel: sn.action_label || 'Abrir',
+      actionRoute: sn.action_route || '/painel?aba=notificacoes',
+      serverNotificationId: sn.id,
+    });
+  }
 
   // 1. Incoming chat messages
   for (const msg of chatMessages) {
@@ -101,7 +126,10 @@ export function buildUserNotifications({
       isDefaultRead = false;
     } else if (truck.status_publicacao === 'reprovado') {
       title = `Ajuste necessário no anúncio: ${truck.titulo}`;
-      description = 'Revise fotos ou informações no painel para reenviar à moderação.';
+      description =
+        truck.motivo_reprovacao ||
+        'Revise fotos ou informações no painel para reenviar à moderação.';
+      actionLabel = 'Corrigir e Reenviar';
       isDefaultRead = false;
     } else if (truck.vendido) {
       title = `Veículo marcado como vendido: ${truck.titulo}`;
@@ -124,7 +152,12 @@ export function buildUserNotifications({
       createdAt: truck.created_at,
       read: isDefaultRead || locallyReadIds.has(id),
       actionLabel,
-      actionRoute: truck.titulo ? buildTruckListingPath(truck) : `/caminhoes/${truck.id}`,
+      actionRoute:
+        truck.status_publicacao === 'reprovado'
+          ? '/painel/anuncios'
+          : truck.titulo
+            ? buildTruckListingPath(truck)
+            : `/caminhoes/${truck.id}`,
     });
   }
 

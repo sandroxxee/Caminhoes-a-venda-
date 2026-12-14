@@ -54,7 +54,7 @@ export const RegisterPage: React.FC = () => {
       return;
     }
 
-    navigate('/painel');
+    navigate('/painel?verificar_cadastro=1');
   };
 
   return (

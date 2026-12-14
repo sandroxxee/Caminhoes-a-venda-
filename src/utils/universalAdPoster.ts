@@ -1745,19 +1745,148 @@ function draw3DEmbossedStickerPanel(
  * keeping the real daytime sky and road crisp and visible edge-to-edge (just like
  * the reference Scania 113H 1:1 poster) with optional photo enhancement presets.
  */
+/**
+ * Smart internal pixel analyzer that detects the truck's visual center-of-mass (subjectCenterX, subjectCenterY)
+ * inside any photo so off-center trucks (e.g., cabin on the right edge) are automatically centered in the stage.
+ */
+function analyzeTruckSubjectCenter(img: HTMLImageElement): {
+  centerX: number;
+  centerY: number;
+  spanX: number;
+  spanY: number;
+} {
+  try {
+    const sampleSize = 64;
+    const probe = document.createElement('canvas');
+    probe.width = sampleSize;
+    probe.height = sampleSize;
+    const pCtx = probe.getContext('2d');
+    if (!pCtx) {
+      return { centerX: 0.5, centerY: 0.54, spanX: 0.88, spanY: 0.72 };
+    }
+    pCtx.drawImage(img, 0, 0, sampleSize, sampleSize);
+    const data = pCtx.getImageData(0, 0, sampleSize, sampleSize).data;
+
+    // Sample average top-row (sky) and bottom-row (road) colors
+    let skyR = 0;
+    let skyG = 0;
+    let skyB = 0;
+    let roadR = 0;
+    let roadG = 0;
+    let roadB = 0;
+    for (let x = 0; x < sampleSize; x++) {
+      const topIdx = x * 4;
+      skyR += data[topIdx];
+      skyG += data[topIdx + 1];
+      skyB += data[topIdx + 2];
+      const botIdx = ((sampleSize - 1) * sampleSize + x) * 4;
+      roadR += data[botIdx];
+      roadG += data[botIdx + 1];
+      roadB += data[botIdx + 2];
+    }
+    skyR /= sampleSize;
+    skyG /= sampleSize;
+    skyB /= sampleSize;
+    roadR /= sampleSize;
+    roadG /= sampleSize;
+    roadB /= sampleSize;
+
+    let sumW = 0;
+    let sumX = 0;
+    let sumY = 0;
+    let minX = 1;
+    let maxX = 0;
+    let minY = 1;
+    let maxY = 0;
+
+    for (let y = 2; y < sampleSize - 2; y++) {
+      const ny = y / (sampleSize - 1);
+      // Focus on the vertical band where trucks live (12%..92%)
+      if (ny < 0.1 || ny > 0.93) continue;
+
+      for (let x = 2; x < sampleSize - 2; x++) {
+        const nx = x / (sampleSize - 1);
+        const idx = (y * sampleSize + x) * 4;
+        const r = data[idx];
+        const g = data[idx + 1];
+        const b = data[idx + 2];
+
+        // Neighbor gradient (edges of truck grille, cabin, wheels)
+        const rRight = data[idx + 4];
+        const gRight = data[idx + 5];
+        const bRight = data[idx + 6];
+        const rDown = data[idx + sampleSize * 4];
+        const gDown = data[idx + sampleSize * 4 + 1];
+        const bDown = data[idx + sampleSize * 4 + 2];
+
+        const edgeGrad =
+          Math.abs(r - rRight) +
+          Math.abs(g - gRight) +
+          Math.abs(b - bRight) +
+          Math.abs(r - rDown) +
+          Math.abs(g - gDown) +
+          Math.abs(b - bDown);
+
+        // Distance from sky or road background
+        const distSky = Math.abs(r - skyR) + Math.abs(g - skyG) + Math.abs(b - skyB);
+        const distRoad = Math.abs(r - roadR) + Math.abs(g - roadG) + Math.abs(b - roadB);
+        const bgDist = ny < 0.5 ? distSky : Math.min(distSky, distRoad * 1.15);
+
+        const weight = edgeGrad * 1.35 + bgDist * 0.65;
+        if (weight > 85) {
+          sumW += weight;
+          sumX += nx * weight;
+          sumY += ny * weight;
+          if (weight > 140) {
+            if (nx < minX) minX = nx;
+            if (nx > maxX) maxX = nx;
+            if (ny < minY) minY = ny;
+            if (ny > maxY) maxY = ny;
+          }
+        }
+      }
+    }
+
+    releaseCanvasMemory(probe);
+
+    if (sumW <= 0) {
+      return { centerX: 0.5, centerY: 0.54, spanX: 0.88, spanY: 0.72 };
+    }
+
+    const cx = Math.max(0.32, Math.min(0.68, sumX / sumW));
+    const cy = Math.max(0.35, Math.min(0.7, sumY / sumW));
+    const spanX = maxX > minX ? Math.max(0.45, Math.min(0.98, maxX - minX)) : 0.88;
+    const spanY = maxY > minY ? Math.max(0.4, Math.min(0.95, maxY - minY)) : 0.72;
+    return { centerX: cx, centerY: cy, spanX, spanY };
+  } catch {
+    return { centerX: 0.5, centerY: 0.54, spanX: 0.88, spanY: 0.72 };
+  }
+}
+
+/**
+ * Helper: Internally recreates a standardized, organized social-media stage around the truck photo
+ * and automatically centers the truck in the protected middle stage (between the top 3D crest and
+ * the bottom 3D stickers) without cutting off the bumper, cabin, or rear body.
+ */
 function drawFullBleedTruckStage(
   ctx: CanvasRenderingContext2D,
   img: HTMLImageElement | null,
   W: number,
   H: number,
-  filterPreset: TruckDatasheetOptions['photoFilterPreset'] = 'vivo_3d'
+  options: TruckDatasheetOptions = {}
 ): void {
-  const baseGrad = ctx.createLinearGradient(0, 0, 0, H);
-  baseGrad.addColorStop(0, '#93c5fd');
-  baseGrad.addColorStop(0.45, '#dbeafe');
-  baseGrad.addColorStop(1, '#475569');
-  ctx.fillStyle = baseGrad;
-  ctx.fillRect(0, 0, W, H);
+  const filterPreset = options.photoFilterPreset || 'vivo_3d';
+  const stageMode = options.stageBackgroundMode || 'estudio_padrao';
+  const userZoom = typeof options.truckZoom === 'number' && Number.isFinite(options.truckZoom)
+    ? Math.max(0.6, Math.min(1.6, options.truckZoom))
+    : 1.0;
+  const userOffsetXPct = typeof options.truckOffsetX === 'number' && Number.isFinite(options.truckOffsetX)
+    ? Math.max(-45, Math.min(45, options.truckOffsetX))
+    : 0;
+  const userOffsetYPct = typeof options.truckOffsetY === 'number' && Number.isFinite(options.truckOffsetY)
+    ? Math.max(-45, Math.min(45, options.truckOffsetY))
+    : 0;
+  const autoCenter = options.autoCenterTruck !== false;
 
   const cssFilter =
     filterPreset === 'sol_estrada' || filterPreset === 'warm_sunset'
@@ -1768,90 +1897,295 @@ function drawFullBleedTruckStage(
           ? 'none'
           : 'contrast(1.08) saturate(1.14) brightness(1.02)';
 
-  if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
-    const srcW = img.naturalWidth;
-    const srcH = img.naturalHeight;
-    const srcAspect = srcW / srcH;
-    const canvasAspect = W / H;
+  // 1. Draw the Standardized Social-Media Backdrop (Sky/Studio Dome + Horizon + Asphalt/Showroom Floor)
+  if (stageMode === 'vitrine_social_navy') {
+    // Standardized Dealership Dark-Navy & Gold Studio Backdrop
+    const navyBg = ctx.createLinearGradient(0, 0, 0, H);
+    navyBg.addColorStop(0, '#040d21');
+    navyBg.addColorStop(0.32, '#0c234d');
+    navyBg.addColorStop(0.64, '#133169');
+    navyBg.addColorStop(0.66, '#0b1936');
+    navyBg.addColorStop(1, '#030814');
+    ctx.fillStyle = navyBg;
+    ctx.fillRect(0, 0, W, H);
 
-    if (canvasAspect < 0.72 && srcAspect > 1.25) {
-      // Tall 9:16 or A4 with horizontal photo: seamless atmospheric top/bottom fill + full-width center stage
-      ctx.save();
+    // Golden Studio Radial Spotlight behind the centered truck
+    const spot = ctx.createRadialGradient(W * 0.5, H * 0.5, W * 0.04, W * 0.5, H * 0.5, W * 0.54);
+    spot.addColorStop(0, 'rgba(250, 204, 21, 0.25)');
+    spot.addColorStop(0.55, 'rgba(56, 189, 248, 0.12)');
+    spot.addColorStop(1, 'rgba(4, 13, 33, 0)');
+    ctx.fillStyle = spot;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle Gold Horizon Line
+    const horizonY = Math.round(H * 0.66);
+    const hLine = ctx.createLinearGradient(0, horizonY, W, horizonY);
+    hLine.addColorStop(0, 'rgba(250, 204, 21, 0)');
+    hLine.addColorStop(0.25, 'rgba(250, 204, 21, 0.45)');
+    hLine.addColorStop(0.5, 'rgba(254, 240, 138, 0.75)');
+    hLine.addColorStop(0.75, 'rgba(250, 204, 21, 0.45)');
+    hLine.addColorStop(1, 'rgba(250, 204, 21, 0)');
+    ctx.fillStyle = hLine;
+    ctx.fillRect(0, horizonY - 1, W, 2.5);
+  } else {
+    // Standardized Commercial Daytime Sky & Asphalt Highway Backdrop (matches the Scania 113H reference!)
+    const skyH = Math.round(H * 0.62);
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, skyH);
+    skyGrad.addColorStop(0, '#5b9bd5');
+    skyGrad.addColorStop(0.38, '#8ab9e6');
+    skyGrad.addColorStop(0.78, '#bdd7ee');
+    skyGrad.addColorStop(1, '#dceaf7');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, W, skyH);
+
+    // Soft atmospheric horizon mist
+    const horizonMist = ctx.createRadialGradient(W * 0.5, skyH * 0.78, W * 0.05, W * 0.5, skyH * 0.78, W * 0.62);
+    horizonMist.addColorStop(0, 'rgba(255, 255, 255, 0.42)');
+    horizonMist.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = horizonMist;
+    ctx.fillRect(0, 0, W, skyH);
+
+    // Standardized Warm Asphalt Road Podium on the bottom 40%
+    const roadY = Math.round(H * 0.58);
+    const roadGrad = ctx.createLinearGradient(0, roadY, 0, H);
+    roadGrad.addColorStop(0, '#9e978e');
+    roadGrad.addColorStop(0.22, '#8b8378');
+    roadGrad.addColorStop(0.65, '#6e675f');
+    roadGrad.addColorStop(1, '#4a453f');
+    ctx.fillStyle = roadGrad;
+    ctx.fillRect(0, roadY, W, H - roadY);
+  }
+
+  if (!img || img.naturalWidth <= 0 || img.naturalHeight <= 0) {
+    drawBoldNavyIcon(ctx, 'truck', W / 2 - 70, H * 0.46 - 70, 140, '#1e3a8a');
+    return;
+  }
+
+  const srcW = img.naturalWidth;
+  const srcH = img.naturalHeight;
+  const srcAspect = srcW / srcH;
+
+  // Analyze the truck's subject center inside the photo so off-center trucks get centered automatically
+  const subject = autoCenter
+    ? analyzeTruckSubjectCenter(img)
+    : { centerX: 0.5, centerY: 0.54, spanX: 0.88, spanY: 0.72 };
+
+  // Automatic horizontal & vertical correction to bring the truck's center-of-mass to dead center (0.50)
+  const autoShiftXPct = autoCenter ? (0.5 - subject.centerX) * 65 : 0;
+  const autoShiftYPct = autoCenter ? (0.53 - subject.centerY) * 40 : 0;
+
+  if (stageMode === 'vitrine_moldura_3d') {
+    // Mode 3: Standardized 3D Beveled Showroom Frame in the center safe zone (zero sticker overlap)
+    const frameX = Math.round(W * 0.042);
+    const frameY = Math.round(H * 0.215);
+    const frameW = Math.round(W * 0.916);
+    const frameH = Math.round(H * 0.565);
+
+    // 3D Die-cut White + Gold Frame around the central truck window
+    ctx.save();
+    ctx.shadowColor = 'rgba(2, 6, 23, 0.55)';
+    ctx.shadowBlur = 24;
+    ctx.shadowOffsetY = 10;
+    traceRoundedRect(ctx, frameX - 7, frameY - 7, frameW + 14, frameH + 14, 26);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.restore();
+
+    traceRoundedRect(ctx, frameX - 3, frameY - 3, frameW + 6, frameH + 6, 22);
+    const goldG = ctx.createLinearGradient(frameX, frameY, frameX, frameY + frameH);
+    goldG.addColorStop(0, '#fef08a');
+    goldG.addColorStop(0.5, '#eab308');
+    goldG.addColorStop(1, '#a16207');
+    ctx.fillStyle = goldG;
+    ctx.fill();
+
+    ctx.save();
+    traceRoundedRect(ctx, frameX, frameY, frameW, frameH, 19);
+    ctx.clip();
+
+    // Soft blurred fill behind the uncropped truck inside the frame
+    ctx.save();
+    try {
+      ctx.filter = 'blur(18px) brightness(0.85) saturate(1.12)';
+    } catch {
+      // ignore
+    }
+    const bgScale = Math.max(frameW / srcW, frameH / srcH) * 1.1;
+    ctx.drawImage(
+      img,
+      frameX + (frameW - srcW * bgScale) / 2,
+      frameY + (frameH - srcH * bgScale) / 2,
+      srcW * bgScale,
+      srcH * bgScale
+    );
+    ctx.restore();
+
+    // Draw the full truck centered inside the frame without cutting off the sides
+    const fitScale = Math.min(frameW / srcW, frameH / srcH) * 1.02 * userZoom;
+    const drawW = srcW * fitScale;
+    const drawH = srcH * fitScale;
+    const shiftX = ((autoShiftXPct + userOffsetXPct) / 100) * frameW;
+    const shiftY = ((autoShiftYPct + userOffsetYPct) / 100) * frameH;
+    const drawX = frameX + (frameW - drawW) / 2 + shiftX;
+    const drawY = frameY + (frameH - drawH) / 2 + shiftY;
+
+    if (cssFilter !== 'none') {
       try {
-        ctx.filter = 'blur(24px) brightness(0.78) saturate(1.15)';
+        ctx.filter = cssFilter;
       } catch {
         // ignore
       }
-      const bgScale = Math.max(W / srcW, H / srcH) * 1.12;
-      ctx.drawImage(
-        img,
-        (W - srcW * bgScale) / 2,
-        (H - srcH * bgScale) / 2,
-        srcW * bgScale,
-        srcH * bgScale
-      );
-      ctx.restore();
-
-      const stageH = Math.round(H * 0.76);
-      const stageY = Math.round(H * 0.11);
-      const stageAspect = W / stageH;
-      let sx = 0;
-      let sy = 0;
-      let sw = srcW;
-      let sh = srcH;
-      if (srcAspect > stageAspect) {
-        sw = srcH * stageAspect;
-        sx = (srcW - sw) / 2;
-      } else {
-        sh = srcW / stageAspect;
-        sy = (srcH - sh) * 0.54;
-      }
-
-      ctx.save();
-      if (cssFilter !== 'none') {
-        try {
-          ctx.filter = cssFilter;
-        } catch {
-          // ignore
-        }
-      }
-      ctx.drawImage(img, sx, sy, sw, sh, 0, stageY, W, stageH);
-      ctx.restore();
-    } else {
-      // 1:1 Square and 4:5 Feed: 100% edge-to-edge full-screen truck photo so sky, truck, and asphalt road fill the entire frame
-      let sx = 0;
-      let sy = 0;
-      let sw = srcW;
-      let sh = srcH;
-      if (srcAspect > canvasAspect) {
-        sw = srcH * canvasAspect;
-        sx = (srcW - sw) / 2;
-      } else {
-        sh = srcW / canvasAspect;
-        sy = (srcH - sh) * 0.54;
-      }
-
-      ctx.save();
-      if (cssFilter !== 'none') {
-        try {
-          ctx.filter = cssFilter;
-        } catch {
-          // ignore
-        }
-      }
-      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
-      ctx.restore();
     }
-
-    // Subtle soft ground shadow only at the very bottom 14% so bottom stickers pop without hiding the road
-    const groundShade = ctx.createLinearGradient(0, Math.round(H * 0.84), 0, H);
-    groundShade.addColorStop(0, 'rgba(15, 23, 42, 0)');
-    groundShade.addColorStop(1, 'rgba(15, 23, 42, 0.34)');
-    ctx.fillStyle = groundShade;
-    ctx.fillRect(0, Math.round(H * 0.84), W, H - Math.round(H * 0.84));
-  } else {
-    drawBoldNavyIcon(ctx, 'truck', W / 2 - 70, H * 0.42 - 70, 140, '#1e3a8a');
+    ctx.drawImage(img, drawX, drawY, drawW, drawH);
+    ctx.restore();
+    return;
   }
+
+  if (stageMode === 'tela_cheia_ajustada') {
+    // Mode 4: Full-bleed photo with smart subject centering + user zoom/offset
+    const coverScale = Math.max(W / srcW, H / srcH) * userZoom;
+    const drawW = srcW * coverScale;
+    const drawH = srcH * coverScale;
+    const shiftX = ((autoShiftXPct + userOffsetXPct) / 100) * W;
+    const shiftY = ((autoShiftYPct + userOffsetYPct) / 100) * H;
+    const drawX = (W - drawW) / 2 + shiftX;
+    const drawY = (H - drawH) / 2 + shiftY;
+
+    ctx.save();
+    if (cssFilter !== 'none') {
+      try {
+        ctx.filter = cssFilter;
+      } catch {
+        // ignore
+      }
+    }
+    ctx.drawImage(img, drawX, drawY, drawW, drawH);
+    ctx.restore();
+    return;
+  }
+
+  // Mode 1 ('estudio_padrao' - DEFAULT) & Mode 2 ('vitrine_social_navy'):
+  // Standardized Social Media Stage Recreation:
+  // 1. Creates a seamless atmospheric horizon band in the middle (y = 16%..81%) blended into the
+  //    standardized sky canopy (top) and standardized asphalt road podium (bottom).
+  // 2. Fits 100% of the truck photo (both width AND height, using Math.min) inside the unobstructed
+  //    central showroom window (maxW = 90% of W, maxH = 54% of H, centered at Y = 48.5% of H)
+  //    so the truck is NEVER cropped on the left/right and NEVER hidden behind top or bottom stickers!
+  const targetStageCenterY = H * 0.488;
+  const maxStageW = W * 0.91;
+  const maxStageH = H * 0.545;
+
+  // Background horizon harmony layer (softly extends the photo's environment across the central band)
+  if (stageMode === 'estudio_padrao') {
+    const envLayer = document.createElement('canvas');
+    envLayer.width = W;
+    envLayer.height = H;
+    const eCtx = envLayer.getContext('2d');
+    if (eCtx) {
+      eCtx.save();
+      try {
+        eCtx.filter = 'blur(26px) saturate(1.12) brightness(0.96)';
+      } catch {
+        // ignore
+      }
+      const envScale = Math.max(W / srcW, (H * 0.66) / srcH) * 1.08;
+      const envW = srcW * envScale;
+      const envH = srcH * envScale;
+      eCtx.drawImage(img, (W - envW) / 2, targetStageCenterY - envH / 2, envW, envH);
+      eCtx.restore();
+
+      eCtx.globalCompositeOperation = 'destination-in';
+      const envMask = eCtx.createLinearGradient(0, Math.round(H * 0.14), 0, Math.round(H * 0.84));
+      envMask.addColorStop(0, 'rgba(0,0,0,0)');
+      envMask.addColorStop(0.24, 'rgba(0,0,0,0.62)');
+      envMask.addColorStop(0.76, 'rgba(0,0,0,0.62)');
+      envMask.addColorStop(1, 'rgba(0,0,0,0)');
+      eCtx.fillStyle = envMask;
+      eCtx.fillRect(0, 0, W, H);
+
+      ctx.drawImage(envLayer, 0, 0);
+      releaseCanvasMemory(envLayer);
+    }
+  }
+
+  // Strict uncropped fit inside (maxStageW x maxStageH) so neither width nor height overflows into stickers
+  const baseScale = Math.min(maxStageW / srcW, maxStageH / srcH);
+  const finalScale = baseScale * userZoom;
+  const drawW = Math.round(srcW * finalScale);
+  const drawH = Math.round(srcH * finalScale);
+
+  const shiftX = ((autoShiftXPct * 0.55 + userOffsetXPct) / 100) * W;
+  const shiftY = ((autoShiftYPct * 0.45 + userOffsetYPct) / 100) * H;
+
+  const drawX = Math.round((W - drawW) / 2 + shiftX);
+  const drawY = Math.round(targetStageCenterY - drawH / 2 + shiftY);
+
+  // Realistic Ground Contact Shadow under the centered truck
+  const shadowCy = Math.min(H * 0.81, drawY + drawH * 0.93);
+  ctx.save();
+  const groundShadow = ctx.createRadialGradient(
+    W * 0.5 + shiftX * 0.5,
+    shadowCy,
+    W * 0.04,
+    W * 0.5 + shiftX * 0.5,
+    shadowCy,
+    Math.max(W * 0.32, drawW * 0.48)
+  );
+  groundShadow.addColorStop(0, 'rgba(15, 23, 42, 0.58)');
+  groundShadow.addColorStop(0.62, 'rgba(15, 23, 42, 0.24)');
+  groundShadow.addColorStop(1, 'rgba(15, 23, 42, 0)');
+  ctx.fillStyle = groundShadow;
+  ctx.fillRect(0, Math.round(shadowCy - H * 0.07), W, Math.round(H * 0.14));
+  ctx.restore();
+
+  // Render the centered, uncropped truck onto an offscreen layer with smooth edge feathering
+  const layer = document.createElement('canvas');
+  layer.width = W;
+  layer.height = H;
+  const lCtx = layer.getContext('2d');
+  if (lCtx) {
+    lCtx.imageSmoothingEnabled = true;
+    lCtx.imageSmoothingQuality = 'high';
+    if (cssFilter !== 'none') {
+      try {
+        lCtx.filter = cssFilter;
+      } catch {
+        // ignore
+      }
+    }
+    lCtx.drawImage(img, drawX, drawY, drawW, drawH);
+    lCtx.filter = 'none';
+
+    lCtx.globalCompositeOperation = 'destination-in';
+
+    const vMask = lCtx.createLinearGradient(0, drawY, 0, drawY + drawH);
+    vMask.addColorStop(0, 'rgba(0,0,0,0)');
+    vMask.addColorStop(0.08, 'rgba(0,0,0,1)');
+    vMask.addColorStop(0.91, 'rgba(0,0,0,1)');
+    vMask.addColorStop(1, 'rgba(0,0,0,0)');
+    lCtx.fillStyle = vMask;
+    lCtx.fillRect(0, 0, W, H);
+
+    const hMask = lCtx.createLinearGradient(drawX, 0, drawX + drawW, 0);
+    hMask.addColorStop(0, 'rgba(0,0,0,0)');
+    hMask.addColorStop(0.06, 'rgba(0,0,0,1)');
+    hMask.addColorStop(0.94, 'rgba(0,0,0,1)');
+    hMask.addColorStop(1, 'rgba(0,0,0,0)');
+    lCtx.fillStyle = hMask;
+    lCtx.fillRect(0, 0, W, H);
+
+    ctx.drawImage(layer, 0, 0);
+    releaseCanvasMemory(layer);
+  } else {
+    ctx.drawImage(img, drawX, drawY, drawW, drawH);
+  }
+
+  // Subtle bottom road gradient so bottom 3D stickers always have crisp contrast
+  const groundShade = ctx.createLinearGradient(0, Math.round(H * 0.82), 0, H);
+  groundShade.addColorStop(0, 'rgba(15, 23, 42, 0)');
+  groundShade.addColorStop(1, 'rgba(15, 23, 42, 0.38)');
+  ctx.fillStyle = groundShade;
+  ctx.fillRect(0, Math.round(H * 0.82), W, H - Math.round(H * 0.82));
 }
 
 /**
@@ -2778,8 +3112,8 @@ export async function renderOportunidade3DAdCanvas(
   ctx.imageSmoothingQuality = 'high';
   ctx.scale(resScale, resScale);
 
-  // 1. FULL-BLEED TRUCK PHOTO STAGE
-  drawFullBleedTruckStage(ctx, validPhotos[0] || null, W, H, options.photoFilterPreset || 'vivo_3d');
+  // 1. STANDARDIZED SOCIAL-MEDIA STAGE & AUTO-CENTERED TRUCK RECREATION
+  drawFullBleedTruckStage(ctx, validPhotos[0] || null, W, H, options);
 
   // Smart vehicle title parts for defaults
   const smartTitle = buildSmartVehicleTitleParts({
@@ -2833,12 +3167,14 @@ export async function renderOportunidade3DAdCanvas(
   ).toLocaleUpperCase('pt-BR');
 
   // 2. TOP-CENTER 3D CREST STICKER ("OPORTUNIDADE / EM MÃOS / OPORTUNIDADE DE NEGÓCIO")
+  // Positioned in the Top Header Zone (y = 18..190) so the central truck stage (y = 198..768) is 100% open!
   if (includeOpportunityBadge) {
-    const crestY = sizeId === 'stories_9_16' ? 42 : 28;
-    const crestScale = sizeId === 'quadrado_1_1' ? 0.96 : 1.04;
+    const crestY = sizeId === 'stories_9_16' ? 36 : 18;
+    const crestScale = sizeId === 'quadrado_1_1' ? 0.78 : 0.88;
+    const crestCx = sizeId === 'quadrado_1_1' ? W * 0.525 : W * 0.51;
     drawTopOpportunityCrestSticker(
       ctx,
-      W * 0.48,
+      crestCx,
       crestY,
       topLine1,
       topLine2,
@@ -2850,17 +3186,18 @@ export async function renderOportunidade3DAdCanvas(
 
   // 3. TOP-RIGHT CIRCULAR 3D SEAL STICKER ("• GRUPOS • / ENVIO RÁPIDO")
   if (includeRoundSeal) {
-    const sealR = sizeId === 'quadrado_1_1' ? 98 : 106;
-    const sealCx = W - 36 - sealR;
-    const sealCy = (sizeId === 'stories_9_16' ? 175 : 158) + sealR * 0.72;
+    const sealR = sizeId === 'quadrado_1_1' ? 80 : 90;
+    const sealCx = W - 26 - sealR;
+    const sealCy = sizeId === 'stories_9_16' ? 148 : 112;
     drawCircularFastSendSealSticker(ctx, sealCx, sealCy, sealR, sealTop, sealBottom, fontStack);
   }
 
-  // 4. UPPER-LEFT TILTED (-4.2°) 3D BRAND & MODEL PLAQUE STICKER
-  const plaqueW = sizeId === 'quadrado_1_1' ? 304 : 326;
-  const plaqueH = sizeId === 'quadrado_1_1' ? 148 : 158;
-  const plaqueX = 36;
-  const plaqueY = sizeId === 'stories_9_16' ? 290 : sizeId === 'quadrado_1_1' ? 248 : 268;
+  // 4. TOP-LEFT TILTED (-4.2°) 3D BRAND & MODEL PLAQUE STICKER
+  // Placed in the top-left sky corner (y = 34..164) so it never covers the left side of the truck!
+  const plaqueW = sizeId === 'quadrado_1_1' ? 256 : 284;
+  const plaqueH = sizeId === 'quadrado_1_1' ? 128 : 140;
+  const plaqueX = 24;
+  const plaqueY = sizeId === 'stories_9_16' ? 225 : 34;
   drawTiltedModelPlaqueSticker(
     ctx,
     plaqueX,

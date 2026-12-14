@@ -217,6 +217,7 @@ export const ListingsPage: React.FC<{ isLoading?: boolean }> = ({ isLoading = fa
       selectedTraction,
       selectedTransmission,
       selectedRevendaId,
+      selectedRevendaOwnerId: selectedPartnerStore?.owner_user_id,
       minPrice: deferredMinPrice,
       maxPrice: deferredMaxPrice,
       minYear: deferredMinYear,
@@ -238,6 +239,7 @@ export const ListingsPage: React.FC<{ isLoading?: boolean }> = ({ isLoading = fa
     selectedTraction,
     selectedTransmission,
     selectedRevendaId,
+    selectedPartnerStore?.owner_user_id,
     deferredMinPrice,
     deferredMaxPrice,
     deferredMinYear,
@@ -519,9 +521,14 @@ export const ListingsPage: React.FC<{ isLoading?: boolean }> = ({ isLoading = fa
           className="bg-white dark:bg-[#09132b] border border-slate-200 dark:border-blue-500/30 rounded-3xl p-5 space-y-3 shadow-sm dark:shadow-lg"
         >
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
-              <Bookmark className="w-4 h-4 text-blue-600 dark:text-[#38bdf8]" /> Buscas Salvas ({savedSearches.length})
-            </h2>
+            <div>
+              <h2 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+                <Bookmark className="w-4 h-4 text-blue-600 dark:text-[#38bdf8]" /> Buscas Salvas ({savedSearches.length})
+              </h2>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                Filtros salvos neste navegador para acesso rápido (sem envio automático de alertas por e-mail ou WhatsApp).
+              </p>
+            </div>
             <button
               type="button"
               onClick={() => setShowSavedSearchesPanel(false)}
